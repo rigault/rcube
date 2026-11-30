@@ -587,5 +587,165 @@ select:focus option:checked {
   box-shadow: none !important;
 }
 
+/* For AIS dump */
+.ais-table {
+   width: 100%;
+   border-collapse: collapse;
+   font-size: 13px;
+   white-space: nowrap;
+}
+.ais-table th {
+   background-color: #eeeeee;
+   color: #333333;
+   padding: 8px;
+   border-bottom: 2px solid #aaaaaa;
+}
+.ais-table td {
+   padding: 6px 8px;
+   border-bottom: 1px solid #dddddd;
+}
+.ais-table tr:nth-child(even) {
+   background-color: #f5f5f5;
+}
+.ais-table tbody tr:hover {
+   background-color: #e0e8f0;
+}
+.ais-table td:first-child {
+   text-align: left;
+}
 
+/* =========================================================
+ * Track dashboard
+ * ========================================================= */
 
+#trackDashboard {
+   box-sizing: border-box;
+   padding: 12px 24px;
+   text-align: left;
+   font-size: 14px;
+   color: #334155;
+}
+
+.track-status {
+   display: flex;
+   justify-content: space-between;
+   flex-wrap: wrap;
+   gap: 8px;
+   margin-bottom: 16px;
+}
+
+.track-stats {
+   display: grid;
+   grid-template-columns: repeat(3, minmax(0, 1fr));
+   gap: 16px;
+   padding: 18px;
+   margin: 16px 0;
+   background: #f0f4f8;
+   border-radius: 8px;
+}
+
+.track-stats small {
+   font-size: 12px;
+   color: #64748b;
+}
+
+.track-stats b {
+   font-size: 18px;
+   color: #243b53;
+}
+
+#trackCommands {
+   display: flex;
+   flex-wrap: wrap;
+   justify-content: center;
+   gap: 8px;
+   margin: 20px 0;
+}
+
+#trackFiles {
+   max-height: 40vh;
+   overflow: auto;
+   margin-top: 8px;
+}
+
+.track-row {
+   display: flex;
+   align-items: center;
+   flex-wrap: wrap;
+   gap: 8px;
+   padding: 10px 0;
+   border-bottom: 1px solid #e2e8f0;
+}
+
+.track-row label {
+   flex: 1;
+   min-width: 150px;
+   overflow-wrap: anywhere;
+}
+
+/* Track buttons */
+
+#trackDashboard .track-button {
+   min-width: 36px;
+   min-height: 36px;
+   padding: 8px 12px;
+   border: 1px solid transparent;
+   border-radius: 5px;
+   background: #243b53;
+   color: white;
+   font-size: 14px;
+   font-weight: bold;
+   cursor: pointer;
+}
+
+#trackDashboard .track-button[data-action="start"],
+#trackDashboard .track-button[data-action="resume"],
+#trackDashboard .track-button[data-action="reopen"] {
+   background: #287a4b;
+   color: white;
+}
+
+#trackDashboard .track-button[data-action="stop"] {
+   background: #b91c1c;
+   color: white;
+}
+
+#trackDashboard .track-button[data-action="delete"] {
+   background: white;
+   border-color: #b91c1c;
+   color: #b91c1c;
+}
+
+#trackDashboard .track-button:not(:disabled):hover {
+   filter: brightness(0.88);
+}
+
+#trackDashboard .track-button:disabled {
+   background: #e5e7eb;
+   border-color: transparent;
+   color: #6b7280;
+   opacity: 1;
+   cursor: default;
+}
+
+/* Track dialog close button */
+
+.track-popup .swal2-confirm {
+   color: #222 !important;
+   font-size: 14px;
+   padding: 8px 24px;
+}
+
+/* Small screens */
+
+@media (max-width: 500px) {
+   #trackDashboard {
+      padding: 8px 12px;
+   }
+
+   .track-stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      padding: 12px;
+   }
+}
