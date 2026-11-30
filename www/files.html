@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Fichiers météo – rcube</title>
+  <link rel="stylesheet" href="files.css" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+</head>
+<body>
+  <header class="app-header">
+    <h1>Fichiers à télécharger</h1>
+    <div class="server">Serveur : <span id="serverLabel">rcube.ddns.net</span></div>
+    <button id="refreshAll" class="btn">Tout rafraîchir</button>
+  </header>
+
+  <main class="container">
+    <section class="card" data-folder="pol">
+      <div class="card-head">
+        <h2>pol</h2>
+        <button class="btn btn-mini" data-action="refresh">Rafraîchir</button>
+      </div>
+      <ul id="list-pol" class="file-list" aria-live="polite">
+        <li class="muted">Chargement…</li>
+      </ul>
+    </section>
+
+    <section class="card" data-folder="wavepol">
+      <div class="card-head">
+        <h2>wavepol</h2>
+        <button class="btn btn-mini" data-action="refresh">Rafraîchir</button>
+      </div>
+      <ul id="list-wavepol" class="file-list" aria-live="polite">
+        <li class="muted">Chargement…</li>
+      </ul>
+    </section>
+
+    <section class="card" data-folder="grib">
+      <div class="card-head">
+        <h2>grib</h2>
+        <button class="btn btn-mini" data-action="refresh">Rafraîchir</button>
+      </div>
+      <ul id="list-grib" class="file-list" aria-live="polite">
+        <li class="muted">Chargement…</li>
+      </ul>
+    </section>
+
+    <section class="card" data-folder="currentgrib">
+      <div class="card-head">
+        <h2>currentgrib</h2>
+        <button class="btn btn-mini" data-action="refresh">Rafraîchir</button>
+      </div>
+      <ul id="list-currentgrib" class="file-list" aria-live="polite">
+        <li class="muted">Chargement…</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <small>Astuce : toucher un nom pour ouvrir, « Télécharger » pour l’enregistrer localement.</small>
+  </footer>
+
+<script>
+(function () {
+  console.log("rcube files loader v2");
+
+  // Si la page est servie depuis rcube.ddns.net, garde origin.
+  // Sinon, mets BASE = "https://rcube.ddns.net";
+  const BASE = location.origin;
+
+  // Utiliser des URL /dl/... (si tu as ajouté les locations NGINX qui forcent le téléchargement)
+  const USE_DL = false;                  // passe à true si tu as /dl/ configuré
+  const FILES_PREFIX = "/files/";
+  const DL_PREFIX    = "/dl/";
+
+  const FOLDERS = [
+    { key: "pol",         url: "/files/pol/",         exts: [".pol", ".sailpol", ".csv"] },
+    { key: "wavepol",     url: "/files/wavepol/",     exts: [".pol", ".csv"] },
+    { key: "grib",        url: "/files/grib/",        exts: [".grb", ".grib", ".grb1", ".grb2"] },
+    { key: "currentgrib", url: "/files/currentgrib/", exts: [".grb", ".grib", ".grb1", ".grb2"] },
+  ];
+
+  document.getElementById("serverLabel").textContent = new URL(BASE).host;
+
+  async function fetchAutoIndex(folderUrl) {
+    const res = await fetch(folderUrl, { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const html = await res.text();
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, "text/html");
+    const links = Array.from(doc.querySelectorAll("a"));
+
+    const urls = links
+      .map(a => {
+        const href = a.getAttribute("href") || "";
+        if (href === "../" || href.trim() === "") return null;
+        try { return new URL(href, folderUrl).toString(); }
+        catch { return null; }
+      })
+      .filter(Boolean)
+      .filter(u => !u.endsWith("/")); // pas de sous-dossiers
+
+    return urls;
+  }
+
+  function filterByExt(urls, allowedExts) {
+    return urls.filter(u => {
+      const p = u.split("?")[0].toLowerCase();
+      return allowedExts.some(ext => p.endsWith(ext));
+    });
+  }
+
+  function filenameFromUrl(u) {
+    try {
+      const url = new URL(u);
+      return decodeURIComponent(url.pathname.split("/").pop());
+    } catch {
+      return u;
+    }
+  }
+
+  // ⚠️ C'est cette fonction qui enlève les boutons et rend le nom cliquable pour télécharger
+  function renderList(targetUl, files) {
+    targetUl.innerHTML = "";
+    if (!files.length) {
+      targetUl.innerHTML = '<li class="muted">Aucun fichier.</li>';
+      return;
+    }
+    files.forEach(u => {
+      const name = filenameFromUrl(u);
+      const li = document.createElement("li");
+
+      // Choisit l'URL: /dl/... (si activé) sinon /files/ + download attr
+      let href = u;
+      if (USE_DL && href.includes(FILES_PREFIX)) {
+        href = href.replace(FILES_PREFIX, DL_PREFIX);
+      }
+
+      // Lien cliquable = téléchargement
+      const a = document.createElement("a");
+      a.href = href;
+      a.className = "file-link";
+      a.textContent = name;
+
+      // En same-origin, iOS honore généralement "download"
+      if (!USE_DL) a.setAttribute("download", name);
+
+      li.appendChild(a);
+      targetUl.appendChild(li);
+    });
+  }
+
+  async function loadFolder(key) {
+    const conf = FOLDERS.find(f => f.key === key);
+    if (!conf) return;
+    const listEl = document.getElementById("list-" + key);
+    listEl.innerHTML = '<li class="muted">Chargement…</li>';
+    const folderUrl = new URL(conf.url, BASE).toString();
+
+    try {
+      const urls = await fetchAutoIndex(folderUrl);
+      const filtered = filterByExt(urls, conf.exts);
+      renderList(listEl, filtered);
+    } catch (e) {
+      listEl.innerHTML = '<li class="error">Erreur : ' + (e.message || e) + '</li>';
+    }
+  }
+
+  // Boutons "Rafraîchir" (les petits en-têtes de section)
+  document.querySelectorAll('[data-action="refresh"]').forEach(btn => {
+    btn.addEventListener("click", () => {
+      const section = btn.closest("section.card");
+      const key = section?.dataset.folder;
+      if (key) loadFolder(key);
+    });
+  });
+
+  // Bouton "Tout rafraîchir"
+  document.getElementById("refreshAll").addEventListener("click", () => {
+    FOLDERS.forEach(f => loadFolder(f.key));
+  });
+
+  // Chargement initial
+  FOLDERS.forEach(f => loadFolder(f.key));
+})();
+</script>
+
+</body>
+</html>
+
