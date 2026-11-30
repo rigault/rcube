@@ -285,7 +285,9 @@ async function chooseFile(dir, currentFile, byName, boxTitle) {
     console.log("Response:", JSON.stringify(data));
 
     // data = [ [name, size, date], ... ] → on extrait les noms
-    const names = data.map(row => row[0]);
+    const names = data
+     .map(row => row[0])
+     .filter(name => !name.endsWith(".tmp") && !name.endsWith(".part"));
 
     // SweetAlert2 'select' attend un objet { value: label }
     const inputOptions = Object.fromEntries(names.map(n => [n, n]));
@@ -446,7 +448,7 @@ function loxoDist (lat0, lon0, lat1, lon1) {
  * @param {number} lat1
  * @param {number} lon1
  * @param {number} [n=100]
- * @returns {Array<[number, number]>} array of [lat, lon]
+ * @returns {Array<Array<number>>} Array of [latitude, longitude] pairs.*
  */
 function getGreatCirclePath(lat0, lon0, lat1, lon1, n = 100) {
   const epsilon = 0.001;

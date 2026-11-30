@@ -1,6 +1,21 @@
 /* jshint esversion: 6 */
 
 /**
+ * Display raw Json route
+ */
+function rawRouteReport(routeData) {
+   const json = JSON.stringify(routeData, null, 2);
+   const pos = json.indexOf('"track":');
+   const content = pos >= 0 ? json.slice(0, pos) : json;
+
+   Swal.fire({
+      title: 'Raw Route Report',
+      html: `<pre style="text-align:left;white-space:pre-wrap;margin:0">${content}</pre>`,
+      width: '700px'
+   });
+}
+
+/**
  * Analyze a sailing track and render a pie/donut chart of time spent
  * on each point of sail.
  *
@@ -351,7 +366,7 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
          console.warn(`Invalid track data at index ${index}:`, point);
          return null; // Skip invalid data
       }
-      let [indexWp, lat, lon, time, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father] = point;
+      let [indexWp, lat, lon, time, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father, fromVMG] = point;
       let changeLow =  (stamina < oldStamina); 
       oldStamina = stamina;
       return {
@@ -382,11 +397,16 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
          TWS: tws !== undefined ? tws.toFixed(2) : '-',
          COG: cog !== undefined ? `${Math.round(cog)}°` : '-',
          TWA: twa !== undefined
-               ? `<span style="color:${twa >= 0 ? 'green' : 'red'}">${Math.round(twa)}°</span>`
-               : '-',
+               ? `<span
+                    title="${fromVMG ? 'VMG' : 'Classique'}"
+                    style="color:${twa >= 0 ? 'green' : 'red'};
+                    font-weight:${fromVMG ? 'bold' : 'normal'}">
+                    ${Math.round(twa)}°
+                  </span>`
+               : '-',   
          Gust: g !== undefined ? (g * MS_TO_KN).toFixed(2) : '-', // Convert gusts to knots
          Waves: w !== undefined ? w.toFixed(2) : '-',
-         Stamina: stamina !== undefined
+         Stamina: stamina !== null
                ? `<span style="color:${stamina >= 100 ? 'green' : changeLow ? 'red' : 'black'}">${Math.round(stamina)}</span>`
                : '-',
          Id: id !== undefined ? id : '-',
@@ -426,7 +446,12 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
       </tr>`;
    });
 
-   tableHTML += '</tbody></table></div>';
+   tableHTML += `
+      </tbody></table>
+         <div style="text-align:right; margin:5px 20px; font-size:11px; color:gray;">
+            <strong>TWA in bold</strong>: VMG based strategy
+         </div>
+      </div>`;
    tableContainer.innerHTML = tableHTML;
    let reachable = (routeData.destinationReached) 
       ? `🎯 Destination Reached after ${durationFormatted}` 
@@ -453,31 +478,55 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
    mainContainer.appendChild(metaDataContainer);
    if (!mobile) mainContainer.appendChild(tableContainer);
 
+
+   const VRStatus = routeData.VR === true
+      ? `Old GFS: ${routeData.gribVRold}, Alpha VR: ${Number(routeData.alphaVR).toFixed(2)}`
+      : "";
+
    const footer = `Calculation Time: ${routeData.calculationTime} s, \
                    Isoc Time Step: ${isocTimeStepFormatted}, Steps: ${trackPoints},\
                    lastStepDuration: ${lastStepDurationFormatted (routeData.lastStepDuration)},\
-                   Polar: ${routeData.polar}, Wave Polar:</strong> ${routeData.wavePolar}\
-                   Grib: ${routeData.grib}, Current Grib: ${routeData.currentGrib}`;
+                   Polar: ${routeData.polar}, Wave Polar:</strong> ${routeData.wavePolar},\
+                   Grib: ${routeData.grib}, Current Grib: ${routeData.currentGrib},\
+                   Opt: ${routeData.opt},\
+                   ${VRStatus}`
+                  ;
    // Display table in a Swal popup
    Swal.fire({
       title: reachable,
       html: mainContainer,
       background: '#fefefe',
+   
       confirmButtonText: "Stat",
+      showConfirmButton: true,
+   
+      denyButtonText: "Raw",
+      showDenyButton: true,
+   
       showCloseButton: true,
-      showCancelButton: true,
-      width: '95vw', // Ensure full width
-      customClass: { popup: "swal-fullscreen-plot", title: mobile ? "swal-title-mobile" : "" },      
+      showCancelButton: false,
+   
+      width: '95vw',
+      customClass: {
+         popup: "swal-fullscreen-plot",
+         title: mobile ? "swal-title-mobile" : ""
+      },
       footer: mobile ? null : footer,
       heightAuto: false,
+   
       didOpen: () => {
-        // ✅ container is now in DOM → Plotly can size correctly
          const plotDiv = Swal.getHtmlContainer().querySelector("#plotWrap");
          buildRouteGraph(routeData, plotDiv);
-       }
+      }
+   
    }).then(res => {
-      if (res.isConfirmed) displayStatRoute(routeData, locDMSType);
-  });
+      if (res.isConfirmed) {
+         displayStatRoute(routeData, locDMSType);
+      }
+      else if (res.isDenied) {
+         rawRouteReport(routeData);
+      }
+   });
 }
 
 /**

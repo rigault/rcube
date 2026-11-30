@@ -175,6 +175,7 @@ function launchRouting() {
                routeParam.timeInterval = timeInterval;
                routeParam.nTry = nTry;
                routeParam.model = model;
+               routeParam.VR = false;
 
                updateStatusBar();
                console.log ("Updated Route Parameters:", routeParam);

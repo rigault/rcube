@@ -54,8 +54,11 @@ let routeParam = {
    jFactor: 50,
    kFactor: 40,
    nSectors: 720,
+   algo: 1,
    model: "GFS",
    staminaVR: 100,
+   VR: false,
+   alphaVR: 0,
    constWindTws: 0, constWindTwd:0, constWave:0, constCurrentS:0, constCurrentD: 0
 };
 
@@ -100,7 +103,7 @@ const colorMap = ["red", "green", "blue", "orange", "black"];
 // equivalent server side: enum {REQ_TEST, REQ_ROUTING, ...}; // type of request
 const REQ = {TEST: 0, ROUTING: 1, COORD: 2, FORBID_ZONE: 3, POLAR: 4, 
              GRIB: 5, DIR: 6, PAR_RAW: 7, PAR_JSON: 8,
-             INIT: 9, FEEDBACK:10, DUMP_FILE:11, NEAREST_PORT:12, MARKS: 13, GRIB_CHECK: 14, GPX_ROUTE: 15, GRIB_DUMP: 16, TWA: 17}; 
+             INIT: 9, FEEDBACK:10, DUMP_FILE:11, NEAREST_PORT:12, MARKS: 13, GRIB_CHECK: 14, GPX_ROUTE: 15, GRIB_DUMP: 16, TWA: 17, NMEA_GPS: 18, NMEA_AIS: 19, TRACK: 20}; 
 
 const MARKER = encodeURIComponent(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>
         <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
@@ -529,19 +532,6 @@ function drawPoints(coords, color) {
   });
 }
 
-function showTrace (map, trace) {
-   if (! trace || trace === null || trace.length <= 0) {
-      Swal.fire ("No trace", "Check trace.js file", "warning");
-      return;
-   }
-   L.polyline(trace, {
-      color: "orange",
-      weight: 1,
-      opacity: 0.8
-   }).addTo(map);
-   Swal.fire ("Trace done", `Lenght: ${trace.length}`, "success");
-}
-
 /** 
  * Show route in color associated to the competitor
  * @param {Object} The route
@@ -674,11 +664,14 @@ function buildBodyRequest (c, myWayPoints, routeParam) {
       nightEfficiency: isNaN(routeParam.nightEfficiency ?? NaN) ? 1.0 : routeParam.nightEfficiency,
       initialAmure: isNaN(routeParam.initialAmure ?? NaN) ? 0 : routeParam.initialAmure,
       staminaVR: isNaN(routeParam.staminaVR ?? NaN) ? 100 : routeParam.staminaVR,
+      VR: routeParam.VR === true,
+      alphaVR: routeParam.alphaVR ?? 0.5,
       cogStep: isNaN(routeParam.cogStep ?? NaN) ? 5 : routeParam.cogStep,
       cogRange: isNaN(routeParam.cogRange ?? NaN) ? 90 : routeParam.cogRange,
       jFactor: isNaN(routeParam.jFactor ?? NaN) ? 0 : routeParam.jFactor,
       kFactor: isNaN(routeParam.kFactor ?? NaN) ? 0 : routeParam.kFactor,
-      nSectors: isNaN(routeParam.nSectors ?? NaN) ? 1 : routeParam.nSectors,
+      nSectors: isNaN(routeParam.nSectors ?? NaN) ? 1 : routeParam.nSectors,      
+      algo: isNaN(routeParam.algo ?? NaN) ? 1 : routeParam.algo,
       model: routeParam.model,
       constWindTws: isNaN(routeParam.constWindTws ?? NaN) ? 0 : routeParam.constWindTws,
       constWindTwd: isNaN(routeParam.constWindTwd ?? NaN) ? 0 : routeParam.constWindTwd,
@@ -1236,6 +1229,7 @@ async function replay () {
          jFactor: Number(raw.jFactor),
          kFactor: Number(raw.kFactor),
          nSectors: Number(raw.nSectors),
+         algo: Number(raw.algo),
          model: raw.model || "GFS",
          staminaVR: Number(raw.staminaVR),
          constWindTws: Number(raw.constWindTws),

@@ -1,4 +1,3 @@
-const marksFile = "geo/rorcMarques.csv";
 let marks = []; // global; may be later replaced with a Promise
 
 /**

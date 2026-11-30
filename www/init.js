@@ -111,6 +111,8 @@ function additionalInit() {
       setInterval(fetchAisPosition, aisTimer * 1000);
    }
 
+   trackInit();
+
    lastPointLayer = L.layerGroup().addTo(map);
 
    meters(map);
@@ -226,9 +228,9 @@ function initMapOSM(containerId) {
    });
 
    // Base layer: OpenStreetMap
-   const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+   const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
    }).addTo(map);
 
    // OpenSeaMap seamarks overlay (on top of the base map)

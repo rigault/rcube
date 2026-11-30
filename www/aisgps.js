@@ -4,266 +4,471 @@ let aisData = null;
 /** Global layer group to manage AIS markers */
 let aisLayer = null;
 
+/** AIS markers indexed by MMSI */
+const aisMarkers = new Map (); // mas de rapport avc map leaflet !
+
+/** Prevent simultaneous AIS requests */
+let aisRequestPending = false;
+
 /** The current GPS marker */
 let gpsMarker = null;
 
-/** Array of GPS coordinates for the track */
-let gpsTrack = [];
+/**
+ * Create our own boat icon oriented according to GPS COG.
+ * @param {number} cog - Course over ground in degrees.
+ * @returns {L.DivIcon} GPS boat icon.
+ */
+function createGpsIcon (cog) {
+   const validCog = Number.isFinite (cog) &&
+      cog >= 0 && cog < 360;
 
-/** The polyline showing the GPS track */
-let gpsPolyline = null;
+   const symbol = validCog
+      ? `<g transform="rotate(${cog} 50 50)">
+           <path d="M50 12 L69 78 L50 66 L31 78 Z"
+              fill="#0077dd" stroke="white"
+              stroke-width="5" stroke-linejoin="round"/>
+           <path d="M50 12 L69 78 L50 66 L31 78 Z"
+              fill="none" stroke="#003b70"
+              stroke-width="1.5" stroke-linejoin="round"/>
+         </g>`
+      : `<circle cx="50" cy="50" r="12"
+            fill="#0077dd" stroke="white" stroke-width="4"/>`;
+
+   return L.divIcon ({
+      html: `
+         <svg width="44" height="44" viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="35"
+               fill="#e5f3ff" fill-opacity="0.7"
+               stroke="#0077dd" stroke-width="2"
+               stroke-dasharray="4 4"/>
+            ${symbol}
+         </svg>`,
+      iconSize: [44, 44],
+      iconAnchor: [22, 22],
+      popupAnchor: [0, -22],
+      className: 'gps-boat-icon'
+   });
+}
 
 /**
- * Displays the current GPS position on the map.
- * Updates the marker, popup, and the track polyline.
- * 
- * @param {Object} gpsData - The GPS data in JSON format.
- * @param {number} gpsData.lat - Latitude in decimal.
- * @param {number} gpsData.lon - Longitude in decimal.
- * @param {string} gpsData.time - UTC time string.
- * @param {number} [gpsData["alt M"]] - Altitude in meters (optional).
- * @param {number} gpsData.sog - Speed over ground.
- * @param {number} gpsData.cog - Course over ground.
- * @param {number} gpsData.numSat - Number of satellites.
+ * Display the current GPS marker and popup.
+ * @param {Object} gpsData GPS response from the server.
  */
 function showBoatPosition (gpsData) {
+   // Check GPS validity before using coordinates
+   if (! gpsData || ! gpsData.enabled || ! gpsData.valid) {
+      if (gpsMarker) {
+         map.removeLayer (gpsMarker);
+         gpsMarker = null;
+      }
+      return;
+   }
+
    const lat = gpsData.lat;
    const lon = gpsData.lon;
-   const dms = latLonToStr (lat, lon, DMSType);
 
-   const altStr = gpsData["alt m"] !== undefined
-      ? `Altitude: ${gpsData["alt m"]} m<br>`
-      : "";
+   // Check coordinates
+   if (! Number.isFinite (lat) || ! Number.isFinite (lon) ||
+       Math.abs (lat) > 90 || Math.abs (lon) > 180)
+      return;
+
+   const dms = latLonToStr (lat, lon, DMSType);
+   const utc = new Date (gpsData.time * 1000).toISOString ();
 
    const popupContent = `
       <b>GPS</b><br>
       Coordinates: ${dms}<br>
-      ${altStr}
       SOG: ${gpsData.sog} kn<br>
       COG: ${gpsData.cog}°<br>
-      Satellites: ${gpsData.numSat}<br>
-      Time: ${gpsData.time}
+      Time: ${utc}
    `;
 
-   // Emoji icon for the marker
-   const emojiIcon = L.divIcon({
-      html: '📍',
-      iconSize: [24, 24],
-      className: 'gps-icon'
-   });
+   // Update existing marker or create a new one
+   const gpsIcon = createGpsIcon (gpsData.cog);
 
-   // Remove previous marker if exists
    if (gpsMarker) {
-      map.removeLayer(gpsMarker);
-   }
-   if (gpsData.time === "NA" || gpsData.numSat < 2)
-      return;
-
-   // Add new marker with popup
-   gpsMarker = L.marker([lat, lon], { icon: emojiIcon })
-      .addTo(map)
-      .bindPopup(popupContent);
-      //.openPopup();
-
-   // Add point to GPS track
-   gpsTrack.push([lat, lon]);
-
-   // Update or create the polyline
-   /*if (gpsPolyline) {
-      gpsPolyline.setLatLngs(gpsTrack);
+      gpsMarker.setLatLng ([lat, lon]);
+      gpsMarker.setIcon (gpsIcon);
+      gpsMarker.setPopupContent (popupContent);
    } else {
-      gpsPolyline = L.polyline(gpsTrack, { color: 'red' }).addTo(map);
-   }*/
+      gpsMarker = L.marker ([lat, lon], {
+         icon: gpsIcon,
+         zIndexOffset: 1000
+      })
+         .addTo (map)
+         .bindPopup (popupContent);
+   }
+
    // Optional: center the map on the position
-   // map.setView([lat, lon]);
+   // map.setView ([lat, lon]);
 }
 
 /**
  * Fetches the current GPS position from the local server.
  * Uses a timeout to prevent hanging if the server is unresponsive.
  */
-function fetchGpsPosition() {
-   const controller = new AbortController();
-   const timeout = setTimeout(() => {
-      controller.abort(); // Cancel request after 5s
-   }, 5000);
+async function fetchGpsPosition () {
+   const controller = new AbortController ();
+   const timeout = setTimeout (() => controller.abort (), 5000);
 
-   fetch (gpsUrl, {
-      method: 'GET',
-      signal: controller.signal
-   })
-   .then(response => {
-      clearTimeout(timeout);
-      console.log('Server response status:', response.status);
-      if (!response.ok) {
-         throw new Error(`HTTP error ${response.status}`);
-      }
-      return response.text(); // read as text first to see raw output
-   })
-   .then(text => {
-      console.log('Raw response from server:', text);
-
-      let data;
-      try {
-         data = JSON.parse(text);
-      } catch (e) {
-         console.error('Failed to parse JSON:', e.message);
-         if (gpsMarker) map.removeLayer(gpsMarker);
-         return;
-      }
-
-      console.log('Parsed JSON:', data);
-      showBoatPosition(data);
-   })
-   .catch(err => {
-      clearTimeout(timeout);
-      console.error('Fetch error:', err.message);
-      if (gpsMarker) map.removeLayer(gpsMarker);
-   });
-}
-
-/**
- * Display AIS data in a Swal2 modal as a spreadsheet-like table.
- * @param {Object[]} aisData - Array of AIS objects to display.
- */
-function aisDump (aisData) {
-   if (aisData === null) {
-      Swal.fire ('AIS Warning', 'No AIS Data', 'warning');
-      return;
-   }
-   // Generate table headers
-   const headers = ['Name', 'MessageID', 'Country', 'Min Dist', 'MMSI', 'Coordinate', 'SOG', 'COG', 'Last Update'];
-  
-   // Build table HTML
-   let html = '<div style="overflow-x:auto;"><table style="width:100%; border-collapse:collapse; text-align:left;">';
-   html += '<thead><tr>';
-   for (const header of headers) {
-      html += `<th style="border:1px solid #ccc; padding:4px;">${header}</th>`;
-   }
-   html += '</tr></thead><tbody>';
-
-   // Populate rows
-   for (const item of aisData) {
-      const cog = item.cog < 0 ? item.cog + 360 : item.cog;
-      html += '<tr>';
-      html += `<td style="border:1px solid #ccc; padding:4px;">${item.name}</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${item.messageId}</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${item.country}</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${item.mindist}</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${item.mmsi}</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${latLonToStr (item.lat, item.loni, DMSType)}</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${item.sog.toFixed(2).toString().padStart(5, '0')}</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${cog.toString().padStart(3, '0')}°</td>`;
-      html += `<td style="border:1px solid #ccc; padding:4px;">${epochToStrDate(item.lastupdate)}</td>`;
-      html += '</tr>';
-   }
-
-   html += '</tbody></table></div>';
-
-   // Show with Swal2
-   Swal.fire({
-     title: 'AIS Dump',
-     html: html,
-     width: '80%',
-     confirmButtonText: 'Close'
-   });
-}
-
-/**
- * Show AIS targets on the Windy map, replacing previous ones.
- * @param {Object[]} aisData - Array of AIS data objects.
- */
-function showAIS(aisData) {
-   if (aisLayer) {
-      map.removeLayer(aisLayer);
-   }
-
-   aisLayer = L.layerGroup();
-
-   for (const boat of aisData) {
-      if (boat.name === "_Unsupported") continue;
-      const rotation = boat.cog; // Heading in degrees
-      const isMoving = boat.sog > 0;
-
-      // Triangle icon via divIcon + CSS transform
-      const icon = L.divIcon({
-         className: '', // no default class
-         html: `
-            <div class="${isMoving ? 'ais-moving' : ''}" style="
-            --cog: ${rotation}deg;
-            width: 0; height: 0;
-            border-left: 4px solid transparent;
-            border-right: 4px solid transparent;
-            border-bottom: 18px solid orange;
-            transform: rotate(${rotation}deg);
-            transform-origin: center;
-            "></div>
-            `,
-         iconSize: [12, 12],
-         iconAnchor: [6, 6]
+   try {
+      const response = await fetch (apiUrl, {
+         method: "POST",
+         headers: {
+            "Content-Type": "application/x-www-form-urlencoded"
+         },
+         body: `type=${REQ.NMEA_GPS}`,
+         cache: "no-store",
+         signal: controller.signal
       });
 
-      const marker = L.marker([boat.lat, boat.lon], { icon });
-      const cog = (boat.cog < 0) ? boat.cog + 360 : boat.cog;
-      const popupContent = `
-         <b>${boat.name}</b><br>
-         Country: ${boat.country}<br>
-         MinDist: ${boat.mindist} Kn<br>
-         MMSI: ${boat.mmsi}<br>
-         Coordinate: ${latLonToStr (boat.lat, boat.lon, DMSType)}<br>
-         SOG: ${boat.sog.toFixed(2)} Kn<br>
-         COG: ${cog}°<br>
-         LastUpdate: ${epochToStrDate(boat.lastupdate)}
-      `;
+      if (! response.ok)
+         throw new Error (`HTTP error ${response.status}`);
 
-      marker.bindPopup(popupContent);
-      aisLayer.addLayer(marker);
-   }   
-   aisLayer.addTo(map);
+      const data = await response.json ();
+      showBoatPosition (data);
+
+   } catch (err) {
+      console.error ("GPS fetch error:", err.message);
+      if (gpsMarker) {
+         map.removeLayer (gpsMarker);
+         gpsMarker = null;
+      }
+   } finally {
+      clearTimeout (timeout);
+   }
+}
+
+/** Collision status supplied by the server; never infer safety from missing data. */
+function aisRisk (target) {
+   return target.collisionValid === true && [0, 1, 2].includes (target.risk) ?
+      target.risk : -1;
+}
+
+function aisRiskLabel (target) {
+   return ({ "-1": "Unknown", 0: "No alert", 1: "Watch", 2: "Alarm" })[aisRisk (target)];
+}
+
+function aisDistance (value) {
+   return Number.isFinite (value) ? value.toFixed (2) : "—";
+}
+
+function aisTcpa (value) {
+   return Number.isFinite (value) ?
+      (value < 0 ? "Passed" : (value / 60).toFixed (1)) : "—";
+}
+
+/** Install the AIS alarm animation once, without changing the external CSS. */
+function aisAlarmStyle () {
+   if (document.getElementById ("ais-alarm-style")) return;
+   const style = document.createElement ("style");
+   style.id = "ais-alarm-style";
+   style.textContent = `
+      @keyframes aisAlarmPulse { 50% { opacity: 0.25; } }
+      .ais-alarm-ring { animation: aisAlarmPulse 1s ease-in-out infinite; }
+      @media (prefers-reduced-motion: reduce) {
+         .ais-alarm-ring { animation: none; }
+      }
+   `;
+   document.head.appendChild (style);
 }
 
 /**
- * Fetches the current AIS information from the local server.
- * Uses a timeout to prevent hanging if the server is unresponsive.
+ * Creates an oriented AIS target icon.
  */
-function fetchAisPosition() {
-   const controller = new AbortController();
-   const timeout = setTimeout(() => {
-      controller.abort(); // Cancel request after 5s
-   }, 5000);
+function createAisIcon (target) {
+   const classA = target.type >= 1 && target.type <= 3;
 
-   fetch (aisUrl, {
-      method: 'GET',
-      signal: controller.signal
-   })
-   .then(response => {
-      clearTimeout(timeout);
-      console.log('Server response status:', response.status);
-      if (!response.ok) {
-         throw new Error(`HTTP error ${response.status}`);
-      }
-      return response.text(); // read as text first to see raw output
-   })
-   .then(text => {
-      console.log('Raw response from server:', text);
+   const color = target.age > 60 ? "#888888" :
+      classA ? "#008844" : "#2266CC";
 
-      let data;
-      try {
-         data = JSON.parse(text);
-      } catch (e) {
-         console.error('Failed to parse JSON:', e.message);
-         if (gpsMarker) map.removeLayer(gpsMarker);
-         return;
-      }
+   const angle = target.heading >= 0 ? target.heading :
+      target.cog >= 0 && target.sog > 0 ? target.cog : null;
 
-      console.log('Parsed JSON:', data);
-      aisData = data;
-      showAIS (data);
-   })
-   .catch(err => {
-      clearTimeout(timeout);
-      console.error('Fetch error:', err.message);
-      if (gpsMarker) map.removeLayer(gpsMarker);
+   const symbol = angle === null ?
+      `<circle cx="12" cy="12" r="6"
+         fill="${color}" stroke="white" stroke-width="1.2"/>` :
+      `<g transform="rotate(${angle},12,12)">
+         <path d="M12 2 L20 22 L12 17 L4 22 Z"
+            fill="${color}" stroke="white" stroke-width="1.2"/>
+       </g>`;
+
+   const risk = aisRisk (target);
+   if (risk === 2) aisAlarmStyle ();
+   const ring = risk > 0 ?
+      `<circle cx="12" cy="12" r="15" fill="none"
+         stroke="${risk === 2 ? "#CC0000" : "#E08000"}"
+         stroke-width="2.5" class="${risk === 2 ? "ais-alarm-ring" : ""}"/>` : "";
+
+   return L.divIcon ({
+      html: `<svg width="36" height="36"
+                  viewBox="-6 -6 36 36">${ring}${symbol}</svg>`,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+      popupAnchor: [0, -18],
+      className: "ais-icon"
    });
 }
 
+/**
+ * Builds the popup content for an AIS target.
+ */
+function aisPopupContent (target) {
+   const classA = target.type >= 1 && target.type <= 3;
+   const dms = latLonToStr (target.lat, target.lon, DMSType);
+
+   // Protect AIS text against HTML injection
+   const escape = str => String (str ?? "")
+      .replaceAll ("&", "&amp;")
+      .replaceAll ("<", "&lt;")
+      .replaceAll (">", "&gt;")
+      .replaceAll ('"', "&quot;")
+      .replaceAll ("'", "&#39;");
+
+   const name = escape (target.name || "Unknown vessel");
+
+   const sog = target.sog >= 0 ?
+      `${target.sog.toFixed (1)} kn` : "N/A";
+
+   const cog = target.cog >= 0 ?
+      `${target.cog.toFixed (1)}°` : "N/A";
+
+   const heading = target.heading >= 0 ?
+      `${target.heading}°` : "N/A";
+
+   let str = `
+      <b>${name}</b><br>
+      MMSI: ${target.mmsi}<br>
+      Class: ${classA ? "A" : "B"}<br>
+   `;
+
+   if (target.callSign)
+      str += `Call sign: ${escape (target.callSign)}<br>`;
+
+   if (target.length > 0)
+      str += `Length: ${target.length} m<br>`;
+
+   if (target.width > 0)
+      str += `Width: ${target.width} m<br>`;
+
+   if (target.draught > 0)
+      str += `Draught: ${target.draught.toFixed (1)} m<br>`;
+
+   if (target.destination)
+      str += `Destination: ${escape (target.destination)}<br>`;
+
+   str += `
+      Coordinates: ${dms}<br>
+      SOG: ${sog}<br>
+      COG: ${cog}<br>
+      Heading: ${heading}<br>
+      Age: ${target.age} s<br>
+      Distance: ${aisDistance (target.distance)} NM<br>
+      CPA: ${aisDistance (target.cpa)} NM<br>
+      TCPA: ${aisTcpa (target.tcpa)} min<br>
+      <b>Risk: ${aisRiskLabel (target)}</b>
+   `;
+
+   return str;
+}
+
+/**
+ * Displays and updates all AIS targets on the map.
+ */
+function showAisTargets (data) {
+   aisData = data;
+
+   if (! aisLayer)
+      aisLayer = L.layerGroup ().addTo (map);
+
+   // AIS disabled or invalid response
+   if (! data || ! data.enabled ||
+       ! Array.isArray (data.targets)) {
+      aisLayer.clearLayers ();
+      aisMarkers.clear ();
+      return;
+   }
+
+   const activeMmsi = new Set ();
+
+   for (const target of data.targets) {
+      // Check coordinates
+      if (! Number.isFinite (target.lat) ||
+          ! Number.isFinite (target.lon) ||
+          Math.abs (target.lat) > 90 ||
+          Math.abs (target.lon) > 180)
+         continue;
+
+      const mmsi = target.mmsi;
+      const latlng = [target.lat, target.lon];
+
+      activeMmsi.add (mmsi);
+
+      const icon = createAisIcon (target);
+      const popup = aisPopupContent (target);
+
+      let marker = aisMarkers.get (mmsi);
+
+      if (marker) {
+         // Update existing target
+         marker.setLatLng (latlng);
+         marker.setIcon (icon);
+         marker.setPopupContent (popup);
+      } else {
+         // Create new target
+         marker = L.marker (latlng, { icon })
+            .bindPopup (popup)
+            .addTo (aisLayer);
+
+         aisMarkers.set (mmsi, marker);
+      }
+   }
+   // Remove targets no longer reported by server
+   // Omitted targets cannot be considered current, even if truncated.
+   for (const [mmsi, marker] of aisMarkers) {
+      if (! activeMmsi.has (mmsi)) {
+         aisLayer.removeLayer (marker);
+         aisMarkers.delete (mmsi);
+      }
+   }
+}
+
+/**
+ * Fetches AIS targets from the local server.
+ */
+async function fetchAisPosition () {
+   if (aisRequestPending)
+      return;
+
+   aisRequestPending = true;
+
+   const controller = new AbortController ();
+   const timeout = setTimeout (() => controller.abort (), 5000);
+
+   try {
+      const response = await fetch (apiUrl, {
+         method: "POST",
+         headers: {
+            "Content-Type": "application/x-www-form-urlencoded"
+         },
+         body: `type=${REQ.NMEA_AIS}`,
+         cache: "no-store",
+         signal: controller.signal
+      });
+
+      if (! response.ok)
+         throw new Error (`HTTP error ${response.status}`);
+
+      const data = await response.json ();
+      showAisTargets (data);
+
+   } catch (err) {
+      console.error ("AIS fetch error:", err.message);
+      showAisTargets (null);
+
+   } finally {
+      clearTimeout (timeout);
+      aisRequestPending = false;
+   }
+}
+
+/**
+ * Displays all AIS targets in a SweetAlert2 dialog.
+ */
+function aisDump () {
+   if (! aisData || ! aisData.enabled ||
+       ! aisData.targets || aisData.targets.length === 0) {
+      Swal.fire ({
+         title: "AIS",
+         text: "No AIS target available",
+         icon: "info"
+      });
+      return;
+   }
+
+   const escape = str => String (str ?? "")
+      .replaceAll ("&", "&amp;")
+      .replaceAll ("<", "&lt;")
+      .replaceAll (">", "&gt;")
+      .replaceAll ('"', "&quot;")
+      .replaceAll ("'", "&#39;");
+
+   // Alarms first, then warnings, unknown status, and normal targets.
+   const priority = t => ({ 2: 3, 1: 2, "-1": 1, 0: 0 })[aisRisk (t)];
+   const time = t => Number.isFinite (t.tcpa) && t.tcpa >= 0 ? t.tcpa : Infinity;
+   const targets = [...aisData.targets].sort ((a, b) =>
+      priority (b) - priority (a) || time (a) - time (b) ||
+      (a.name || "").localeCompare (b.name || ""));
+
+   let str = `
+      <div style="overflow-x:auto">
+      <table class="ais-table">
+         <thead>
+            <tr>
+               <th>Name</th>
+               <th>MMSI</th>
+               <th>Class</th>
+               <th>Size (m)</th>
+               <th>Draught (m)</th>
+               <th>Position</th>
+               <th>SOG (kn)</th>
+               <th>COG</th>
+               <th>Heading</th>
+               <th>Destination</th>
+               <th>Age (s)</th>
+               <th>Dist. (NM)</th>
+               <th>CPA (NM)</th>
+               <th>TCPA (min)</th>
+               <th>Risk</th>
+            </tr>
+         </thead>
+         <tbody>
+   `;
+
+   for (const t of targets) {
+      const classA = t.type >= 1 && t.type <= 3;
+      const risk = aisRisk (t);
+      const color = risk === 2 ? "#CC0000" : risk === 1 ? "#B06000" :
+         t.age > 60 ? "#888888" :
+         classA ? "#008844" : "#2266CC";
+
+      const size = t.length > 0 && t.width > 0 ?
+         `${t.length} × ${t.width}` : "-";
+
+      str += `
+         <tr style="color:${color}">
+            <td><b>${escape (t.name || "Unknown")}</b></td>
+            <td>${t.mmsi}</td>
+            <td>${classA ? "A" : "B"}</td>
+            <td>${size}</td>
+            <td>${t.draught > 0 ?
+               t.draught.toFixed (1) : "-"}</td>
+            <td>${escape (latLonToStr (
+               t.lat, t.lon, DMSType))}</td>
+            <td>${t.sog >= 0 ?
+               t.sog.toFixed (1) : "-"}</td>
+            <td>${t.cog >= 0 ?
+               t.cog.toFixed (0) + "°" : "-"}</td>
+            <td>${t.heading >= 0 ?
+               t.heading + "°" : "-"}</td>
+            <td>${escape (t.destination || "-")}</td>
+            <td>${t.age}</td>
+            <td>${aisDistance (t.distance)}</td>
+            <td>${aisDistance (t.cpa)}</td>
+            <td>${aisTcpa (t.tcpa)}</td>
+            <td><b>${aisRiskLabel (t)}</b></td>
+         </tr>
+      `;
+   }
+
+   str += "</tbody></table></div><p>Snapshot at dialog opening — not live.</p>";
+
+   if (aisData.truncated) str += "<p>Warning: AIS target list truncated.</p>";
+
+   Swal.fire ({
+      title: `AIS — ${targets.length} vessels`,
+      html: str,
+      width: "95%",
+      confirmButtonText: "OK"
+   });
+}

@@ -19,6 +19,253 @@ function updateDMS() {
   });
 }
 
+async function compareWind(dir){
+    const selectedFile = await chooseFile(dir, "", false, "Grib Select");
+    if (!selectedFile) return;
+
+    const grib = `${dir}/${selectedFile}`;
+
+    console.log("GRIB:", grib);
+
+    const positions = [
+        { name: "Gascogne", lat: 46, lon: -8 },
+        { name: "Atlantique central", lat: 45, lon: -25 },
+        { name: "Ouest Açores", lat: 38, lon: -35 },
+        { name: "Atlantique NO", lat: 48, lon: -45 }
+    ];
+
+    if (!windy || !store || !windy.picker) {
+        Swal.fire("Error", "Windy not initialized", "error");
+        return;
+    }
+
+    if (store.get("product") !== "gfs") {
+        Swal.fire("Erreur", "Select GFS in Windy", "warning");
+        return;
+    }
+
+    const originalTimestamp = store.get("timestamp");
+
+    const step = 3 * 3600 * 1000;
+    const t0 = Math.ceil(Date.now() / step) * step;
+    const results = [];
+
+    Swal.fire({
+        title: "Compare  Windy / RCube",
+        html: "Calculate 12 points...",
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading()
+    });
+
+    function wait(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    async function getWindyUV(lat, lon, timestamp) {
+        store.set("timestamp", timestamp);
+
+        console.log(
+          "Windy demandé :",
+          new Date(timestamp).toISOString(),
+          "Windy store :",
+          new Date(store.get("timestamp")).toISOString()
+        );
+        // Laisser Windy actualiser les données.
+        await wait(3000);
+
+        windy.picker.open({ lat, lon });
+
+        for (let i = 0; i < 40; i++) {
+            await wait(200);
+
+            const p = windy.picker.getParams();
+
+            if (p?.values?.length >= 2 &&
+                Math.abs(p.lat - lat) < 0.001 &&
+                Math.abs(p.lon - lon) < 0.001 &&
+                Number.isFinite(p.values[0]) &&
+                Number.isFinite(p.values[1])) {
+
+                console.log(
+                  "Picker :",
+                   new Date(store.get("timestamp")).toISOString(),
+                   lat, lon,
+                   p.values[0].toFixed(3),
+                   p.values[1].toFixed(3)
+                );
+
+                return {
+                    u: p.values[0],
+                    v: p.values[1]
+                };
+            }
+        }
+
+        throw new Error("Windy values are unavailable");
+    }
+
+    async function getRCubeUV(lat, lon, timestamp) {
+        const body =
+            `type=${REQ.COORD}` +
+            `&boat=bidon,${lat},${lon}` +
+            `&grib=${grib}` +
+            // `&model=GFS` +
+            `&VR=false` +
+            `&n=1` +
+            `&epochStart=${Math.floor(timestamp / 1000)}`;
+
+        const response = await fetch(apiUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded"
+            },
+            body
+        });
+
+        if (!response.ok)
+            throw new Error(`HTTP ${response.status}`);
+
+        const data = await response.json();
+
+        if (data._Error)
+            throw new Error(data._Error);
+
+        return {
+            u: data.meteoArray[0][0],
+            v: data.meteoArray[0][1],
+            grib: data.grib
+        };
+    }
+
+    try {
+        for (const h of [0, 3, 6]) {
+            const timestamp = t0 + h * 3600000;
+
+            for (const pos of positions) {
+                try {
+                    const w = await getWindyUV(
+                        pos.lat, pos.lon, timestamp
+                    );
+
+                    const r = await getRCubeUV(
+                        pos.lat, pos.lon, timestamp
+                    );
+
+                    results.push({
+                        zone: pos.name,
+                        heure: `T+${h}`,
+                        windyU: w.u,
+                        windyV: w.v,
+                        rcubeU: r.u,
+                        rcubeV: r.v,
+                        deltaU: r.u - w.u,
+                        deltaV: r.v - w.v,
+                        // Écart de vitesse du vent en %
+                        deltaTWSPct: Math.hypot(w.u, w.v) > 0.1
+                          ? 100 * (Math.hypot(r.u, r.v) - Math.hypot(w.u, w.v)) / Math.hypot(w.u, w.v)
+                          : null,
+
+                        grib: r.grib
+                    });
+                } catch (e) {
+                    results.push({
+                        zone: pos.name,
+                        heure: `T+${h}`,
+                        error: e.message
+                    });
+                }
+            }
+        }
+    } finally {
+        store.set("timestamp", originalTimestamp);
+    }
+
+    console.table(results);
+    const validResults = results.filter(r => Number.isFinite(r.deltaTWSPct));
+
+    const meanDeltaTWS = validResults.length
+       ? validResults.reduce(
+           (sum, r) => sum + Math.abs(r.deltaTWSPct), 0
+         ) / validResults.length
+       : null;
+
+    const t0UTC = new Date(t0).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
+    const fmt = n =>
+        Number.isFinite(n) ? n.toFixed(2) : "—";
+
+    const rows = results.map(r => {
+        if (r.error) {
+            return `<tr>
+                <td>${r.heure}</td>
+                <td>${r.zone}</td>
+                <td colspan="7">${r.error}</td>
+            </tr>`;
+        }
+
+        return `<tr>
+            <td>${r.heure}</td>
+            <td>${r.zone}</td>
+            <td>${fmt(r.windyU)}</td>
+            <td>${fmt(r.rcubeU)}</td>
+            <td>${fmt(r.deltaU)}</td>
+            <td>${fmt(r.windyV)}</td>
+            <td>${fmt(r.rcubeV)}</td>
+            <td>${fmt(r.deltaV)}</td>
+            <td>${r.deltaTWSPct === null ? "—" : fmt(r.deltaTWSPct) + "%"}</td>
+        </tr>`;
+    }).join("");
+
+    const html = `
+        <div style="overflow-x:auto">
+        <table style="
+            width:100%;
+            border-collapse:collapse;
+            font-size:13px;
+            text-align:right;
+        ">
+            <thead>
+                <tr>
+                    <th>Hour</th>
+                    <th>Zone</th>
+                    <th>WU</th>
+                    <th>RU</th>
+                    <th>ΔU</th>
+                    <th>WV</th>
+                    <th>RV</th>
+                    <th>ΔV</th>
+                    <th>ΔTWS %</th>
+                </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+        </table>
+        <p style="text-align:center; margin-top:14px">
+        <b>Absolute Mean difference TWS :</b>
+        ${meanDeltaTWS === null ? "—" : meanDeltaTWS.toFixed(2) + " %"}
+        (${validResults.length}/${results.length} compare)
+        </p>
+
+        </div>
+        <p style="font-size:12px">
+            W = Windy, R = RCube.
+            U/V and differences in m/s.
+        </p>`;
+
+    Swal.fire({
+       title: "Windy / RCube — Compare",
+       html: `
+           <div style="font-size:14px; margin-bottom:12px">
+               <b>GRIB RCube :</b> ${grib}<br>
+               <b>T0 :</b> ${t0UTC}
+           </div>
+       ${html}`,
+       width: 1050,
+       confirmButtonText: "Close"
+    });
+    return results;
+}
+
+
 /**
  * Re-init one server
  */

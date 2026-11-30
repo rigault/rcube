@@ -30,17 +30,6 @@ function changeParam(routeParam) {
                <div class="form-group"><label>Night Efficiency</label>
                   <input type="number" id="nightEfficiency" min="0.50" max="1.50" step="0.01" value="${routeParam.nightEfficiency || ''}">
                </div>
-               <div class="form-group"><label>Stamina</label><input type="number" min = "0" max = "110" id="staminaVR" value="${routeParam.staminaVR || ''}"></div>
-               <div class="form-group"><label>Initial</label>
-                  <label class="radio-pill">
-                     <input type="radio" id="amureTribord" name="initialAmure" value="0" ${Number(routeParam?.initialAmure ?? 0) === 0 ? 'checked' : ''}>
-                     Tri.
-                  </label>
-                  <label class="radio-pill">
-                     <input type="radio" id="amureBabord" name="initialAmure" value="1" ${Number(routeParam?.initialAmure ?? 0) === 1 ? 'checked' : ''}>
-                     Bab.
-                  </label>
-              </div>
             </div>
 
             <div id="technical" class="tab-content">
@@ -48,7 +37,8 @@ function changeParam(routeParam) {
                <div class="form-group"><label>COG Range</label><input type="number" id="cogRange" min="50" max="180" value="${routeParam.cogRange || ''}"></div>
                <div class="form-group"><label>jFactor</label><input type="number" id="jFactor" step="0.01" value="${routeParam.jFactor || ''}"></div>
                <div class="form-group"><label>kFactor</label><input type="number" id="kFactor" min="0" max="1" value="${routeParam.kFactor || ''}"></div>
-               <div class="form-group"><label>nSectors</label><input type="number" id="nSectors" min="90" max="1080" value="${routeParam.nSectors || ''}"></div>
+               <div class="form-group"><label>nSectors</label><input type="number" id="nSectors" min="90" max="1080" value="${routeParam.nSectors || ''}"></div>               
+               <div class="form-group"><label>Algo</label><input type="number" id="algo" min="0" max="5" value="${routeParam.algo || ''}"></div>
                <div class="form-group">
                   <label for="isoDesc">IsoDesc Focal</label>
                   <input type="checkbox" style="margin-left: 0" id="isoDesc" ${routeParam.isoDesc ? 'checked' : ''}>
@@ -81,13 +71,12 @@ function changeParam(routeParam) {
             threshold: parseFloat(document.getElementById('threshold').value),
             dayEfficiency: parseFloat(document.getElementById('dayEfficiency').value),
             nightEfficiency: parseFloat(document.getElementById('nightEfficiency').value),
-            staminaVR: parseInt(document.getElementById('staminaVR').value),
-            initialAmure: Number(Swal.getPopup().querySelector('input[name="initialAmure"]:checked')?.value ?? 0),
             cogStep: parseInt(document.getElementById('cogStep').value),
             cogRange: parseInt(document.getElementById('cogRange').value),
             jFactor: parseFloat(document.getElementById('jFactor').value),
             kFactor: parseInt(document.getElementById('kFactor').value),
-            nSectors: parseInt(document.getElementById('nSectors').value),
+            nSectors: parseInt(document.getElementById('nSectors').value),            
+            algo: parseInt(document.getElementById('algo').value),
             isoDesc: document.getElementById("isoDesc").checked,
             lastPointInfo: document.getElementById("lastPointInfo").checked,
             constWindTws: parseFloat(document.getElementById('constWindTws').value),
