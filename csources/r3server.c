@@ -740,7 +740,7 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
    }
    else {
       clientReq.level = extractLevel (saveBuffer);
-      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS) { // avoid polution of logs
+      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS && clientReq.type != REQ_TRACK) { // avoid log polution
          printf ("🟠 POST Request:\n%s\n", postData);
          printf ("user level: %d\n", clientReq.level);
       }
@@ -770,16 +770,16 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
       if (sendAll (clientFd, bigBuffer, bigBufferLen) < 0) return false;
 
 
-      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS) {
+      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS && clientReq.type != REQ_TRACK) { // avoid log polution
          printf ("✅ Response sent to client. Date: %s, Size: %zu\n\n", date, headerLen + bigBufferLen);
          if (par.special) {
             printf ("%.*s\n", MAX_PRINT, bigBuffer);
             if (bigBufferLen >= MAX_PRINT) printf ("...\nTruncated to: %d characters.\n", MAX_PRINT);
          }
+         const double duration = monotonic () - start; 
+         logRequest (par.logFileName, date, serverPort, clientIPAddress, postData, userAgent, &clientReq, duration);
       }
    }
-   const double duration = monotonic () - start; 
-   logRequest (par.logFileName, date, serverPort, clientIPAddress, postData, userAgent, &clientReq, duration);
    if (userAgent) free (userAgent);
    return true;
 }
