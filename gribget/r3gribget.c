@@ -43,16 +43,15 @@ Example: ./r3getgrib grib 502              # METEO CONSULT Request for Wind Cent
 
 // ECMWF parameters
 #define ECMWF_ROOT                  "ECMWF_Inter"
-#define ECMWF_DELAY                 10 // hours
+#define ECMWF_DELAY                 9 // hours
 #define ECMWF_BASE_URL              "https://data.ecmwf.int/forecasts"
 #define MAX_STEP_ECMWF              240 // 10 days
 
 // METEO FRANCE parameters
 #define METEO_FRANCE_ROOT           "METEO_FRANCE_Inter"
-#define METEO_FRANCE_DELAY          6
-#define METEO_FRANCE_BASE_URL       "https://object.data.gouv.fr/meteofrance-pnt/pnt/"
+#define METEO_FRANCE_DELAY          5
+#define METEO_FRANCE_BASE_URL       "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt/"
 #define MAX_STEP_AROME              48  // 2 days
-#define MAX_STEP_ARPEGE             102 // 4 days and 12 hours
 
 // METEO CONSULT parameters
 #define N_METEO_CONSULT_WIND_URL    6
@@ -243,10 +242,8 @@ static bool reduce (const char *dir, const char *inFile, const char *shortNames,
    }
    if (verbose) {
       printf ("command; %s\n", command);
-      if (fileExists (toRemove))
-         printf ("toRemove exist: %s\n", toRemove); 
-      else
-         printf ("toRemove does not exist: %s\n", toRemove); 
+      if (fileExists (toRemove)) printf ("toRemove exist: %s\n", toRemove); 
+      else printf ("toRemove does not exist: %s\n", toRemove); 
    }
    snprintf (fullFileName, MAX_SIZE_LINE, "%s/%s", dir, tempCompact);
    if (access (fullFileName, F_OK) != 0) {
@@ -326,11 +323,11 @@ static void getRunDatetime (int mode, int delay, char *yyyy, char *mm, char *dd,
       t.tm_hour = (t.tm_hour / 12) * 12; // ECMWF : 0 ou 12
    else 
       t.tm_hour = (t.tm_hour / 6) * 6;   // NOAA : 0, 6, 12 ou 18
-
-   snprintf (yyyy, 6, "%4d", (t.tm_year % 9999) + 1900);
-   snprintf (mm, 4, "%02d", (t.tm_mon % 12) + 1);
-   snprintf (dd, 4, "%02d", t.tm_mday % 32);
-   snprintf (hh, 4, "%02d", t.tm_hour % 24);
+                                         //
+   strftime (yyyy, 5, "%Y", &t);
+   strftime (mm, 3, "%m", &t);
+   strftime (dd, 3, "%d", &t);
+   strftime (hh, 3, "%H", &t);
 }
 
 /*! Concatenate reduced GRIB files into a single file */
@@ -377,133 +374,476 @@ static void concatenateGrib (const char *root, const char *prefix, const char *y
 
 /*! Process NOAA GRIB downloads with maxStep limit */
 static void fetchNoaa (int maxStep, double topLat, double leftLon, double bottomLat, double rightLon) {
-   char yyyy [5], mm [3], dd [3], hh [3];
+   char yyyy [5], mm [3], dd [3], hh [3], tmpPrefix [MAX_SIZE_LINE];
+   int lastStep = -1;
    getRunDatetime (NOAA, NOAA_DELAY, yyyy, mm, dd, hh);
    maxStep = MIN (maxStep, MAX_STEP_NOAA);
 
-   printf("📅 NOAA Run selected: %s-%s-%s %sZ (Max Step: %d)\n", yyyy, mm, dd, hh, maxStep);
+   printf ("📅 NOAA Run selected: %s-%s-%s %sZ (Max Step: %d)\n", yyyy, mm, dd, hh, maxStep);
+
+   // Remove temporary files left by previous executions
+   snprintf (tmpPrefix, sizeof (tmpPrefix), "%s/%s", gribDir, NOAA_ROOT);
+   removeAllTmpFilesWithPrefix (tmpPrefix);
 
    for (int step = 0; step <= maxStep; step += (step >= 120 ? 3 : 1)) {
-      char fileUrl [1024], outputFile [256], reducedFile [256];
+      char fileUrl [1024], outputFile [MAX_SIZE_LINE], reducedFile [MAX_SIZE_LINE];
 
       snprintf (fileUrl, sizeof (fileUrl),
-             "%s?file=gfs.t%sz.pgrb2.0p25.f%03d&dir=/gfs.%s%s%s/%s/atmos"
-             "&subregion=&toplat=%.2f&leftlon=%.2f&rightlon=%.2f&bottomlat=%.2f"
-             "&var_GUST=on&var_UGRD=on&var_VGRD=on"
-             "&lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on",
-             NOAA_BASE_URL, hh, step, yyyy, mm, dd, hh, topLat, leftLon, rightLon, bottomLat);
+                "%s?file=gfs.t%sz.pgrb2.0p25.f%03d&dir=/gfs.%s%s%s/%s/atmos"
+                "&subregion=&toplat=%.2f&leftlon=%.2f&rightlon=%.2f&bottomlat=%.2f"
+                "&var_GUST=on&var_UGRD=on&var_VGRD=on"
+                "&lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on",
+                NOAA_BASE_URL, hh, step, yyyy, mm, dd, hh, topLat, leftLon, rightLon, bottomLat);
 
       snprintf (outputFile, sizeof (outputFile), "%s/%s_%03d.tmp", gribDir, NOAA_ROOT, step);
+
       snprintf (reducedFile, sizeof (reducedFile), "%s/%s_reduced_%03d.tmp", gribDir, NOAA_ROOT, step);
 
+
       if (!downloadFile (fileUrl, outputFile)) {
-         printf("⚠️ Download failed at step %d, stopping further downloads.\n", step);
-         maxStep = step;
+         fprintf (stderr, "⚠️ NOAA: download failed at step %d\n", step);
          remove (outputFile);
          break;
       }
-      rename (outputFile, reducedFile);
+      // Check downloaded file
+      //
+      if (!fileExists (outputFile)) {
+         fprintf (stderr, "❌ NOAA: downloaded file missing or empty: %s\n", outputFile);
+         remove (outputFile);
+         break;
+      }
+      // Rename downloaded file to reduced file
+      if (rename (outputFile, reducedFile) != 0) {
+         perror ("❌ NOAA: rename failed");
+         remove (outputFile);
+         break;
+      }
+      lastStep = step;
+      if (verbose) printf ("✅ NOAA step %d h\n", step);
    }
-   concatenateGrib (NOAA_ROOT, "GFS",  yyyy, mm, dd, hh, maxStep);
+
+   // No valid GRIB: do not create an empty file
+   if (lastStep < 0) {
+      fprintf (stderr, "❌ NOAA: no valid GRIB downloaded\n");
+      removeAllTmpFilesWithPrefix (tmpPrefix);
+      return;
+   }
+   printf ("📦 NOAA: concatenating GRIB up to %d h\n", lastStep);
+   concatenateGrib (NOAA_ROOT, "GFS", yyyy, mm, dd, hh, lastStep);
+}
+
+/* Keep only the two newest NOAA cache cycles.
+   Never follow symlinks and never remove unexpected files. */
+static bool cleanupNoaaCache(const char *cacheRoot, int keepCycles) {
+   DIR *dir = opendir(cacheRoot);
+   if (!dir) {
+      perror("NOAA auto: cache cleanup opendir");
+      return false;
+   }
+
+   char (*cycles)[64] = NULL;
+   size_t count = 0, capacity = 0;
+   bool ok = true;
+   struct dirent *entry;
+
+   while ((entry = readdir(dir)) != NULL) {
+      char date[9], hour[3], extra;
+      /* Strictly accept GFS_YYYYMMDD_HHZ directory names. */
+      if (strlen(entry->d_name) != 16 ||
+          sscanf(entry->d_name, "GFS_%8[0-9]_%2[0-9]Z%c",
+                 date, hour, &extra) != 2 ||
+          strlen(date) != 8 || strlen(hour) != 2 ||
+          atoi(hour) > 23) continue;
+
+      char full[MAX_SIZE_LINE];
+      struct stat st;
+      int n = snprintf(full, sizeof(full), "%s/%s", cacheRoot, entry->d_name);
+      if (n < 0 || (size_t)n >= sizeof(full) ||
+          lstat(full, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+
+      if (count == capacity) {
+         size_t newCapacity = capacity ? capacity * 2 : 8;
+         void *tmp = realloc(cycles, newCapacity * sizeof(*cycles));
+         if (!tmp) { ok = false; break; }
+         cycles = tmp;
+         capacity = newCapacity;
+      }
+      snprintf(cycles[count++], sizeof(*cycles), "%s", entry->d_name);
+   }
+   closedir(dir);
+   if (!ok) { free(cycles); return false; }
+
+   /* ISO-like names sort chronologically in descending order. */
+   for (size_t i = 0; i < count; ++i)
+      for (size_t j = i + 1; j < count; ++j)
+         if (strcmp(cycles[i], cycles[j]) < 0) {
+            char tmp[64];
+            memcpy(tmp, cycles[i], sizeof(tmp));
+            memcpy(cycles[i], cycles[j], sizeof(tmp));
+            memcpy(cycles[j], tmp, sizeof(tmp));
+         }
+
+   for (size_t i = (size_t)keepCycles; i < count; ++i) {
+      char cycleDir[MAX_SIZE_LINE];
+      int n = snprintf(cycleDir, sizeof(cycleDir), "%s/%s", cacheRoot, cycles[i]);
+      if (n < 0 || (size_t)n >= sizeof(cycleDir)) { ok = false; continue; }
+
+      DIR *old = opendir(cycleDir);
+      if (!old) { perror("NOAA auto: cache cleanup cycle"); ok = false; continue; }
+
+      /* Verify every entry before deleting anything. */
+      bool safe = true;
+      struct dirent *item;
+      while ((item = readdir(old)) != NULL) {
+         if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, "..")) continue;
+         int step = -1;
+         char suffix;
+         if (!((sscanf(item->d_name, "f%3d.grb%c", &step, &suffix) == 1 &&
+                strlen(item->d_name) == 8) ||
+               (sscanf(item->d_name, "f%3d.grb.part%c", &step, &suffix) == 1 &&
+                strlen(item->d_name) == 13)) ||
+             step < 0 || step > MAX_STEP_NOAA) { safe = false; break; }
+
+         char full[MAX_SIZE_LINE];
+         struct stat st;
+         n = snprintf(full, sizeof(full), "%s/%s", cycleDir, item->d_name);
+         if (n < 0 || (size_t)n >= sizeof(full) ||
+             lstat(full, &st) != 0 || !S_ISREG(st.st_mode)) { safe = false; break; }
+      }
+      closedir(old);
+      if (!safe) {
+         fprintf(stderr, "NOAA auto: skip unsafe cache directory %s\n", cycleDir);
+         ok = false;
+         continue;
+      }
+
+      old = opendir(cycleDir);
+      if (!old) { ok = false; continue; }
+      while ((item = readdir(old)) != NULL) {
+         if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, "..")) continue;
+         char full[MAX_SIZE_LINE];
+         n = snprintf(full, sizeof(full), "%s/%s", cycleDir, item->d_name);
+         if (n < 0 || (size_t)n >= sizeof(full) || unlink(full) != 0) {
+            perror("NOAA auto: cache cleanup unlink");
+            ok = false;
+         }
+      }
+      closedir(old);
+      if (rmdir(cycleDir) == 0)
+         printf("NOAA auto: removed old cache %s\n", cycles[i]);
+      else { perror("NOAA auto: cache cleanup rmdir"); ok = false; }
+   }
+   free(cycles);
+   return ok;
+}
+
+static void cleanupNoaaCacheForGribDir(void) {
+   char root[MAX_SIZE_LINE];
+   int n = snprintf(root, sizeof(root), "%s/.noaa-auto-cache", gribDir);
+   if (n < 0 || (size_t)n >= sizeof(root) || !cleanupNoaaCache(root, 2))
+      fprintf(stderr, "NOAA auto: warning: cache cleanup incomplete\n");
+}
+
+/* NOAA automatic mode: incrementally publish available forecast steps.
+   Return 0 = new GRIB, 2 = no change / not yet available, 1 = local error.
+   The hourly forecast steps are cached per run for subsequent attempts. */
+static int fetchNoaaAuto(int maxStep, double topLat, double leftLon,
+                         double bottomLat, double rightLon) {
+   char yyyy[5], mm[3], dd[3], hh[3];
+   char runName[64], cacheDir[MAX_SIZE_LINE], finalFile[MAX_SIZE_LINE];
+   char stagingFile[MAX_SIZE_LINE], path[MAX_SIZE_LINE], url[2048];
+   getRunDatetime(NOAA, NOAA_DELAY, yyyy, mm, dd, hh);
+   maxStep = MIN(maxStep, MAX_STEP_NOAA);
+   if (maxStep < 0) return 1;
+
+   snprintf(runName, sizeof(runName), "GFS_%s%s%s_%sZ", yyyy, mm, dd, hh);
+   if (snprintf(cacheDir, sizeof(cacheDir), "%s/.noaa-auto-cache/%s", gribDir, runName) >= (int)sizeof(cacheDir)) return 1;
+
+   if (mkdir_p(cacheDir, 0755) != 0) {        // create cache directory
+      perror("NOAA auto: cache directory");
+      return 1;
+   }
+   if (access(cacheDir, W_OK | X_OK) != 0) {  // check access to directory created
+      perror("NOAA auto: cache directory access");
+      return 1;
+   }
+
+   // Discover the most advanced already published file for this run.
+   int publishedStep = -1;
+   DIR *dir = opendir(gribDir);
+   if (!dir) { perror("NOAA auto: opendir"); return 1; }
+   struct dirent *entry;
+   while ((entry = readdir(dir)) != NULL) {
+      int step = -1;
+      char extra;
+      char pattern[100];
+      snprintf(pattern, sizeof(pattern), "%s_%%3d.grb%%c", runName);
+      if (sscanf(entry->d_name, pattern, &step, &extra) == 1 &&
+          step >= 0 && step <= maxStep) {
+         char candidate[MAX_SIZE_LINE];
+         if (snprintf(candidate, sizeof(candidate), "%s/%s", gribDir,
+                      entry->d_name) < (int)sizeof(candidate) &&
+             fileExists(candidate) && step > publishedStep) publishedStep = step;
+      }
+   }
+   closedir(dir);
+   if (publishedStep == maxStep) {
+      printf("NOAA auto: complete cycle already present: %s (f%03d)\n", runName, publishedStep);
+      cleanupNoaaCacheForGribDir();
+      return 2;
+   }
+
+   int lastStep = -1;
+   for (int step = 0; step <= maxStep; step += (step >= 120 ? 3 : 1)) {
+      if (snprintf(path, sizeof(path), "%s/f%03d.grb", cacheDir, step) >= (int)sizeof(path)) return 1;
+
+      if (!fileExists(path)) {          // if fil already in cache, no needto download
+         char temp[MAX_SIZE_LINE];
+         if (snprintf(temp, sizeof(temp), "%s.part", path) >= (int)sizeof(temp)) return 1;
+         snprintf(url, sizeof(url),
+                  "%s?file=gfs.t%sz.pgrb2.0p25.f%03d&dir=/gfs.%s%s%s/%s/atmos"
+                  "&subregion=&toplat=%.2f&leftlon=%.2f&rightlon=%.2f&bottomlat=%.2f"
+                  "&var_GUST=on&var_UGRD=on&var_VGRD=on"
+                  "&lev_10_m_above_ground=on&lev_surface=on&lev_mean_sea_level=on",
+                  NOAA_BASE_URL, hh, step, yyyy, mm, dd, hh,
+                  topLat, leftLon, rightLon, bottomLat);
+         if (!downloadFile(url, temp) || !fileExists(temp)) {
+            remove(temp);
+            printf("NOAA auto: last available step f%03d; f%03d unavailable\n", lastStep, step);
+            break;
+         }
+         if (rename(temp, path) != 0) {
+            perror("NOAA auto: cache rename");
+            remove(temp);
+            return 1;
+         }
+      }
+      lastStep = step;
+   }
+   if (lastStep <= publishedStep) {
+      printf("NOAA auto: no new forecast step for %s (published f%03d)\n", runName, publishedStep);
+      cleanupNoaaCacheForGribDir();
+      return 2;
+   }
+
+   if (snprintf(finalFile, sizeof(finalFile), "%s/%s_%03d.grb",  gribDir, runName, lastStep) >= (int)sizeof(finalFile)) return 1;
+
+   if (snprintf(stagingFile, sizeof(stagingFile), "%s.part", finalFile) >= (int)sizeof(stagingFile)) return 1;
+   FILE *out = fopen(stagingFile, "wb");
+   if (!out) { perror("NOAA auto: staging fopen"); return 1; }
+   int error = 0;
+   for (int step = 0; step <= lastStep; step += (step >= 120 ? 3 : 1)) {
+      char input[MAX_SIZE_LINE];
+      if (snprintf(input, sizeof(input), "%s/f%03d.grb", cacheDir, step) >= (int)sizeof(input)) { error = 1; break; }
+
+      FILE *in = fopen(input, "rb");
+      if (!in) { perror("NOAA auto: cache fopen"); error = 1; break; }
+      char buffer[65536];
+      size_t n;
+      while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0) {
+         if (fwrite(buffer, 1, n, out) != n) { error = 1; break; }
+      }
+      if (ferror(in)) error = 1;
+      if (fclose(in) != 0) error = 1;
+      if (error) break;
+   }
+   if (fclose(out) != 0) error = 1;
+   if (error) {
+      perror("NOAA auto: assembly failed");
+      remove(stagingFile);
+      return 1;
+   }
+   if (rename(stagingFile, finalFile) != 0) {
+      perror("NOAA auto: publish rename");
+      remove(stagingFile);
+      return 1;
+   }
+   /* Remove obsolete partial versions of this SAME run only. */
+   if (publishedStep >= 0 && publishedStep != lastStep) {
+      char oldFile[MAX_SIZE_LINE];
+      if (snprintf(oldFile, sizeof(oldFile), "%s/%s_%03d.grb",
+                   gribDir, runName, publishedStep) < (int)sizeof(oldFile))
+         remove(oldFile);
+   }
+   printf("NOAA auto: published %s (f%03d)\n", finalFile, lastStep);
+   cleanupNoaaCacheForGribDir();
+   return 0;
 }
 
 /*! Process ECMWF GRIB downloads with maxStep limit */
 static void fetchEcmwf (int maxStep, double topLat, double leftLon, double bottomLat, double rightLon) {
    char yyyy [5], mm [3], dd [3], hh [3];
+   char tmpPrefix [MAX_SIZE_LINE];
+   int lastStep = -1;
    getRunDatetime (ECMWF, ECMWF_DELAY, yyyy, mm, dd, hh);
 
    maxStep = MIN (maxStep, MAX_STEP_ECMWF);
 
    printf ("📅 ECMWF Run selected: %s-%s-%s %sZ (Max Step: %d)\n", yyyy, mm, dd, hh, maxStep);
 
+   // Remove temporary files left by previous executions
+   snprintf (tmpPrefix, sizeof (tmpPrefix), "%s/%s", gribDir, ECMWF_ROOT);
+   removeAllTmpFilesWithPrefix (tmpPrefix);
+
    for (int step = 0; step <= maxStep; step += (step >= 144 ? 6 : 3)) {
-      char fileUrl [1024], outputFile [256], reducedFile [256];
+      char fileUrl [1024], outputFile [MAX_SIZE_LINE], reducedFile [MAX_SIZE_LINE];
 
-      snprintf(fileUrl, sizeof(fileUrl),
-             "%s/%s%s%s/%sz/ifs/0p25/oper/%s%s%s%s0000-%dh-oper-fc.grib2",
-             ECMWF_BASE_URL, yyyy, mm, dd, hh, yyyy, mm, dd, hh, step);
+      snprintf (fileUrl, sizeof (fileUrl),
+                "%s/%s%s%s/%sz/ifs/0p25/oper/%s%s%s%s0000-%dh-oper-fc.grib2",
+                ECMWF_BASE_URL, yyyy, mm, dd, hh, yyyy, mm, dd, hh, step);
 
-      snprintf(outputFile, sizeof (outputFile), "%s/%s_%03d.tmp", gribDir, ECMWF_ROOT, step);
-      snprintf(reducedFile, sizeof (reducedFile), "%s/%s_reduced_%03d.tmp", gribDir, ECMWF_ROOT, step);
+      snprintf (outputFile, sizeof (outputFile), "%s/%s_%03d.tmp", gribDir, ECMWF_ROOT, step);
+      snprintf (reducedFile, sizeof (reducedFile), "%s/%s_reduced_%03d.tmp", gribDir, ECMWF_ROOT, step);
 
-      if (!downloadFile(fileUrl, outputFile)) {
-         printf("⚠️ Download failed at step %d, stopping further downloads.\n", step);
-         maxStep = step;
+      if (!downloadFile (fileUrl, outputFile)) {
+         fprintf (stderr, "⚠️ ECMWF: download failed at step %d\n", step);
          break;
       }
-      reduce (gribDir, outputFile, SHORTNAMES, topLat, leftLon, bottomLat, rightLon, reducedFile);
-      if (verbose && !fileExists (reducedFile))
-         fprintf (stderr, "in fetchEcmf, Error: %s Does no exist !\n", reducedFile);
+
+      if (!reduce (gribDir, outputFile, SHORTNAMES, topLat, leftLon, bottomLat, rightLon, reducedFile)) {
+         fprintf (stderr, "❌ ECMWF: reduction failed at step %d\n", step);
+         break;
+      }
+
+      if (!fileExists (reducedFile)) {
+         fprintf (stderr, "❌ ECMWF: reduced file missing or empty: %s\n", reducedFile);
+         break;
+      }
+
+      lastStep = step;
+
+      if (verbose) printf ("✅ ECMWF step %d h\n", step);
    }
-   concatenateGrib (ECMWF_ROOT, "ECMWF", yyyy, mm, dd, hh, maxStep);
+
+   if (lastStep < 0) {
+      fprintf (stderr, "❌ ECMWF: no valid GRIB downloaded\n");
+      removeAllTmpFilesWithPrefix (tmpPrefix);
+      return;
+   }
+
+   printf ("📦 ECMWF: concatenating GRIB up to %d h\n", lastStep);
+   concatenateGrib (ECMWF_ROOT, "ECMWF", yyyy, mm, dd, hh, lastStep);
 }
 
 /*! Process ARPEGE GRIB downloads with maxStep limit */
 static void fetchArpege (int maxStep, double topLat, double leftLon, double bottomLat, double rightLon) {
    char yyyy [5], mm [3], dd [3], hh [3];
+   char tmpPrefix [MAX_SIZE_LINE];
+
    const int arpegeStepMin [] = {0, 25, 49, 73};
    const int arpegeStepMax [] = {24, 48, 72, 102};
-   const int maxI = (maxStep >= 73) ? 4 :
-                    (maxStep >= 49) ? 3 : 
-                    (maxStep >= 25) ? 2 : 1; 
 
-   int resolution = 25; // 0.25 degree
-   
+   const int maxI = (maxStep >= 73) ? 4 :
+                    (maxStep >= 49) ? 3 :
+                    (maxStep >= 25) ? 2 : 1;
+
+   const int resolution = 25; // 0.25 degree
+   int lastStep = -1;
+
    getRunDatetime (ARPEGE, METEO_FRANCE_DELAY, yyyy, mm, dd, hh);
 
-   maxStep = arpegeStepMax [maxI - 1];
+   printf ("📅 ARPEGE Run selected: %s-%s-%s %sZ (Max Step: %d)\n", yyyy, mm, dd, hh, arpegeStepMax [maxI - 1]);
 
-   printf ("📅 ARPEGE Run selected: %s-%s-%s %sZ (Max Step: %d)\n", yyyy, mm, dd, hh, maxStep);
+   // Remove temporary files left by previous executions
+   snprintf (tmpPrefix, sizeof (tmpPrefix), "%s/%s", gribDir, METEO_FRANCE_ROOT);
+   removeAllTmpFilesWithPrefix (tmpPrefix);
 
-   for (int i = 0; i < maxI; i += 1) {
-      char fileName [512], fileUrl [1024], outputFile [256], reducedFile [256];
-      int stepMin = arpegeStepMin [i];
-      int stepMax = arpegeStepMax [i];
+   for (int i = 0; i < maxI; i++) {
+      char fileName [512], fileUrl [1024], outputFile [MAX_SIZE_LINE], reducedFile [MAX_SIZE_LINE];
+
+      const int stepMin = arpegeStepMin [i];
+      const int stepMax = arpegeStepMax [i];
+
       snprintf (fileName, sizeof (fileName), "arpege__%03d__SP1__%03dH%03dH__%s-%s-%sT%s:00:00Z.grib2", resolution, stepMin, stepMax, yyyy, mm, dd, hh);
       snprintf (fileUrl, sizeof (fileUrl), "%s%s-%s-%sT%s:00:00Z/arpege/%03d/SP1/%s", METEO_FRANCE_BASE_URL, yyyy, mm, dd, hh, resolution, fileName);
-
       snprintf (outputFile, sizeof (outputFile), "%s/%s_%03d.tmp", gribDir, METEO_FRANCE_ROOT, i);
       snprintf (reducedFile, sizeof (reducedFile), "%s/%s_reduced_%03d.tmp", gribDir, METEO_FRANCE_ROOT, i);
 
-      if (!downloadFile(fileUrl, outputFile)) {
-         printf("⚠️ Download failed at index %d, stopping further downloads.\n", i);
-         //maxI = i;
+      if (!downloadFile (fileUrl, outputFile)) {
+         fprintf (stderr, "⚠️ ARPEGE: download failed for block %d (%d-%d h)\n", i, stepMin, stepMax);
          break;
       }
-      reduce (gribDir, outputFile, SHORTNAMES, topLat, leftLon, bottomLat, rightLon, reducedFile);
+
+      if (!reduce (gribDir, outputFile, SHORTNAMES, topLat, leftLon, bottomLat, rightLon, reducedFile)) {
+         fprintf (stderr, "❌ ARPEGE: reduction failed for block %d (%d-%d h)\n", i, stepMin, stepMax);
+         break;
+      }
+
+      if (!fileExists (reducedFile)) {
+         fprintf (stderr, "❌ ARPEGE: reduced file missing or empty: %s\n", reducedFile);
+         break;
+      }
+
+      lastStep = stepMax;
+
+      if (verbose) printf ("✅ ARPEGE block %d: %d-%d h\n", i, stepMin, stepMax);
    }
-   concatenateGrib (METEO_FRANCE_ROOT, "ARPEGE", yyyy, mm, dd, hh, maxStep);
+
+   if (lastStep < 0) {
+      fprintf (stderr, "❌ ARPEGE: no valid GRIB downloaded\n");
+      removeAllTmpFilesWithPrefix (tmpPrefix);
+      return;
+   }
+
+   printf ("📦 ARPEGE: concatenating GRIB up to %d h\n", lastStep);
+   concatenateGrib (METEO_FRANCE_ROOT, "ARPEGE", yyyy, mm, dd, hh, lastStep);
 }
 
+
 /*! Process AROME GRIB downloads with maxStep limit */
-static void fetchArome (int maxStep, double topLat, double leftLon, double bottomLat, double rightLon) {
+static void fetchArome (int maxStep, double topLat, double leftLon,
+                        double bottomLat, double rightLon) {
    char yyyy [5], mm [3], dd [3], hh [3];
-   int resolution = 1; // here this means 0.1 degree
+   char tmpPrefix [MAX_SIZE_LINE];
+   const int resolution = 1; // 0.1 degree
+   int lastStep = -1;
+
    getRunDatetime (AROME, METEO_FRANCE_DELAY, yyyy, mm, dd, hh);
 
    maxStep = MIN (maxStep, MAX_STEP_AROME);
 
    printf ("📅 AROME Run selected: %s-%s-%s %sZ (Max Step: %d)\n", yyyy, mm, dd, hh, maxStep);
 
-   for (int step = 0; step <= maxStep; step += 1) {
-      char fileUrl [1024], outputFile [256], reducedFile [256];
-      snprintf(fileUrl, sizeof(fileUrl),
-             "%s%s-%s-%sT%s:00:00Z/arome/%03d/HP1/arome__%03d__HP1__%02dH__%s-%s-%sT%s:00:00Z.grib2",
-             METEO_FRANCE_BASE_URL, yyyy, mm, dd, hh, resolution, 
-             resolution, step, yyyy, mm, dd, hh);
+   // Remove temporary files left by previous executions
+   snprintf (tmpPrefix, sizeof (tmpPrefix), "%s/%s", gribDir, METEO_FRANCE_ROOT);
+   removeAllTmpFilesWithPrefix (tmpPrefix);
 
-      snprintf(outputFile, sizeof (outputFile), "%s/%s_%03d.tmp", gribDir, METEO_FRANCE_ROOT, step);
-      snprintf(reducedFile, sizeof (reducedFile), "%s/%s_reduced_%03d.tmp", gribDir, METEO_FRANCE_ROOT, step);
+   for (int step = 0; step <= maxStep; step++) {
+      char fileUrl [1024], outputFile [MAX_SIZE_LINE], reducedFile [MAX_SIZE_LINE];
+      snprintf (fileUrl, sizeof (fileUrl),
+                "%s%s-%s-%sT%s:00:00Z/arome/%03d/HP1/arome__%03d__HP1__%02dH__%s-%s-%sT%s:00:00Z.grib2",
+                METEO_FRANCE_BASE_URL, yyyy, mm, dd, hh,
+                resolution, resolution, step, yyyy, mm, dd, hh);
+
+      snprintf (outputFile, sizeof (outputFile), "%s/%s_%03d.tmp", gribDir, METEO_FRANCE_ROOT, step);
+      snprintf (reducedFile, sizeof (reducedFile), "%s/%s_reduced_%03d.tmp", gribDir, METEO_FRANCE_ROOT, step);
 
       if (!downloadFile (fileUrl, outputFile)) {
-         printf("⚠️ Download failed at step %d, stopping further downloads.\n", step);
-         maxStep = step;
+         fprintf (stderr, "⚠️ AROME: download failed at step %d\n", step);
          break;
       }
-      reduce (gribDir, outputFile, SHORTNAMES, topLat, leftLon, bottomLat, rightLon, reducedFile);
+
+      if (!reduce (gribDir, outputFile, SHORTNAMES, topLat, leftLon, bottomLat, rightLon, reducedFile)) {
+         fprintf (stderr, "❌ AROME: reduction failed at step %d\n", step);
+         break;
+      }
+
+      if (!fileExists (reducedFile)) {
+         fprintf (stderr, "❌ AROME: reduced file missing or empty: %s\n", reducedFile);
+         break;
+      }
+      lastStep = step;
    }
-   concatenateGrib (METEO_FRANCE_ROOT, "AROME", yyyy, mm, dd, hh, maxStep);
+
+   if (lastStep < 0) {
+      fprintf (stderr, "❌ AROME: no valid GRIB downloaded\n");
+      removeAllTmpFilesWithPrefix (tmpPrefix);
+      return;
+   }
+   printf ("📦 AROME: concatenating GRIB up to %d h\n", lastStep);
+   concatenateGrib (METEO_FRANCE_ROOT, "AROME", yyyy, mm, dd, hh, lastStep);
 }
+
 
 /*! Uncompress Grib file received from METOCONSULT to Template 5.0 */
 static bool uncompress (const char *in, const char *out) {
@@ -541,17 +881,16 @@ static void fetchMeteoConsult (int type, int region) {
 
       free (baseName);
 
-      if (downloadFile (url, fileName))
-         break; // success
+      if (downloadFile (url, fileName)) break; // success
       else {
-         printf ("In fetchMeteoConsult Try Failed: %s\n", url); 
+         printf ("In fetchMeteoConsult Try Failed : %s\n", url); 
          delay += 6; // try another time with 6 hour older run
          nTry += 1;
       }
    } while (nTry < MAX_N_TRY);
 
    if (nTry >=  MAX_N_TRY)
-      fprintf (stderr, "⚠️ Download failed after: %d try\n", nTry);
+      fprintf (stderr, "⚠️ Download failed after: %d try. Check subscription...\n", nTry);
    else  {// creation of uncompressed file
       if (!uncompress(fileName, uncompressedFile)) {
         fprintf(stderr, "⚠️ Uncompress failed for: %s\n", fileName);
@@ -564,16 +903,22 @@ static void fetchMeteoConsult (int type, int region) {
 int main (int argc, char *argv[]) {
    double topLat = 60.0, leftLon = -80.0, bottomLat = -20.0, rightLon = 10.0; // default values
    int maxStep = MAX_STEP;
-   double start = monotonic (); 
+   double start = monotonic ();
+   int ret = EXIT_SUCCESS;
 
-   if (argc != 8 && argc != 3) {
+   bool noaaAuto = (argc == 9 && strcmp(argv[8], "--auto") == 0);
+   if (argc != 8 && argc != 3 && !noaaAuto) {
       fprintf (stderr, "Usage: %s %s\n", argv[0], SYNOPSYS);
       return EXIT_FAILURE;
    }
-   g_strlcpy (gribDir, argv [1], sizeof (gribDir)); // Store  grib dir in global variable
+   strlcpy (gribDir, argv [1], sizeof (gribDir)); // Store  grib dir in global variable
 
    int mode = atoi (argv[2]);
 
+   if (noaaAuto && atoi(argv[2]) != NOAA) {
+      fprintf(stderr, "--auto is supported only for NOAA (mode 1)\n");
+      return EXIT_FAILURE;
+   }
    if (argc != 3 && mode > 0 && mode < 5) {
       maxStep = atoi (argv[3]);
       topLat = atof (argv[4]);
@@ -588,7 +933,8 @@ int main (int argc, char *argv[]) {
 
    switch (mode) {
    case 1:
-      fetchNoaa (maxStep, topLat, leftLon, bottomLat, rightLon);
+      if (noaaAuto) ret = fetchNoaaAuto(maxStep, topLat, leftLon, bottomLat, rightLon);
+      else fetchNoaa (maxStep, topLat, leftLon, bottomLat, rightLon);
       break;
    case 2:
       fetchEcmwf (maxStep, topLat, leftLon, bottomLat, rightLon);
@@ -596,7 +942,7 @@ int main (int argc, char *argv[]) {
    case 3:
       fetchArpege (maxStep, topLat, leftLon, bottomLat, rightLon);
       break;
-   case 4:;
+   case 4:
       fetchArome (maxStep, topLat, leftLon, bottomLat, rightLon);
       break;
     case 500: case 501: case 502: case 503: case 504: case 505:
@@ -611,6 +957,6 @@ int main (int argc, char *argv[]) {
    }  
    double elapsed = monotonic () - start; 
    printf ("✅ Processing completed in: %.2lf seconds.\n\n", elapsed);
-   return EXIT_SUCCESS;
+   return ret;
 }
 

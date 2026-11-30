@@ -1,8 +1,8 @@
 # Wind specification for mkgrib.c
 ---
 stepHours: 3
-dataDate: 20251008
-dataTime: 1200
+#dataDate: 20251008
+#dataTime: 1200
 areas:
   # bug avec 51 pas avec 53
   - name: 0
