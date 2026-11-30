@@ -18,13 +18,5 @@ extern void    logReport (int n);
 extern void    saveRoute (SailRoute *route);
 extern bool    exportRouteToGpx (const SailRoute *route, const char *filename);
 extern bool    dumpIsocToFile (const char *fileName);
-extern void    routingAtAngle (ClientRequest *clientReq, char *out, size_t maxLen);
 extern void    routeAtAngle (ClientRequest *clientReq, char *out, size_t maxLen);
-//extern GString *isochronesToJson ();
-//extern GString *routeToJson (SailRoute *route, int index, bool isoc, bool isoDesc);
-//extern GString *allCompetitorsToJson (int n, bool isoc, bool isoDesc);
-//extern GString *bestTimeReportToJson (ChooseDeparture *chooseDeparture, bool isoc, bool isoDesc);
-
-
-
 

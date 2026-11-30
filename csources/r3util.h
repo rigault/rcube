@@ -6,6 +6,7 @@
 
 extern Zone zone;                      // wind
 extern Zone currentZone;               // current
+extern Zone zoneVRold;                 // previous GFS for VR (Virtual Regatta)
 
 /*! list of wayPoint */
 extern WayPointList wayPoints;
@@ -43,7 +44,7 @@ extern void   initZone (Zone *zone);
 extern char   *epochToStr (time_t t, bool seconds, char *str, size_t len);
 extern struct tm gribDateToTm (long intDate, double nHours);
 extern bool   isDayLight (struct tm *tm0, double t, double lat, double lon);
-extern char  *fSailName (int val, char *str, size_t maxLen);
+extern char   *fSailName (int val, char *str, size_t maxLen);
 extern char   *newFileNameSuffix (const char *fileName, const char *suffix, char *newFileName, size_t maxLen);
 extern double offsetLocalUTC (void);
 extern char   *formatThousandSep (char *buffer, size_t maxLen, int value);

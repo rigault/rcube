@@ -16,7 +16,12 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <limits.h>
-#include <locale.h>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <signal.h>                        // for signal(SIGPIPE, SIG_IGN)
+#include <curl/curl.h>
+
 #include "glibwrapper.h"
 #include "r3types.h"
 #include "r3util.h"
@@ -27,9 +32,8 @@
 #include "inline.h"
 #include "option.h"
 #include "common.h"
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <signal.h> // for signal(SIGPIPE, SIG_IGN)
+#include "nmea.h"
+#include "track.h"
 
 #define MAX_PRINT              10000       // Max characters printed fir bifBuffer print 
 #define SYNOPSYS               "<port> | -<option> [<parameter file>]"
@@ -45,9 +49,154 @@
 char *bigBuffer = NULL;
 
 // level of authorization
-const int typeLevel [MAX_TYPE] = {0, 1, 0, 0, 0, 0, 0, 0, 0, ADMIN_LEVEL, 0, 0, 0, 0, 0, 0, 0};        
+const int typeLevel [MAX_TYPE] = {0, 1, 0, 0, 0, 0, 0, 0, 0, ADMIN_LEVEL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};        
  
 char parameterFileName [MAX_SIZE_FILE_NAME];
+
+struct uploadStatus {
+   const char *data;
+   size_t bytes_left;
+};
+
+/*
+ * normalizeNewlines:
+ * Convert any of: "\n", "\r", "\r\n" into "\r\n"
+ * Returns a malloc'ed string (caller must free), or NULL on OOM.
+ */
+static char *normalizeNewlines(const char *in){
+    if (!in) return NULL;
+
+    size_t out_len = 0;
+
+    // 1st pass: compute output size
+    for (size_t i = 0; in[i] != '\0'; ) {
+        if (in[i] == '\r') {
+            // "\r\n" or standalone "\r" -> "\r\n"
+            out_len += 2;
+            if (in[i + 1] == '\n') i += 2;
+            else i += 1;
+        } else if (in[i] == '\n') {
+            // "\n" -> "\r\n"
+            out_len += 2;
+            i += 1;
+        } else {
+            out_len += 1;
+            i += 1;
+        }
+    }
+
+    char *out = (char *)malloc(out_len + 1);
+    if (!out) return NULL;
+
+    // 2nd pass: write output
+    size_t j = 0;
+    for (size_t i = 0; in[i] != '\0'; ) {
+        if (in[i] == '\r') {
+            out[j++] = '\r';
+            out[j++] = '\n';
+            if (in[i + 1] == '\n') i += 2;
+            else i += 1;
+        } else if (in[i] == '\n') {
+            out[j++] = '\r';
+            out[j++] = '\n';
+            i += 1;
+        } else {
+            out[j++] = in[i++];
+        }
+    }
+    out[j] = '\0';
+    return out;
+}
+
+/*! callback function to send email content */
+static size_t payloadSource (void *ptr, size_t size, size_t nmemb, void *userp) {
+   struct uploadStatus *upload_ctx = (struct uploadStatus *) userp;
+   size_t buffer_size = size * nmemb;
+
+   if (upload_ctx->bytes_left) {
+       size_t copy_size = buffer_size < upload_ctx->bytes_left ? buffer_size : upload_ctx->bytes_left;
+       memcpy(ptr, upload_ctx->data, copy_size);
+       upload_ctx->data += copy_size;
+       upload_ctx->bytes_left -= copy_size;
+       return copy_size;
+   }
+   return 0;
+}
+
+/*! send using smtp mail with object and message to toAddress */
+static bool smtpSend (const char *toAddress, const char *object, const char *message) {
+   CURL *curl;
+   CURLcode res;
+   struct curl_slist *recipients = NULL;
+
+   char *normalizedMessage = normalizeNewlines(message);
+   if (! normalizedMessage) {
+      return false;
+   }
+
+   // email content building
+   size_t payload_size = strlen(toAddress) + strlen(par.smtpUserName) + strlen(object) + strlen(normalizedMessage) + 256;
+   char *payload = malloc(payload_size);
+   if (payload == NULL) {
+      fprintf (stderr, "In smtpSend: Error malloc\n");
+      free(normalizedMessage);
+      return false;
+   }
+
+   snprintf(payload, payload_size,
+         "To: %s\r\n"
+         "From: %s\r\n"
+         "Subject: %s\r\n"
+         "\r\n"
+         "%s\r\n",
+         toAddress, par.smtpUserName, object, normalizedMessage);
+
+   free(normalizedMessage);
+
+   struct uploadStatus upload_ctx = {payload, strlen(payload)};
+
+   // CURL init
+   curl = curl_easy_init();
+   if (!curl) {
+       fprintf (stderr, "In smtpSend: Error in CURL init\n");
+       free (payload);
+       return false;
+   }
+
+   // curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L); // debug
+
+   // CURL Configuration for SMTP with SSL/TLS
+   curl_easy_setopt (curl, CURLOPT_URL, par.smtpServer);
+   curl_easy_setopt (curl, CURLOPT_USERNAME, par.smtpUserName);
+   curl_easy_setopt (curl, CURLOPT_PASSWORD, par.mailPw);
+   curl_easy_setopt (curl, CURLOPT_USE_SSL, CURLUSESSL_ALL);
+   curl_easy_setopt (curl, CURLOPT_MAIL_FROM, par.smtpUserName);
+
+   // recipent add
+   recipients = curl_slist_append (recipients, toAddress);
+   curl_easy_setopt (curl, CURLOPT_MAIL_RCPT, recipients);
+
+   // Define e-mail content
+   curl_easy_setopt (curl, CURLOPT_READFUNCTION, payloadSource);
+   curl_easy_setopt (curl, CURLOPT_READDATA, &upload_ctx);
+   curl_easy_setopt (curl, CURLOPT_UPLOAD, 1L);
+
+   // send e-mail
+   res = curl_easy_perform (curl);
+
+   if (res != CURLE_OK) {
+       fprintf (stderr, "In smtpSend: Error sending email: %s\n", curl_easy_strerror(res));
+   } else {
+       printf ("In smtpSend: email sent to: %s object: %s body: %s\n", toAddress, object, message);
+   }
+
+   // cleaning
+   curl_slist_free_all (recipients);
+   curl_easy_cleanup (curl);
+   free (payload);
+
+   return res == CURLE_OK;
+}
 
 /*!
  * @brief Retrieves the real client IP address from HTTP headers.
@@ -115,7 +264,7 @@ static bool allowedLevel (ClientRequest *clientReq) {
       return true; // GFS allowed to anyone
    }
    if ((clientReq->level >= 0) && (clientReq->level <= ADMIN_LEVEL)) {
-      printf ("Allowed associated to typeLevel: %d\n", typeLevel [clientReq->type]);    
+      // printf ("Allowed associated to typeLevel: %d\n", typeLevel [clientReq->type]);    
       return clientReq->level >= typeLevel [clientReq->type]; 
    }
    return false; // Level out of range
@@ -221,7 +370,7 @@ static void serveStaticFile (int client_socket, const char *requested_path) {
  * @brief Return the current memory usage (resident set size) in kilobytes.
  * @return int Memory usage in KB, or -1 on error.
  */
-int memoryUsage (void) {
+static int memoryUsage (void) {
    FILE *fp = fopen("/proc/self/status", "r");
    if (!fp) return -1;
    char line[256];
@@ -240,13 +389,15 @@ int memoryUsage (void) {
 
 /*! Provide system information */
 static char *testToJson (int serverPort, const char *clientIP, const char *userAgent, int level, char *out, size_t maxLen) {
-   char strWind [MAX_SIZE_LINE] = "";
+   char strWind    [MAX_SIZE_LINE] = "";
+   char strWindOld [MAX_SIZE_LINE] = "";
    char strCurrent [MAX_SIZE_LINE] = "";
-   char strMem [MAX_SIZE_LINE] = "";   
-   char strConf [MAX_SIZE_LINE] = "";
-   char str [MAX_SIZE_TEXT_FILE] = "";
+   char strMem     [MAX_SIZE_LINE] = "";   
+   char strConf    [MAX_SIZE_LINE] = "";
+   char str        [MAX_SIZE_TEXT_FILE] = "";
 
    formatThousandSep (strWind, sizeof strWind, sizeof(FlowP) * (zone.nTimeStamp + 1) * zone.nbLat * zone.nbLon);
+   formatThousandSep (strWindOld, sizeof strWindOld, sizeof(FlowP) * (zoneVRold.nTimeStamp + 1) * zoneVRold.nbLat * zoneVRold.nbLon);
    formatThousandSep (strCurrent, sizeof strCurrent, sizeof(FlowP) * (currentZone.nTimeStamp + 1) * currentZone.nbLat * currentZone.nbLon);
    formatThousandSep (strMem, sizeof strMem, memoryUsage ()); // KB ! 
 
@@ -262,6 +413,7 @@ static char *testToJson (int serverPort, const char *clientIP, const char *userA
       "  \"API server port\": %d,\n"
       "  \"Grib Reader\": \"%s\",\n"
       "  \"Memory for Grib Wind\": \"%s\",\n"
+      "  \"Memory for GribVrOld\": \"%s\",\n"
       "  \"Memory for Grib Current\": \"%s\",\n"
       "  \"Compilation-date\": \"%s\",\n"
       "  \"PID\": %d,\n"
@@ -270,13 +422,13 @@ static char *testToJson (int serverPort, const char *clientIP, const char *userA
       "  \"User Agent\": \"%s\",\n"
       "  \"Authorization-Level\": %d\n}\n",
       PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, serverPort, gribReaderVersion (str, sizeof str), 
-      strWind, strCurrent, __DATE__, getpid (), strMem, clientIP, userAgent, level
+      strWind, strWindOld, strCurrent, __DATE__, getpid (), strMem, clientIP, userAgent, level
    );
    return out;
 }
 
 /*! send over network binary data */
-void sendBinaryResponse(int sock, const void *data, size_t len, const char *shortnames) {
+static void sendBinaryResponse(int sock, const void *data, size_t len, const char *shortnames) {
    char header[512];
    const char *corsHeaders =
       "Access-Control-Allow-Origin: *\r\n"
@@ -330,7 +482,9 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          if (route.ret == ROUTING_ERROR) {
             snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "Routing failed");
          }
-         else routeToJson (&route, clientReq->isoc, clientReq->isoDesc, outBuffer, maxLen);
+         else {
+            routeToJson (&route, clientReq->isoc, clientReq->isoDesc, outBuffer, maxLen);
+         }
       }
       else {
          snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", checkMessage);
@@ -372,7 +526,7 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       else snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
       break;
    case REQ_DIR:
-      listDirToStrJson (par.workingDir, clientReq->dirName, clientReq->sortByName, NULL, filter, outBuffer, maxLen);
+      listDirToStrJson (par.workingDir, clientReq->dirName, clientReq->sortByName, NULL, NULL, outBuffer, maxLen);
       break;
    case REQ_PAR_RAW:
       // yaml style if model = 1
@@ -399,6 +553,7 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       break;
    case REQ_FEEDBACK:
          handleFeedbackRequest (par.feedbackFileName, date, clientIPAddress, clientReq->feedback);
+         smtpSend (par.smtpTo, "feedback", clientReq->feedback);
          snprintf (outBuffer, maxLen, "{\"_Feedback\": \"%s\"}\n", "OK");
       break;
    case REQ_DUMP_FILE:  // raw dump
@@ -484,6 +639,15 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", checkMessage);
       }
       break;
+   case REQ_TRACK:
+      trackRequest (clientReq->trackAction, clientReq->fileName, clientReq->newFileName, clientReq->trackFrom, outBuffer, maxLen);
+      break;
+   case REQ_NMEA_GPS:
+      gpsToJson(outBuffer, maxLen);
+      break;
+   case REQ_NMEA_AIS:
+      aisToJson(outBuffer, maxLen);
+      break; 
    default: 
       fprintf (stderr, "In launchAction, unknown type: %d\n", clientReq->type);
       snprintf (outBuffer, maxLen, "{ \"_Error\": unknown type: %d\" }\n", clientReq->type);
@@ -534,25 +698,27 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
    char *requestLine = strtok (buffer, "\r\n");
    if (!requestLine) return false;
    
-   // check if Rest API (POST) or static file (GET)
-   if (strncmp (requestLine, "POST", 4) != 0) {
-      printf ("📥 GET Request, static file: %s\n", requestLine);
-      // static file
-      const char *requested_path = strchr (requestLine, ' '); // space after "GET"
-      if (!requested_path) {
-        return false;
-      }
-      requested_path++; // Pass space
-
-      char *end_path = strchr (requested_path, ' ');
-        if (end_path) {
-      *end_path = '\0'; // Terminate string
-      }
-      if (strcmp(requested_path, "/") == 0) {
-         requested_path = "/index.html"; // Default page
-      }
-      serveStaticFile (clientFd, requested_path);
-      return true; // stop
+   // Check if REST API (POST) or static file (GET)
+   if (strncmp(requestLine, "POST", 4) != 0) {
+       printf("📥 GET Request, static file: %s\n", requestLine);
+   
+       // Find the beginning of the requested path
+       char *requested_path = strchr(requestLine, ' ');
+       if (!requested_path) return false;
+   
+       requested_path++; // Skip space after GET
+   
+       // Terminate path before HTTP version
+       char *end_path = strchr(requested_path, ' ');
+       if (end_path) *end_path = '\0';
+   
+       // Default page
+       const char *path = requested_path;
+       if (strcmp(path, "/") == 0)
+           path = "/index.html";
+   
+       serveStaticFile(clientFd, path);
+       return true;
    }
 
    // Extract request body
@@ -562,7 +728,6 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
    }
    char* userAgent = extractUserAgent (saveBuffer);
    postData += 4; // Ignore HTTP request separators
-   printf ("🟠 POST Request:\n%s\n", postData);
 
    // data for log
    const double start = monotonic (); 
@@ -575,8 +740,10 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
    }
    else {
       clientReq.level = extractLevel (saveBuffer);
-      printf ("user level: %d\n", clientReq.level);
-
+      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS) { // avoid polution of logs
+         printf ("🟠 POST Request:\n%s\n", postData);
+         printf ("user level: %d\n", clientReq.level);
+      }
       if (! allowedLevel (&clientReq)) {
         strlcpy (bigBuffer, "{\"_Error\": \"Too low level of authorization\"}\n", BIG_BUFFER_SIZE);
       }
@@ -601,10 +768,14 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
 
       if (sendAll (clientFd, header, (size_t) headerLen) < 0) return false;
       if (sendAll (clientFd, bigBuffer, bigBufferLen) < 0) return false;
-      printf ("✅ Response sent to client. Size: %zu\n\n", headerLen + bigBufferLen);
-      if (par.special) {
-         printf ("%.*s\n", MAX_PRINT, bigBuffer);
-         if (bigBufferLen >= MAX_PRINT) printf ("...\nTruncated to: %d characters.\n", MAX_PRINT);
+
+
+      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS) {
+         printf ("✅ Response sent to client. Date: %s, Size: %zu\n\n", date, headerLen + bigBufferLen);
+         if (par.special) {
+            printf ("%.*s\n", MAX_PRINT, bigBuffer);
+            if (bigBufferLen >= MAX_PRINT) printf ("...\nTruncated to: %d characters.\n", MAX_PRINT);
+         }
       }
    }
    const double duration = monotonic () - start; 
@@ -622,6 +793,8 @@ int main (int argc, char *argv[]) {
    struct sockaddr_in address;
    int addrlen = sizeof address;
    int serverPort, opt = 1;
+   char str [MAX_SIZE_LINE];
+   pthread_t thread;
    const double start = monotonic (); 
    signal(SIGPIPE, SIG_IGN);   // Ignore SIGPIPE globally
 
@@ -685,7 +858,18 @@ int main (int argc, char *argv[]) {
       close (serverFd);
       return EXIT_FAILURE;
    }
-   const double elapsed = monotonic () - start; 
+   const double elapsed = monotonic () - start;
+   char trackPath[MAX_SIZE_FILE_NAME];
+   if (!buildRootName (par.trackDir, trackPath, sizeof trackPath) || !trackInit (trackPath, par.trackInterval))
+      fprintf (stderr, "Track initialization failed\n");
+   // GPS thread
+   for (int i = 0; i < par.nNmea; i++) {
+      int ret = pthread_create (&thread, NULL, getNmea, (void *)(intptr_t)i);
+      if (ret != 0) fprintf (stderr, "Cannot create NMEA thread: %s\n", strerror (ret));
+      else pthread_detach (thread);
+   }
+   nmeaInfo (str, sizeof str);
+   printf ("%s\n", str);
    printf ("✅ Loaded in...: %.2lf seconds. Server listen on port: %d, Pid: %d\n", elapsed, serverPort, getpid ());
 
    while (clientReq.type != REQ_KILL) {
@@ -699,6 +883,7 @@ int main (int argc, char *argv[]) {
       fflush (stderr);
       close (clientFd);
    }
+   trackClose ();
    close (serverFd);
    free (tIsSea);
    free (isoDesc);

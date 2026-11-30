@@ -5,13 +5,14 @@
 #include <string.h>
 #include <math.h>
 #include <sys/stat.h>
-
 #include "glibwrapper.h"
 #include "r3types.h"
 #include "r3util.h"
 #include "inline.h"
 
-FlowP *tGribData [2] = {NULL, NULL};   // wind, current
+FlowP *tGribData [N_GRIB_DATA] = {NULL};   // wind, current, previous Wind for VR
+
+char gribVRoldFileName[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME] = "";
 
 /*! GRIB2 reader without ecCodes/GLib
  * Supports:
@@ -967,4 +968,8 @@ bool readGribAll (const char *fileName, Zone *zone, int iFlow){
    zone->wellDefined = true;
    return true;
 }
-
+/* Load wind fields into the second slot in Virtual Regatta mode. */
+bool readGribVRold (const char *fileName, Zone *zone) {
+   printf ("In readGribVold ERROR: Without ECCODES not compatible wirh VR Virtual Regatta behavior: File : %s zone.nTimStamp: %zu\n", fileName, zone->nTimeStamp);
+   return false;
+}

@@ -2,6 +2,9 @@
  to be included in source files */
 
 #include <math.h>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <time.h>
 
 /*! say if point is in sea */
@@ -135,7 +138,7 @@ static inline double loxoDist (double lat1, double lon1, double lat2, double lon
    double mean_lat = (lat1_rad + lat2_rad) / 2.0;
 
    // Calculate the rhumb line distance
-   double q = delta_lat / log(tan(G_PI / 4 + lat2_rad / 2) / tan (G_PI / 4 + lat1_rad / 2));
+   double q = delta_lat / log(tan(M_PI / 4 + lat2_rad / 2) / tan (M_PI / 4 + lat1_rad / 2));
     
    // Correct for delta_lat being very small
    if (isnan (q)) q = cos (mean_lat);

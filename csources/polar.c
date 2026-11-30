@@ -4,9 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
-#include <locale.h>
 #include <math.h>
-#include <ctype.h>
 #include <sys/stat.h>
 #include "glibwrapper.h"
 #include "r3types.h"
@@ -158,35 +156,45 @@ static bool readPolarCsv (const char *fileName, PolMat *mat, char *errMessage, s
    return true;
 }
 
-/*! return VMG: angle and speed at TWS: pres */
-void bestVmg (double tws, PolMat *mat, double *vmgAngle, double *vmgSpeed) {
-   *vmgSpeed = -1;
-   int bidon;
-   double vmg;
-   for (int i = 1; i < mat->nLine; i++) {
-      if (mat->t [i][0] > 90) break; // useless over 90°
-      vmg = findPolar (mat->t [i][0], tws, mat, NULL, &bidon) * cos (DEG_TO_RAD * mat->t [i][0]);
-      if (vmg > *vmgSpeed) {
-         *vmgSpeed = vmg;
-         *vmgAngle = mat->t [i][0];
-      }
-   }
-}
+/*! Find best VMG angle with 1 degree resolution.
+    downwind = false: upwind VMG
+    downwind = true : downwind VMG
+    vmgAngle: optimal TWA in degrees
+    vmgSpeed: corresponding VMG in knots (positive)
+*/
+void bestVmg(double tws, PolMat *mat, bool downwind, double *vmgAngle, double *vmgSpeed) {
+    int sail;
 
-/*! return VMG back: angle and speed at TWS: vent arriere */
-void bestVmgBack (double tws, PolMat *mat, double *vmgAngle, double *vmgSpeed) {
-   *vmgSpeed = -1;
-   int bidon;
-   double vmg;
-   for (int i = 1; i < mat->nLine; i++) {
-      if (mat->t [i][0] < 90) continue; // useless under  90° for Vmg Back
-      if (mat->t [i][0] > 180) break;        
-      vmg = fabs (findPolar (mat->t [i][0], tws, mat, NULL, &bidon) * cos (DEG_TO_RAD * mat->t [i][0]));
-      if (vmg > *vmgSpeed) {
-         *vmgSpeed = vmg;
-         *vmgAngle = mat->t [i][0];
-      }
-   }
+    *vmgAngle = 0.0;
+    *vmgSpeed = 0.0;
+
+    if (mat == NULL || mat->nLine < 2 || mat->nCol < 2) return;
+
+    // Restrict search to the angular range covered by the polar
+    const double minTwa = mat->t[1][0];
+    const double maxTwa = mat->t[mat->nLine - 1][0];
+
+    const int start = (int)ceil(fmax(downwind ? 90.0 : 0.0, minTwa));
+
+    const int end = (int)floor(fmin(downwind ? 180.0 : 90.0, maxTwa));
+
+    // Search optimum VMG at 1 degree resolution
+    for (int angle = start; angle <= end; angle++) {
+
+        const double speed = findPolar((double)angle, tws, mat, NULL, &sail);
+
+        if (speed <= 0.0) continue;
+
+        double vmg = speed * cos(DEG_TO_RAD * angle);
+
+        if (downwind)
+            vmg = -vmg;
+
+        if (vmg > *vmgSpeed) {
+            *vmgSpeed = vmg;
+            *vmgAngle = (double)angle;
+        }
+    }
 }
 
 /*! write polar information in string */
@@ -404,77 +412,135 @@ bool readPolar (const char *fileName, PolMat *mat, PolMat *sailPolMat, char *err
    return res;
 }
 
-/*! write polar information in string Json format */
-char *polToStrJson (bool report, const char *fileName, const char *objName, char *out, size_t maxLen) {
-   char polarName [MAX_SIZE_FILE_NAME];
-   char errMessage [MAX_SIZE_LINE];
-   char str [MAX_SIZE_TEXT] = "";;
-   PolMat mat, sailMat;
-   buildRootName (fileName, polarName, sizeof (polarName));
-   out [0] = '\0';
+/*! Write polar information in JSON format, including best VMG */
+char *polToStrJson(bool report, const char *fileName, const char *objName, char *out, size_t maxLen) {
+    char polarName[MAX_SIZE_FILE_NAME];
+    char errMessage[MAX_SIZE_LINE];
+    char str[MAX_SIZE_TEXT] = "";
+    PolMat mat, sailMat;
 
-   if (!readPolar (polarName, &mat, &sailMat, errMessage, sizeof (errMessage))) {
-      fprintf (stderr, "%s", errMessage);
-      snprintf (out, maxLen, "{\"_Error\": \"%s\"}\n", errMessage);
-      return out;
-   }
-   if ((mat.nLine < 2) || (mat.nCol < 2)) {
-      fprintf (stderr, "In polToStrJson Error: no value in: %s\n", polarName);
-      snprintf (out, maxLen, "{\"_Error\": \"No value in polar\"}\n");
-      return out;
-   }
-   
-   snprintf (out, maxLen, 
-      "{\n  \"header\": %s,\n  \"%s\": \"%s\",\n  \"nLine\": %d,\n  \"nCol\": %d,\n  \"nSail\": %zu,\n  \"max\": %.2lf,\n  \"fromJson\": %s,\n  \"array\": [\n", 
-       mat.jsonHeader, objName, polarName, mat.nLine, mat.nCol, mat.nSail, mat.maxAll, mat.fromJson ? "true" : "false");
+    buildRootName(fileName, polarName, sizeof polarName);
+    out[0] = '\0';
 
-   // generate two dimensions array with the values 
-   for (int i = 0; i < mat.nLine ; i++) {
-      strlcat (out, "    [", maxLen);
-      for (int j = 0; j < mat.nCol - 1; j++) {
-         printFloat(str, sizeof str, mat.t[i][j]);
-         strlcat(out, str, maxLen);
-         strlcat(out, ", ", maxLen);
-      }
-      printFloat(str, sizeof str, mat.t[i][mat.nCol - 1]);
-      strlcat(out, str, maxLen);
-      snprintf(str, sizeof str, "]%s\n", (i < mat.nLine - 1) ? "," : "");
-      strlcat(out, str, maxLen);
-   }
-   strlcat (out, "  ]", maxLen);
+    if (!readPolar(polarName, &mat, &sailMat,
+                   errMessage, sizeof errMessage)) {
+        fprintf(stderr, "%s", errMessage);
+        snprintf(out, maxLen, "{\"_Error\": \"%s\"}\n", errMessage);
+        return out;
+    }
 
-   // if several sails, generate two dimensions array with sail number
-   if (mat.nSail > 1) {
-      strlcat (out, ",\n  \"arraySail\": [\n", maxLen);
-   
-      for (int i = 0; i < mat.nLine ; i++) {
-         strlcat (out, "    [", maxLen);
-         for (int j = 0; j < mat.nCol - 1; j++) {
-            snprintf (str, sizeof str, "%.0f, ", sailMat.t [i][j]);
-            strlcat (out, str, maxLen);
-         }
-         snprintf (str, sizeof (str), "%.0f]%s\n", sailMat.t [i][mat.nCol -1], (i < mat.nLine - 1) ? "," : "");
-         strlcat (out, str, maxLen);
-      }
-      strlcat (out, "  ],\n", maxLen);
+    if ((mat.nLine < 2) || (mat.nCol < 2)) {
+        fprintf(stderr, "In polToStrJson Error: no value in: %s\n",
+                polarName);
+        snprintf(out, maxLen, "{\"_Error\": \"No value in polar\"}\n");
+        return out;
+    }
 
-      // generate one dimension array that list the name of sails, ordered NA = 0, Sail1, sail2 etc
-      strlcat (out, "  \"legend\": [", maxLen);
-      strlcat (out, "\"NA\",", maxLen); // first is NA (id 0)
-      for (size_t i = 0; i < mat.nSail; i += 1) {
-         snprintf (str, sizeof str, "\"%s\"%s", mat.tSail [i].name, (i < mat.nSail -1) ? ", " : "");
-         strlcat (out, str, maxLen);
-      }
-      strlcat (out, "  ]", maxLen);   
-   } // end if mat.nSail > 1
-   
-   // generate report
-   if (report) {
-      strlcat (out, ",\n  \"report\": \"", maxLen);  
-      polarCheck (&mat, str, sizeof str);
-      strlcat (out, str, maxLen);
-      strlcat (out, "\"", maxLen);
-   }
-   strlcat (out, "\n}\n", maxLen);
-   return out;
+    snprintf(out, maxLen,
+        "{\n"
+        "  \"header\": %s,\n"
+        "  \"%s\": \"%s\",\n"
+        "  \"nLine\": %d,\n"
+        "  \"nCol\": %d,\n"
+        "  \"nSail\": %zu,\n"
+        "  \"max\": %.2lf,\n"
+        "  \"fromJson\": %s,\n"
+        "  \"array\": [\n",
+        mat.jsonHeader, objName, polarName,
+        mat.nLine, mat.nCol, mat.nSail, mat.maxAll,
+        mat.fromJson ? "true" : "false");
+
+    // Generate two-dimensional array with polar values
+    for (int i = 0; i < mat.nLine; i++) {
+        strlcat(out, "    [", maxLen);
+
+        for (int j = 0; j < mat.nCol - 1; j++) {
+            printFloat(str, sizeof str, mat.t[i][j]);
+            strlcat(out, str, maxLen);
+            strlcat(out, ", ", maxLen);
+        }
+
+        printFloat(str, sizeof str, mat.t[i][mat.nCol - 1]);
+        strlcat(out, str, maxLen);
+
+        snprintf(str, sizeof str, "]%s\n",
+                 (i < mat.nLine - 1) ? "," : "");
+        strlcat(out, str, maxLen);
+    }
+
+    strlcat(out, "  ]", maxLen);
+
+    // Generate best upwind and downwind VMG for each TWS
+    strlcat(out, ",\n  \"comment\": \"[tws, upAngle, upSpeed, downAngle, downSpeed]\"", maxLen);
+    strlcat(out, ",\n  \"bestVmg\": [\n", maxLen);    
+
+    for (int j = 1; j < mat.nCol; j++) {
+        const double tws = mat.t[0][j];
+
+        double upAngle, upSpeed;
+        double downAngle, downSpeed;
+
+        bestVmg(tws, &mat, false, &upAngle, &upSpeed);
+        bestVmg(tws, &mat, true, &downAngle, &downSpeed);
+
+        snprintf(str, sizeof str,
+            "    [%.2f, %.0f, %.2f, %.0f, %.2f]%s\n",
+            tws,
+            upAngle, upSpeed,
+            downAngle, downSpeed,
+            (j < mat.nCol - 1) ? "," : "");
+
+        strlcat(out, str, maxLen);
+    }
+
+    strlcat(out, "  ]", maxLen);
+
+    // If several sails, generate two-dimensional array with sail numbers
+    if (mat.nSail > 1) {
+        strlcat(out, ",\n  \"arraySail\": [\n", maxLen);
+
+        for (int i = 0; i < mat.nLine; i++) {
+            strlcat(out, "    [", maxLen);
+
+            for (int j = 0; j < mat.nCol - 1; j++) {
+                snprintf(str, sizeof str, "%.0f, ", sailMat.t[i][j]);
+                strlcat(out, str, maxLen);
+            }
+
+            snprintf(str, sizeof str, "%.0f]%s\n",
+                     sailMat.t[i][mat.nCol - 1],
+                     (i < mat.nLine - 1) ? "," : "");
+            strlcat(out, str, maxLen);
+        }
+
+        strlcat(out, "  ],\n", maxLen);
+
+        // Generate sail names legend
+        strlcat(out, "  \"legend\": [", maxLen);
+        strlcat(out, "\"NA\",", maxLen);
+
+        for (size_t i = 0; i < mat.nSail; i++) {
+            snprintf(str, sizeof str, "\"%s\"%s",
+                     mat.tSail[i].name,
+                     (i < mat.nSail - 1) ? ", " : "");
+            strlcat(out, str, maxLen);
+        }
+
+        strlcat(out, "  ]", maxLen);
+    }
+
+    // Generate report
+    if (report) {
+        strlcat(out, ",\n  \"report\": \"", maxLen);
+
+        polarCheck(&mat, str, sizeof str);
+        strlcat(out, str, maxLen);
+
+        strlcat(out, "\"", maxLen);
+    }
+
+    strlcat(out, "\n}\n", maxLen);
+
+    return out;
 }
+

@@ -1,5 +1,4 @@
 /*! compilation: gcc -c r3util.c */
-#define MAX_N_SHIP_TYPE 2       // for Virtual Regatta Stamina calculation
 #include <float.h>   
 #include <ctype.h>
 #include <stdio.h>
@@ -11,11 +10,12 @@
 #include <unistd.h>
 #include <time.h>
 #include <math.h>
-#include <locale.h>
 #include "glibwrapper.h"
 #include "r3types.h"
 #include "grib.h"
 #include "inline.h"
+
+#define MAX_N_SHIP_TYPE 2       // for Virtual Regatta Stamina calculation
 
 /* For virtual regatta Stamina calculation */
 struct {
@@ -63,6 +63,7 @@ char *tIsSea = NULL;
 /*! geographic zone covered by grib file */
 Zone zone;                             // wind
 Zone currentZone;                      // current
+Zone zoneVRold;                        // previous wind (for Virtual Regatta)
 
 /*! Check if a file exists and is non-empty */
 bool fileExists (const char *filename) {
@@ -109,7 +110,7 @@ void printFloat(char *buf, size_t len, double v) {
    else snprintf(buf, len, "%.4f", v);
 }
 
-/*! translate time nnox in dataDate, datatime grib 
+/*! translate time now in dataDate, datatime grib 
  *  Minutes are allways 00. Hours are 00, 06, 12 or 18
  */
 static void gribDateTimeNowUtc(long *dataDate, long *dataTime) {
@@ -128,11 +129,11 @@ static void gribDateTimeNowUtc(long *dataDate, long *dataTime) {
 
 /*! reinit zone describing geographic meta data */
 void initZone (Zone *zone) {
-   char buffer [1000000];
+   //char buffer [1000000];
    const int tInterval = 3;
    const int nbDays = 16;
-   gribToStr (zone, buffer, MAX_SIZE_BUFFER);
-   printf ("%s\n", buffer);
+   //gribToStr (zone, buffer, MAX_SIZE_BUFFER);
+   //printf ("%s\n", buffer);
    memset(zone, 0, sizeof(*zone));
    zone->editionNumber = 2;
    zone->centreId = 7;     // GFS NOAA
@@ -163,8 +164,8 @@ void initZone (Zone *zone) {
    }
    zone->nMessage = zone->nShortName * zone->nTimeStamp;
    zone->numberOfValues = zone->nbLat * zone->nbLon;
-   gribToStr (zone, buffer, MAX_SIZE_BUFFER);
-   printf ("%s\n", buffer);
+   //gribToStr (zone, buffer, MAX_SIZE_BUFFER);
+   //printf ("%s\n", buffer);
 }
 
 /*! return the name of the sail */
@@ -283,7 +284,7 @@ double getCoord (const char *str, double minLimit, double maxLimit) {
    bool minFound = false;
    const char *neg = "SsWwOo";            // value returned is negative if south or West
    int sign = (strpbrk (str, neg) == NULL) ? 1 : -1; // -1 if neg found
-   char *pt = NULL;
+   const char *pt = NULL;
 
    // find degrees
    while (*str && (! (isdigit (*str) || (*str == '-') || (*str == '+')))) 
@@ -300,8 +301,7 @@ double getCoord (const char *str, double minLimit, double maxLimit) {
             
       if (pt != NULL) min = strtod (pt, NULL);
    }
-   // find seconds
-   if (minFound && (strchr (str, '"') != NULL)) {
+   if (minFound && ((strchr (str, '"') != NULL) || (strstr (str, "″") != NULL))) {  // works both for Ascii and Unicode "
       sec = strtod (strchr (str, '\'') + 1, NULL);
    }
    return CLAMP (sign * (deg + min/60.0 + sec/3600.0), minLimit, maxLimit);
@@ -417,69 +417,6 @@ struct tm gribDateToTm(long intDate, double nHours) {
    gmtime_r(&t, &out);
    return out;
 }
-
-/*! retrurn true if year is bissextile  */
-static inline bool bissextile (int year) { /* */
-   return (((year % 4 == 0) && (year % 100 != 0)) || (year % 400 == 0));
-}
-
-/*! return year, month (1..12), day, hour, minutes from Grib dataDate and hours */
-static bool getYMDHM (long dataDate, double nHours, int *yyyy, int *mm, int *dd, int *hh, int *min) {
-   if (nHours < 0.0) {
-      fprintf(stderr, "getYMDHM: nHours must be >= 0 (%.3f)\n", nHours);
-      return false;
-   }
-   static const int daysInMonth[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-
-   int year  = (int)(dataDate / 10000);
-   int month = (int)((dataDate % 10000) / 100) - 1;  // 0..11
-   int day   = (int)(dataDate % 100);
-
-   long totalMinutes = lround(nHours * 60.0);
-   int addDays   = (int)(totalMinutes / (60 * 24));
-   int hour  = (int)((totalMinutes / 60) % 24);
-   int minute   = (int)(totalMinutes % 60);
-
-   day  += addDays;
-
-   if (minute >= 60) {
-      hour += minute / 60;
-      minute = minute % 60;
-   }
-   if (hour >= 24) {
-      day += hour / 24;
-      hour = hour % 24;
-   }
-
-   for (;;) {
-      int dim = daysInMonth[month];
-      if (month == 1 && bissextile(year)) dim += 1;
-      if (day <= dim) break;
-      day -= dim;
-      month++;
-      if (month >= 12) {
-         month = 0;
-         year++;
-      }
-   }
-   *yyyy = year;
-   *mm   = month + 1;  // 1..12 for caller
-   *dd   = day;
-   *hh   = hour;
-   *min  = minute;
-   return true;
-}
-
-
-/*! return date and time using ISO notation after adding myTime (hours) to the Date */
-char *otherNewDate (long dataDate, double nHours, char *res, size_t maxLen) {
-   //struct tm tm0 = gribDateToTm (intDate, nHours);
-   int yyyy = 0, mm = 0, dd = 0 , hh = 0, min = 0;
-   getYMDHM (dataDate, nHours, &yyyy, &mm, &dd, &hh, &min);
-   snprintf (res, maxLen, "%4d-%02d-%02d %02d:%02d", yyyy, mm, dd, hh, min);
-   return res;
-}
-
 
 /*! return date and time using ISO notation after adding myTime (hours) to the Date */
 char *newDate (long intDate, double nHours, char *res, size_t maxLen) {
@@ -670,13 +607,16 @@ static void forbidZoneAdd (char *line, int n) {
 
 /*! read parameter file and build par struct */
 bool readParam (const char *fileName, bool initDisp) {
-   bool inWp = false, inForbidZone = false, inCompetitor = false;
+   bool inWp = false, inForbidZone = false, inCompetitor = false, inNmea = false, inShp = false;
+   int vr = 0;
    FILE *f = NULL;
    char *pt = NULL;
    char str [MAX_SIZE_LINE], strLat [MAX_SIZE_NAME] = "", strLon [MAX_SIZE_NAME] = "";
    char buffer [MAX_SIZE_TEXT];
    char *pLine = &buffer [0];
    memset (&par, 0, sizeof (Par));
+   strlcpy (par.trackDir, "track/", sizeof par.trackDir);
+   par.trackInterval = 10;
    par.opt = 1;
    par.tStep = 1.0;
    par.cogStep = 5;
@@ -696,6 +636,13 @@ bool readParam (const char *fileName, bool initDisp) {
    par.xWind = 1.0;
    par.maxWind = 50.0;
    par.staminaVR = 100.0;
+   // AIS parameter for collisio, detection
+   par.aisCpaWarning = 0.5;
+   par.aisTcpaWarning = 1800;
+   par.aisCpaAlarm = 0.3;
+   par.aisTcpaAlarm = 900;
+   par.aisMaxCpaAge = 60;
+
    wayPoints.n = 0;
    wayPoints.totOrthoDist = 0.0;
    wayPoints.totLoxoDist = 0.0;
@@ -714,14 +661,17 @@ bool readParam (const char *fileName, bool initDisp) {
       if ((!*pLine) || *pLine == '#' || *pLine == '\n') continue;
       if ((pt = strchr (pLine, '#')) != NULL)                    // comment elimination
          *pt = '\0';
-      if (strncmp (pLine, "-", 1) != 0) inWp = inForbidZone = inCompetitor = false;
+      g_strstrip (pLine);
+      if (strncmp (pLine, "-", 1) != 0) inWp = inForbidZone = inCompetitor = inNmea = inShp = false;
 
       if (strncmp (pLine, "---", 3) == 0) {}                     // ignore for  yaml compatibility
-      // if (strncmp (pLine, "...", 3) == 0) break;                 // end for yaml compatibility
+      else if (strcmp (pLine, "...") == 0) break;                 // end for yaml compatibility
       else if (sscanf (pLine, "DESC:%255[^\n]", par.description) > 0)
          g_strstrip (par.description);
       else if (sscanf (pLine, "ALLWAYS_SEA:%d", &par.allwaysSea) > 0);
       else if (sscanf (pLine, "WD:%255s", par.workingDir) > 0);  // should be first !!!
+      else if (sscanf (pLine, "TRACK_DIR:%511s", par.trackDir) == 1);
+      else if (sscanf (pLine, "TRACK_INTERVAL:%d", &par.trackInterval) == 1);
       else if (sscanf (pLine, "POI:%255s", str) > 0) 
          buildRootName (str, par.poiFileName, sizeof (par.poiFileName));
       else if (sscanf (pLine, "PORT:%255s", str) > 0)
@@ -741,25 +691,28 @@ bool readParam (const char *fileName, bool initDisp) {
 
       else if  (strstr (pLine, "WP:") != NULL) inWp = true;  // format is WP: then -
       else if (inWp && (sscanf (pLine, "- [%63[^,], %63[^]]", strLat, strLon) == 2)) { // - [lat, lon]
-         if (wayPoints.n > MAX_N_WAY_POINT)
+         if (wayPoints.n >= MAX_N_WAY_POINT)
             fprintf (stderr, "In readParam, Error: number of wayPoints exceeded; %d\n", MAX_N_WAY_POINT);
          else {
             wayPoints.t [wayPoints.n].lat = getCoord (strLat, MIN_LAT, MAX_LAT);
-            wayPoints.t [wayPoints.n].lon = getCoord (strLon, MIN_LAT, MAX_LAT);
+            wayPoints.t [wayPoints.n].lon = getCoord (strLon, MIN_LON, MAX_LON);
             wayPoints.n += 1;
          }
       }
       else if  (strstr (pLine, "COMPETITORS:") != NULL) inCompetitor = true;   // format is COMPETITORS: then -
+      else if (inCompetitor && competitors.n >= MAX_N_COMPETITORS) {
+         fprintf (stderr, "In readParam, Error number of competitors exceeded\n");
+      }
       else if (inCompetitor && 
                (sscanf (pLine, "- [%d, %63[^,], %63[^,], %63[^]]",             // - [color, lat, lon, name]
                     &competitors.t [competitors.n].colorIndex, strLat, strLon, competitors.t [competitors.n].name) == 4)
               ) {
-         if (competitors.n > MAX_N_COMPETITORS)
+         if (competitors.n >= MAX_N_COMPETITORS)
             fprintf (stderr, "In readParam, Error number of competitors exceeded; %d\n", MAX_N_COMPETITORS);
          else {
             g_strstrip (competitors.t [competitors.n].name);
             competitors.t [competitors.n].lat = getCoord (strLat, MIN_LAT, MAX_LAT);
-            competitors.t [competitors.n].lon = getCoord (strLon, MIN_LAT, MAX_LAT);
+            competitors.t [competitors.n].lon = getCoord (strLon, MIN_LON, MAX_LON);
             if (competitors.n == 0) {
                par.pOr.lat = competitors.t [0].lat;
                par.pOr.lon = competitors.t [0].lon;
@@ -794,11 +747,13 @@ bool readParam (const char *fileName, bool initDisp) {
       else if (sscanf (pLine, "CLI_HELP:%255s", str) > 0)
          buildRootName (str, par.cliHelpFileName, sizeof (par.cliHelpFileName));
       else if (strstr (pLine, "VR_DASHBOARD:") != NULL)  {
-         pLine = strchr (pLine, ':') + 1;
-         g_strstrip (pLine);
-         buildRootName (pLine, par.dashboardVR, sizeof (par.dashboardVR));
+         pt = strchr (pLine, ':') + 1;
+         g_strstrip (pt);
+         buildRootName (pt, par.dashboardVR, sizeof (par.dashboardVR));
       }
       else if (sscanf (pLine, "VR_STAMINA:%lf", &par.staminaVR) > 0);
+      else if (sscanf (pLine, "VR:%d", &vr) == 1) par.VR = (vr != 0);
+      else if (sscanf (pLine, "VR_ALPHA:%lf", &par.alphaVR) > 0);
       else if (sscanf (pLine, "VR_DASHB_UTC:%d", &par.dashboardUTC) > 0);
       else if (sscanf (pLine, "HELP:%255s", par.helpFileName) > 0); // full link required
       else if (sscanf (pLine, "CURL_SYS:%d", &par.curlSys) > 0);
@@ -809,11 +764,15 @@ bool readParam (const char *fileName, bool initDisp) {
          g_strstrip (par.imapToSeen);
       else if (sscanf (pLine, "IMAP_SCRIPT:%255[^\n]", par.imapScript) > 0)
          g_strstrip (par.imapScript);
-      else if (sscanf (pLine, "SHP:%255s", str) > 0) {
-         buildRootName (str, par.shpFileName [par.nShpFiles], sizeof (par.shpFileName [0]));
-         par.nShpFiles += 1;
-         if (par.nShpFiles >= MAX_N_SHP_FILES) 
-            fprintf (stderr, "In readParam, Error Number max of SHP files reached: %d\n", par.nShpFiles);
+      else if (strcmp (pLine, "SHP:") == 0) inShp = true;
+      else if (strcmp (pLine, "SHP: []") == 0) {}
+      else if ((inShp && sscanf (pLine, "- %255s", str) == 1) ||
+               sscanf (pLine, "SHP:%255s", str) == 1) {
+         if (par.nShpFiles < MAX_N_SHP_FILES) {
+            buildRootName (str, par.shpFileName [par.nShpFiles], sizeof (par.shpFileName [0]));
+            par.nShpFiles += 1;
+         }
+         else fprintf (stderr, "In readParam, Error: too many SHP files\n");
       }
       else if (sscanf (pLine, "AUTHENT:%d", &par.authent) > 0);
       else if (sscanf (pLine, "MOST_RECENT_GRIB:%d", &par.mostRecentGrib) > 0);
@@ -894,10 +853,29 @@ bool readParam (const char *fileName, bool initDisp) {
       else if (sscanf (pLine, "IMAP_SERVER:%255s", par.imapServer) > 0);
       else if (sscanf (pLine, "IMAP_USER_NAME:%255s", par.imapUserName) > 0);
       else if (sscanf (pLine, "IMAP_MAIL_BOX:%255s", par.imapMailBox) > 0);
-      else if ((par.nNmea < N_MAX_NMEA_PORTS) && 
-              (sscanf (pLine, "NMEA:%255s %d", par.nmea [par.nNmea].portName, &par.nmea [par.nNmea].speed) > 0)) {
-         par.nNmea += 1;
+      else if (strcmp (pLine, "NMEA:") == 0) inNmea = true;
+      else if (strcmp (pLine, "NMEA: []") == 0) {}
+      else if (inNmea || strncmp (pLine, "NMEA:", 5) == 0) {
+         int speed, end = 0;
+         bool ok;
+         if (inNmea) {
+            ok = sscanf (pLine, "- [%255[^,], %d ] %n", str, &speed, &end) == 2 &&
+                 end > 0 && pLine [end] == '\0';
+            g_strstrip (str);
+         }
+         else ok = sscanf (pLine, "NMEA:%255s %d", str, &speed) == 2;
+         if (ok && *str && par.nNmea < N_MAX_NMEA_PORTS) {
+            strlcpy (par.nmea [par.nNmea].portName, str, sizeof (par.nmea [0].portName));
+            par.nmea [par.nNmea].speed = speed;
+            par.nNmea += 1;
+         }
+         else fprintf (stderr, "In readParam, Invalid NMEA entry: %s\n", pLine);
       }
+      else if (sscanf (pLine, "AIS_CPA_WARNING:%lf", &par.aisCpaWarning) == 1);
+      else if (sscanf (pLine, "AIS_TCPA_WARNING:%d", &par.aisTcpaWarning) == 1);
+      else if (sscanf (pLine, "AIS_CPA_ALARM:%lf", &par.aisCpaAlarm) == 1);
+      else if (sscanf (pLine, "AIS_TCPA_ALARM:%d", &par.aisTcpaAlarm) == 1);
+      else if (sscanf (pLine, "AIS_MAX_CPA_AGE:%d", &par.aisMaxCpaAge) == 1);
       else fprintf (stderr, "In readParam, Error Cannot interpret: %s\n", pLine);
    } // end while
    if (par.mailPw [0] != '\0') {
@@ -932,7 +910,7 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
       fprintf (stderr, "In writeParam, Error Cannot write: %s\n", fileName);
       return false;
    }
-   if (header) fprintf (f, "Name              Value\n");
+   if (header) fprintf (f, "%sName              Value\n", yaml ? "# " : "");
    if (yaml) fprintf (f, "---\n");
    fprintfNoNull (f, "DESC:             %s\n", par.description);
    fprintfNoNull (f, "WD:               %s\n", par.workingDir);
@@ -940,18 +918,18 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    
    latToStr (par.pOr.lat, par.dispDms, strLat, sizeof (strLat));
    lonToStr (par.pOr.lon, par.dispDms, strLon, sizeof (strLon));
-   fprintf (f, "POR:              [%.2lf, %.2lf]\n", par.pOr.lat, par.pOr.lon);
+   fprintf (f, "POR:              [%.6lf, %.6lf]\n", par.pOr.lat, par.pOr.lon);
 
    latToStr (par.pDest.lat, par.dispDms, strLat, sizeof (strLat));
    lonToStr (par.pDest.lon, par.dispDms, strLon, sizeof (strLon));
-   fprintf (f, "PDEST:            [%.2lf, %.2lf]\n", par.pDest.lat, par.pDest.lon);
+   fprintf (f, "PDEST:            [%.6lf, %.6lf]\n", par.pDest.lat, par.pDest.lon);
 
    fprintfNoNull (f, "POR_NAME:         %s\n", par.pOrName);
    fprintfNoNull (f, "PDEST_NAME:       %s\n", par.pDestName);
    if (wayPoints.n > 0) {
       fprintf (f, "WP:\n");
       for (int i = 0; i < wayPoints.n; i++) {
-         fprintf (f, "  - [%.2lf, %.2lf]\n", wayPoints.t [i].lat, wayPoints.t [i].lon);
+         fprintf (f, "  - [%.6lf, %.6lf]\n", wayPoints.t [i].lat, wayPoints.t [i].lon);
       }
    }
    if (competitors.n > 0) {
@@ -959,12 +937,16 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
       for (int i = 0; i < competitors.n; i++) { // competitors
          latToStr (competitors.t [i].lat, par.dispDms, strLat, sizeof (strLat));
          lonToStr (competitors.t [i].lon, par.dispDms, strLon, sizeof (strLon));
+         // fprintf (f, "  - [%d, %.6lf, %.6lf, %s]\n", competitors.t[i].colorIndex, competitors.t[i].lat, competitors.t[i].lon, competitors.t[i].name);
          fprintf (f, "  - [%d, %s, %s, %s]\n", competitors.t[i].colorIndex, strLat, strLon, competitors.t[i].name);
       }
    }
    fprintfNoNull (f, "WEB:              %s\n", par.web);
-   for (int i = 0; i < par.nShpFiles; i++)
-      fprintf (f, "SHP:              %s\n", par.shpFileName [i]);
+   if (par.nShpFiles > 0) {
+      fprintf (f, "SHP:\n");
+      for (int i = 0; i < par.nShpFiles; i++)
+         fprintf (f, "  - %s\n", par.shpFileName [i]);
+   }
    fprintfNoNull (f, "POI:              %s\n", par.poiFileName);
    fprintfNoNull (f, "PORT:             %s\n", par.portFileName);
    fprintfNoNull (f, "MARKS:            %s\n", par.marksFileName);
@@ -990,9 +972,10 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    fprintf (f, "GRIB_RESOLUTION:  %.2lf\n", par.gribResolution);
    fprintfNoZero (f, "GRIB_TIME_STEP:   %d\n", par.gribTimeStep);
    fprintfNoZero (f, "GRIB_TIME_MAX:    %d\n", par.gribTimeMax);
-   fprintf (f, "VR_STAMINA:       %.2lf\n", par.staminaVR);
+   fprintf (f, "VR_STAMINA:       %.2lf\n", par.staminaVR);      
+   fprintf (f, "VR:               %.2d\n", par.VR);
+   fprintf (f, "VR_ALPHA:         %.2lf\n", par.alphaVR);
    fprintfNoZero (f, "VR_DASHB_UTC:     %d\n", par.dashboardUTC);
-
    fprintf (f, "START_TIME:       %.2lf\n", par.startTimeInHours);
    fprintf (f, "T_STEP:           %.2lf\n", par.tStep);
    fprintf (f, "RANGE_COG:        %d\n", par.rangeCog);
@@ -1022,7 +1005,7 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
       fprintf (f, "CONST_CURRENT_D:  %.2lf\n", par.constCurrentD);
    }
 
-   fprintfNoZero (f, "OPT:              %d\n", par.opt);
+   fprintf (f, "OPT:              %d\n", par.opt);
    fprintfNoZero (f, "ISOC_DISP:        %d\n", par.style);
    fprintfNoZero (f, "STEP_ISOC_DISP:   %d\n", par.stepIsocDisp);
    fprintfNoZero (f, "COLOR_DISP:       %d\n", par.showColors);
@@ -1057,9 +1040,14 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    fprintfNoNull (f, "IMAP_SERVER:      %s\n", par.imapServer);
    fprintfNoNull (f, "IMAP_USER_NAME:   %s\n", par.imapUserName);
    fprintfNoNull (f, "IMAP_MAIL_BOX:    %s\n", par.imapMailBox);
+   fprintf (f, "TRACK_DIR:        %s\n", par.trackDir);
+   fprintf (f, "TRACK_INTERVAL:   %d\n", par.trackInterval);
    fprintf (f, "AUTHENT:          %d\n", par.authent);
-   for (int i = 0; i < par.nNmea; i++)
-      fprintf (f, "NMEA:             %s %d\n", par.nmea [i].portName, par.nmea [i].speed); 
+   if (par.nNmea > 0) {
+      fprintf (f, "NMEA:\n");
+      for (int i = 0; i < par.nNmea; i++)
+         fprintf (f, "  - [%s, %d]\n", par.nmea [i].portName, par.nmea [i].speed);
+   } 
 
    if (par.nForbidZone > 0) {
       fprintf (f, "FORBID_ZONES:\n");
@@ -1068,11 +1056,19 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
          for (int j = 0; j < forbidZones [i].n; j++) {
             latToStr (forbidZones [i].points [j].lat, par.dispDms, strLat, sizeof (strLat));
             lonToStr (forbidZones [i].points [j].lon, par.dispDms, strLon, sizeof (strLon));
-            fprintf (f, "[%s, %s]%s", strLat, strLon, j < forbidZones [i].n - 1 ? ", " : "");
+            //  fprintf (f, "[%.6lf, %.6lf]%s", forbidZones [i].points [j].lat, forbidZones [i].points [j].lon, j < forbidZones [i].n - 1 ? ", " : "");
+            fprintf (f, "[%s, %s]%s", strLat, strLon, j < forbidZones [i].n - 1 ? ", " : "");         
          }
          if (yaml) fprintf (f, "] # yamllint disable-line\n");
          else fprintf (f, "]\n");
       }
+   }
+   if (par.nNmea > 0) { // AIS Collisin Detection parameter only is NMEA is used
+      fprintf (f, "AIS_CPA_WARNING:  %.2f\n", par.aisCpaWarning);
+      fprintf (f, "AIS_TCPA_WARNING: %d\n", par.aisTcpaWarning);
+      fprintf (f, "AIS_CPA_ALARM:    %.2f\n", par.aisCpaAlarm);
+      fprintf (f, "AIS_TCPA_ALARM:   %d\n", par.aisTcpaAlarm);
+      fprintf (f, "AIS_MAX_CPA_AGE:  %d\n", par.aisMaxCpaAge);
    }
    if (password)
       fprintf (f, "MAIL_PW:          %s\n", par.mailPw);
@@ -1093,7 +1089,7 @@ double fPenalty (int shipIndex, int type, double tws, double energy, double *cSt
    const double tMin = shipParam [shipIndex].tMin [type];
    const double tMax = shipParam [shipIndex].tMax [type];
    tws = CLAMP(tws, 10.0, 30.0);
-   const double fTws = 50.0 - 50.0 * cos (G_PI * ((tws - 10.0)/(30.0 - 10.0)));
+   const double fTws = 50.0 - 50.0 * cos (M_PI * ((tws - 10.0)/(30.0 - 10.0)));
    //printf ("cShip: %.2lf, cStamina: %.2lf, tMin: %.2lf, tMax: %.2lf, fTws: %.2lf\n", cShip, cStamina, tMin, tMax, fTws);
    double t = tMin + fTws * (tMax - tMin) / 100.0;
    t *= *cStamina;
@@ -1116,7 +1112,7 @@ double fPointLoss (int shipIndex, int type, double tws) {
 double fTimeToRecupOnePoint (double tws) {
    const double timeToRecupLow = 5.0 * 60.0;   // 5 minutes in secondes
    const double timeToRecupHigh = 15.0 * 60.0; // 15 minutes in seconds
-   const double fTws = 1.0 - cos (G_PI * (fmin (tws, 30.0)/30.0));
+   const double fTws = 1.0 - cos (M_PI * (fmin (tws, 30.0)/30.0));
    return timeToRecupLow + fTws * (timeToRecupHigh - timeToRecupLow) / 2.0;
 }
 

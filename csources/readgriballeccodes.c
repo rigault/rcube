@@ -5,18 +5,19 @@
 #include <time.h>
 #include <math.h>
 #include <sys/stat.h>
-#include <locale.h>
 #include "eccodes.h"
-#include "../csources/glibwrapper.h"
-#include "../csources/r3types.h"
-#include "../csources/r3util.h"
-#include "../csources/inline.h"
+#include "r3types.h"
+#include "glibwrapper.h"
+#include "r3util.h"
+#include "inline.h"
 #include <grib_api.h>         // for ProductKind
 
 #define EPSILON  0.001        // for approximat value
 #define GUST_GFS 180          // id of gust in GFS files
 
-FlowP *tGribData [2] = {NULL, NULL};   // wind, current
+FlowP *tGribData [N_GRIB_DATA] = {NULL};   // wind, current, previous Wind for VR
+                                           
+char gribVRoldFileName[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME] = "";
 
 /*! return version of ECCODE API */
 char *gribReaderVersion (char *str, size_t maxLen) {
@@ -192,7 +193,9 @@ static inline long indexOf (int timeStep, double lat, double lon, const Zone *zo
 
 /*! read grib file using eccodes C API 
    return true if OK */
-bool readGribAll (const char *fileName, Zone *zone, int iFlow) {
+static bool readGribAllInto (const char *fileName, Zone *zone, int iFlow, int iDest) {
+   if (iFlow != WIND && iFlow != CURRENT) return false;
+   if (iDest < 0 || iDest >= N_GRIB_DATA) return false;
    if ((iFlow == WIND && par.constWindTws > 0) || (iFlow == CURRENT && par.constCurrentS > 0)) { // constant wind or current. Dont read file
       initZone (zone);
       return true;
@@ -218,12 +221,12 @@ bool readGribAll (const char *fileName, Zone *zone, int iFlow) {
       return false;
    }
 
-   if (tGribData [iFlow] != NULL) {
-      free (tGribData [iFlow]); 
-      tGribData [iFlow] = NULL;
+   if (tGribData [iDest] != NULL) {
+      free (tGribData [iDest]); 
+      tGribData [iDest] = NULL;
    }
-   if ((tGribData [iFlow] = calloc ((zone->nTimeStamp + 1) * zone->nbLat * zone->nbLon, sizeof (FlowP))) == NULL) { // nTimeStamp + 1
-      fprintf (stderr, "In readGribAll, Error calloc tGribData [iFlow]\n");
+   if ((tGribData [iDest] = calloc ((zone->nTimeStamp + 1) * zone->nbLat * zone->nbLon, sizeof (FlowP))) == NULL) { // nTimeStamp + 1
+      fprintf (stderr, "In readGribAll, Error calloc tGribData [iDest]\n");
       return false;
    }
    // printf ("In readGribAll.: %s allocated\n", 
@@ -234,8 +237,8 @@ bool readGribAll (const char *fileName, Zone *zone, int iFlow) {
    // Iterator on lat/lon/values.
    codes_iterator* iter = NULL;
    if ((f = fopen (fileName, "rb")) == NULL) {
-      free (tGribData [iFlow]); 
-      tGribData [iFlow] = NULL;
+      free (tGribData [iDest]); 
+      tGribData [iDest] = NULL;
       fprintf (stderr, "In readGribAll, Error Unable to open file %s\n", fileName);
       return false;
    }
@@ -289,8 +292,8 @@ bool readGribAll (const char *fileName, Zone *zone, int iFlow) {
    
          if (iGrib <= -1) {
             fprintf (stderr, "In readGribAll: Error iGrib : %ld\n", iGrib); 
-            free (tGribData [iFlow]); 
-            tGribData [iFlow] = NULL;
+            free (tGribData [iDest]); 
+            tGribData [iDest] = NULL;
             codes_handle_delete (h);
             codes_grib_iterator_delete (iter);
             iter = NULL;
@@ -299,18 +302,18 @@ bool readGribAll (const char *fileName, Zone *zone, int iFlow) {
             return false;
          }
          // printf("%.2f %.2f %.2lf %ld %ld %s\n", lat, lon, val, timeStep, iGrib, shortName);
-         tGribData [iFlow] [iGrib].lat = lat; 
-         tGribData [iFlow] [iGrib].lon = lon; 
+         tGribData [iDest] [iGrib].lat = lat; 
+         tGribData [iDest] [iGrib].lon = lon; 
          if ((strcmp (shortName, "10u") == 0) || (strcmp (shortName, "ucurr") == 0))
-            tGribData [iFlow] [iGrib].u = val;
+            tGribData [iDest] [iGrib].u = val;
          else if ((strcmp (shortName, "10v") == 0) || (strcmp (shortName, "vcurr") == 0))
-            tGribData [iFlow] [iGrib].v = val;
+            tGribData [iDest] [iGrib].v = val;
          else if (strcmp (shortName, "gust") == 0)
-            tGribData [iFlow] [iGrib].g = val;
+            tGribData [iDest] [iGrib].g = val;
          else if (strcmp (shortName, "swh") == 0)     // waves
-            tGribData [iFlow] [iGrib].w = val;
+            tGribData [iDest] [iGrib].w = val;
          else if (indicatorOfParameter == GUST_GFS)   // find gust in GFS file specific parameter = 180
-            tGribData [iFlow] [iGrib].g = val;
+            tGribData [iDest] [iGrib].g = val;
       }
       codes_grib_iterator_delete (iter);
       codes_handle_delete (h);
@@ -326,3 +329,12 @@ bool readGribAll (const char *fileName, Zone *zone, int iFlow) {
    return true;
 }
 
+
+/* Compatibility wrapper: unchanged behavior for existing callers. */
+bool readGribAll (const char *fileName, Zone *zone, int iFlow) {
+   return readGribAllInto (fileName, zone, iFlow, iFlow);
+}
+/* Load previous GFS wind into the dedicated VR slot. */
+bool readGribVRold(const char *fileName, Zone *zone) {
+    return readGribAllInto(fileName, zone, WIND, WIND_VR_OLD);
+}

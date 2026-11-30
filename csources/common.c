@@ -19,6 +19,7 @@
 #include "polar.h"
 #include "readgriball.h"
 
+
 ClientRequest clientReq;
 // global filter for REQ_DIR request
 const char *filter[] = {".csv", ".pol", ".grb", ".grb2", ".log", ".txt", ".par", ".yaml", ".json", NULL}; 
@@ -29,6 +30,13 @@ typedef struct {
    off_t size;
    time_t mtime;
 } FileInfo;
+
+/*! for twoMostRecentGfs */
+typedef struct {
+    char path[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME];
+    time_t cycle;
+    int step;
+} GfsFile;
 
 /*! date for logging */
 const char* getCurrentDate (void) {
@@ -45,12 +53,194 @@ void buildInitialOfShortNameList(const Zone *zone, char *str, size_t len) {
    int i = 0;
    str [0] = '\0';
    if (len < 5) return;
-   if (! uvPresentGrib (zone)) return;
-   str [i++] = 'u';
-   str [i++] = 'v';
-   if (isPresentGrib (zone, "gust")) str[i++] = 'g';
    if (isPresentGrib (zone, "swh"))  str[i++] = 'w';
    str [i] = '\0';
+}
+
+
+/*! Decode GFS_YYYYMMDD_HHZ_NNN.grb */
+static bool decodeGfsName(const char *name, time_t *cycle, int *step) {
+    int year, month, day, hour, forecast;
+    int n = 0;
+
+    if (sscanf(name, "GFS_%4d%2d%2d_%2dZ_%3d.grb%n",
+               &year, &month, &day, &hour, &forecast, &n) != 5
+        || name[n] != '\0')
+        return false;
+
+    if (year < 2000 || month < 1 || month > 12 ||
+        day < 1 || day > 31 ||
+        (hour != 0 && hour != 6 && hour != 12 && hour != 18) ||
+        forecast < 0 || forecast > 384)
+        return false;
+
+    struct tm tm = {
+        .tm_year = year - 1900,
+        .tm_mon = month - 1,
+        .tm_mday = day,
+        .tm_hour = hour,
+        .tm_isdst = 0
+    };
+
+    *cycle = timegm(&tm);  // UTC (GNU/Linux)
+    *step = forecast;
+    return *cycle != (time_t)-1;
+}
+
+/*! Select two consecutive GFS cycles, six hours apart.
+    For each cycle, keep the file with the largest forecast step.
+    Return false if no consecutive pair is found. */
+static bool twoMostRecentGfs(const char *directory, char *recentFile, size_t recentSize, char *oldFile, size_t oldSize) {
+    DIR *dir = opendir(directory);
+    if (!dir) {
+        perror(directory);
+        return false;
+    }
+
+    GfsFile *files = NULL;
+    size_t count = 0, capacity = 0;
+    bool ok = true;
+    struct dirent *entry;
+
+    while ((entry = readdir(dir)) != NULL) {
+        time_t cycle;
+        int step;
+
+        if (!decodeGfsName(entry->d_name, &cycle, &step))
+            continue;
+
+        char path[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME];
+        int len = snprintf(path, sizeof path, "%s%s%s",
+                           directory,
+                           hasSlash(directory) ? "" : "/",
+                           entry->d_name);
+
+        if (len < 0 || (size_t)len >= sizeof path)
+            continue;
+
+        struct stat st;
+        if (stat(path, &st) != 0 ||
+            !S_ISREG(st.st_mode) || st.st_size <= 0)
+            continue;
+
+        // Keep only the largest forecast step for each cycle
+        size_t i;
+        for (i = 0; i < count; i++)
+            if (files[i].cycle == cycle)
+                break;
+
+        if (i < count) {
+            if (step > files[i].step) {
+                snprintf(files[i].path, sizeof files[i].path, "%s", path);
+                files[i].step = step;
+            }
+            continue;
+        }
+
+        if (count == capacity) {
+            size_t newCapacity = capacity ? capacity * 2 : 8;
+            GfsFile *tmp = realloc(files, newCapacity * sizeof *files);
+            if (!tmp) {
+                ok = false;
+                break;
+            }
+            files = tmp;
+            capacity = newCapacity;
+        }
+
+        snprintf(files[count].path, sizeof files[count].path, "%s", path);
+        files[count].cycle = cycle;
+        files[count].step = step;
+        count++;
+    }
+
+    closedir(dir);
+
+    if (!ok) {
+        free(files);
+        return false;
+    }
+
+    // Find the newest cycle that has its immediate predecessor
+    size_t recent = count, old = count;
+
+    for (size_t i = 0; i < count; i++) {
+        for (size_t j = 0; j < count; j++) {
+            if (files[i].cycle - files[j].cycle == 6 * 3600) {
+                if (recent == count ||
+                    files[i].cycle > files[recent].cycle) {
+                    recent = i;
+                    old = j;
+                }
+            }
+        }
+    }
+
+    if (recent == count) {
+        fprintf(stderr, "twoMostRecentGfs: no consecutive GFS cycles\n");
+        free(files);
+        return false;
+    }
+
+    if (strlen(files[recent].path) >= recentSize ||
+        strlen(files[old].path) >= oldSize) {
+        fprintf(stderr, "twoMostRecentGfs: output buffer too small\n");
+        free(files);
+        return false;
+    }
+
+    strcpy(recentFile, files[recent].path);
+    strcpy(oldFile, files[old].path);
+
+    printf("GFS recent: %s (f%03d)\n", recentFile, files[recent].step);
+    printf("GFS old   : %s (f%03d)\n", oldFile, files[old].step);
+
+    free(files);
+    return true;
+}
+
+/*! Ensure that both GFS cycles required by VR are loaded.
+    Reload only if the selected GRIB file has changed. */
+static bool ensureVrGribsLoaded(char *checkMessage, size_t maxLen) {
+    char directory[MAX_SIZE_DIR_NAME];
+    char recentFile[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME];
+    char oldFile[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME];
+
+    int n = snprintf(directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash(par.workingDir) ? "" : "/");
+
+    if (n < 0 || (size_t)n >= sizeof directory) {
+        snprintf(checkMessage, maxLen, "VR: GRIB directory path too long");
+        return false;
+    }
+
+    if (!twoMostRecentGfs(directory, recentFile, sizeof recentFile, oldFile, sizeof oldFile)) {
+        snprintf(checkMessage, maxLen, "VR: cannot find two consecutive GFS cycles");
+        return false;
+    }
+
+    // Load the recent GFS into WIND if necessary
+    if (tGribData[WIND] == NULL ||
+        strcmp(par.gribFileName, recentFile) != 0) {
+
+        if (!readGribAll(recentFile, &zone, WIND)) {
+           snprintf(checkMessage, maxLen, "VR: cannot load recent GFS: %.160s", recentFile);
+           return false;
+        }
+        strlcpy(par.gribFileName, recentFile, sizeof par.gribFileName);
+        printf("VR recent GFS loaded: %s\n", recentFile);
+    }
+
+    // Load the previous GFS into WIND_VR_OLD if necessary
+    if (tGribData[WIND_VR_OLD] == NULL || strcmp(gribVRoldFileName, oldFile) != 0) {
+        if (!readGribVRold(oldFile, &zoneVRold)) {
+            gribVRoldFileName[0] = '\0';
+            snprintf(checkMessage, maxLen, "VR: cannot load previous GFS: %.160s", oldFile);
+            return false;
+        }
+        strlcpy(gribVRoldFileName, oldFile, MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME);
+        printf("VR previous GFS loaded: %s\n", oldFile);
+    }
+    return true;
 }
 
 /*! Make initialization  
@@ -59,7 +249,6 @@ bool initContext (const char *parameterFileName, const char *pattern) {
    char directory [MAX_SIZE_DIR_NAME];
    char str [MAX_SIZE_LINE];
    char errMessage [MAX_SIZE_TEXT] = "";
-   bool readGribRet;
    if (setlocale (LC_ALL, "C") == NULL) {                // very important for printf decimal numbers
       fprintf (stderr, "In main, Error: setlocale failed");
       return false;
@@ -69,24 +258,36 @@ bool initContext (const char *parameterFileName, const char *pattern) {
       return false;
    }
    printf ("Parameters File: %s\n", parameterFileName);
-   if (par.mostRecentGrib) {  // most recent grib will replace existing grib
-      snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
-      mostRecentFile (directory, ".gr", pattern, par.gribFileName, sizeof par.gribFileName);
-   }
-   if (par.gribFileName [0] != '\0') {
-      readGribRet = readGribAll (par.gribFileName, &zone, WIND);
-      if (! readGribRet) {
-         fprintf (stderr, "In initContext, Error: Unable to read grib file: %s\n ", par.gribFileName);
-         return false;
-      }
-      printf ("Grib loaded    : %s\n", par.gribFileName);
-      printf ("Grib DateTime0 : %s\n", gribDateTimeToStr (zone.dataDate [0], zone.dataTime [0], str, sizeof str));
-   }
 
-   if (par.currentGribFileName [0] != '\0') {
-      readGribRet = readGribAll (par.currentGribFileName, &zone, WIND);
-      printf ("Cur grib loaded: %s\n", par.currentGribFileName);
-      printf ("Grib DateTime0 : %s\n", gribDateTimeToStr (currentZone.dataDate [0], currentZone.dataTime [0], str, sizeof str));
+   if (par.VR) {
+       if (!ensureVrGribsLoaded(errMessage, sizeof errMessage)) {
+           fprintf(stderr, "In initContext: %s\n", errMessage);
+           return false;
+       }
+   }
+   else {
+      if (par.mostRecentGrib) {  // most recent grib will replace existing grib
+         snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
+         mostRecentFile (directory, ".gr", pattern, par.gribFileName, sizeof par.gribFileName);
+      }
+      if (par.gribFileName [0] != '\0') {
+         if (!readGribAll (par.gribFileName, &zone, WIND)) {
+            fprintf (stderr, "In initContext, Error: Unable to read Grib file: %s\n ", par.gribFileName);
+            return false;
+         }
+         printf ("Grib loaded    : %s\n", par.gribFileName);
+         printf ("Grib DateTime0 : %s\n", gribDateTimeToStr (zone.dataDate [0], zone.dataTime [0], str, sizeof str));
+       }
+
+      if (par.currentGribFileName [0] != '\0') {
+         if (readGribAll(par.currentGribFileName, &currentZone, CURRENT)) {
+            printf ("Cur grib loaded: %s\n", par.currentGribFileName);
+            printf ("Grib DateTime0 : %s\n", gribDateTimeToStr (currentZone.dataDate [0], currentZone.dataTime [0], str, sizeof str));
+         }
+         else  {
+           fprintf(stderr, "Unable to read current Grib file: %s\n", par.currentGribFileName);
+         }
+      }
    }
    //strlcpy (par.polarFileName, "", 1);
    if (readPolar (par.polarFileName, &polMat, &sailPolMat, errMessage, sizeof errMessage)) {
@@ -211,7 +412,7 @@ char *nearestPortToStrJson (double lat, double lon, char *out, size_t maxLen) {
  * In case of an error (e.g., unable to open the directory), the error is printed
  * to the console and a corresponding JSON error response is returned.
  */
-char *listDirToStrJson (char *root, char *dir, bool sortByName, const char *pattern, const char **filter, char *out, size_t maxLen) {
+char *listDirToStrJson (char *root, const char *dir, bool sortByName, const char *pattern, const char **filter, char *out, size_t maxLen) {
    char line [MAX_SIZE_LINE];
    char fullPath [MAX_SIZE_LINE];
    char filePath [MAX_SIZE_LINE * 2];
@@ -304,6 +505,7 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
    clientReq->rangeCog = 90;
    clientReq->kFactor = 1;
    clientReq->nSectors = 720;
+   clientReq->algo = 1;
    clientReq->staminaVR = 100.0;
    clientReq->motorSpeed = 6.0;
    clientReq->nightEfficiency = 1.0;
@@ -393,7 +595,8 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (sscanf (parts[i], "cogRange=%d", &clientReq->rangeCog) == 1);                    // range sog  extraction
       else if (sscanf (parts[i], "jFactor=%d",  &clientReq->jFactor) == 1);                     // jFactor extraction
       else if (sscanf (parts[i], "kFactor=%d",  &clientReq->kFactor) == 1);                     // kFactor extraction
-      else if (sscanf (parts[i], "nSectors=%d", &clientReq->nSectors) == 1);                    // nSectors extraction
+      else if (sscanf (parts[i], "nSectors=%d", &clientReq->nSectors) == 1);                    // nSectors extraction      
+      else if (sscanf (parts[i], "algo=%d",     &clientReq->algo) == 1);                        // algo extraction
       else if (sscanf (parts[i], "penalty0=%d", &clientReq->penalty0) == 1);                    // penalty0 extraction
       else if (sscanf (parts[i], "penalty1=%d", &clientReq->penalty1) == 1);                    // penalty1 extraction
       else if (sscanf (parts[i], "penalty2=%d", &clientReq->penalty2) == 1);                    // penalty2 (sail change)  extraction
@@ -401,7 +604,33 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (sscanf (parts[i], "epochStart=%ld",  &clientReq->epochStart) == 1);              // time start extraction
       else if (sscanf (parts[i], "polar=%255s", clientReq->polarName) == 1);                    // polar name
       else if (sscanf (parts[i], "wavePolar=%255s", clientReq->wavePolName) == 1);              // wave polar name
-      else if (sscanf (parts[i], "file=%255s",  clientReq->fileName) == 1);                     // file name
+      else if (g_str_has_prefix (parts[i], "action=")) {
+         if (strlen (parts[i]+7) >= sizeof clientReq->trackAction) { g_strfreev(parts); return false; }
+         strlcpy (clientReq->trackAction, parts[i]+7, sizeof clientReq->trackAction);
+      }
+      else if (g_str_has_prefix (parts[i], "newFile=")) {
+         const char *value = parts[i] + strlen ("newFile=");
+         if (strlen (value) >= sizeof clientReq->newFileName) {
+            g_strfreev (parts);
+            return false;
+         }
+         strcpy (clientReq->newFileName, value);
+      }
+      else if (g_str_has_prefix (parts[i], "from=")) {
+         char *end; const char *value = parts[i]+5;
+         if (!*value || *value < '0' || *value > '9') { g_strfreev(parts); return false; }
+         unsigned long long n = strtoull (value, &end, 10);
+         if (*end || n > 100000000ULL) { g_strfreev(parts); return false; }
+         clientReq->trackFrom = (size_t)n;
+      }
+      else if (g_str_has_prefix (parts[i], "file=")) {
+         const char *value = parts[i] + strlen ("file=");
+         if (strlen (value) >= sizeof clientReq->fileName) {
+            g_strfreev (parts);
+            return false;
+         }
+         strcpy (clientReq->fileName, value);
+      }
       else if (sscanf (parts[i], "model=%255s", clientReq->model) == 1);                        // grib model
       else if (sscanf (parts[i], "grib=%255s", clientReq->gribName) == 1);                      // grib name
       else if (sscanf (parts[i], "currentGrib=%255s", clientReq->currentGribName) == 1);        // current grib name may be empty
@@ -424,6 +653,9 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (g_str_has_prefix (parts[i], "withCurrent=false")) clientReq->withCurrent = false;// Default false
       else if (g_str_has_prefix (parts[i], "sortByName=true")) clientReq->sortByName = true;    // Default false
       else if (g_str_has_prefix (parts[i], "sortByName=false")) clientReq->sortByName = false;  // Default false
+      else if (g_str_has_prefix (parts[i], "VR=false"))  clientReq->VR = false;                 // Default false
+      else if (g_str_has_prefix (parts[i], "VR=true"))   clientReq->VR = true;                  // Default false      
+      else if (sscanf (parts[i], "alphaVR=%lf",          &clientReq->alphaVR) == 1);            // For VR: blending GFS coefficient       
       else if (sscanf (parts[i], "staminaVR=%lf",        &clientReq->staminaVR) == 1);          // stamina Virtual Regatta
       else if (sscanf (parts[i], "motorSpeed=%lf",       &clientReq->motorSpeed) == 1);         // motor speed
       else if (sscanf (parts[i], "threshold=%lf",        &clientReq->threshold) == 1);          // threshold for motoe
@@ -436,7 +668,9 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (sscanf (parts[i], "constWave=%lf",        &clientReq->constWave) == 1);          // const Waves
       else if (sscanf (parts[i], "constCurrentS=%lf",    &clientReq->constCurrentS) == 1);      // const current speed
       else if (sscanf (parts[i], "constCurrentD=%lf",    &clientReq->constCurrentD) == 1);      // const current direction 
+      else if (sscanf (parts[i], "constCurrentD=%lf",    &clientReq->constCurrentD) == 1);      // const current direction      
       else if (sscanf (parts[i], "constCurrentD=%lf",    &clientReq->constCurrentD) == 1);      // const current direction 
+      else if (sscanf (parts[i], "n=%d",                 &clientReq->n) == 1);                  // Type 2 request. Max duration in hours             
       else fprintf (stderr, "In decodeFormReq Unknown value: %s\n", parts [i]);
    }
    g_strfreev (parts);
@@ -507,6 +741,7 @@ bool updateWindGrib (ClientRequest *clientReq, char *checkMessage, size_t maxLen
 bool updateCurrentGrib (ClientRequest *clientReq, char *checkMessage, size_t maxLen) {
    char strGrib [MAX_SIZE_FILE_NAME];
    char directory [MAX_SIZE_DIR_NAME];
+   if (par.VR) return false;
    if (! clientReq->withCurrent) return false;
    if (clientReq->currentGribName [0] == '\0') {
       snprintf (directory, sizeof directory, "%s%scurrentgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
@@ -537,42 +772,110 @@ bool updateCurrentGrib (ClientRequest *clientReq, char *checkMessage, size_t max
  * isSea, isSeaTolerant, grib wind and current
  */
 void infoCoordToJson (double lat, double lon, ClientRequest *clientReq, char *res, size_t maxLen) {
+   const int MIN_TIME_STEP = 3600 / 10;
+   const int MAX_TIME_STEP = 3600 * 24;
    char str [MAX_SIZE_MESS] = "";
    const bool sea = isSea (tIsSea, lat, lon);
    const bool seaTolerant = isSeaTolerant (tIsSea, lat, lon);
-   const bool wind = isInZone (lat, lon, &zone);
-   const bool current = isInZone (lat, lon, &currentZone);
-   time_t epochGribStart = gribDateTimeToEpoch (zone.dataDate [0], zone.dataTime [0]);
-   long tMax = zone.timeStamp [zone.nTimeStamp -1];
-   double u, v, g, w, twd, tws;
-   if (tMax <= 0) {
-      fprintf (stderr, "In infoCoordToJson: tMax should be strictly positive\n");
-      snprintf (str, sizeof str, "{\"_Error\": \"tMax should ne strictly positive\"\n"); 
-      return;
-   }
-   updateWindGrib (clientReq, str, sizeof str);
-   if (str [0] != '\0')  {
-      snprintf (res, maxLen, "{\"_Error\": \"%s\"}\n", str);
+   double durationInHours;
+   time_t epochStart;
+   double u, v, g, w, uCurr, vCurr, twd, tws, tcd, tcs;
+   char directory [MAX_SIZE_DIR_NAME];
+   int timeStep = clientReq->timeStep == 0 ? 3600 : clientReq->timeStep; // default value 1 hour
+                                                                              
+   par.VR = clientReq->VR;
+   if (par.VR) par.alphaVR = clientReq->alphaVR; 
+   if ((timeStep < MIN_TIME_STEP || timeStep > MAX_TIME_STEP)) {
+      snprintf (res, maxLen, "{\"_Error\": \"Invalid timeStep: %d\"}\n", timeStep);
       return;
    }
 
-   char *pFileName = strrchr (par.gribFileName, '/');
-   if (pFileName != NULL) pFileName += 1;
+   if (par.VR && (!isfinite(par.alphaVR) || par.alphaVR < 0.0 || par.alphaVR > 1.0)) {
+      snprintf (res, maxLen, "{\"_Error\": \"VR: Invalid alphaVR: %f\"}\n", par.alphaVR);
+      return;
+   }
+   if (par.VR && strstr (gribReaderVersion (str, sizeof str), "ECCODES") == NULL) {   
+      snprintf(res, maxLen, "{\"_Error\": \"VR: ECCODES required\"}\n");
+      return;
+   }
+   if (par.VR) {
+      if (!ensureVrGribsLoaded(str, sizeof str)) {
+         snprintf (res, maxLen, "{\"_Error\": \"%s\"}\n", str);         
+         return;
+      }
+   }
+   else {
+      if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
+         snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
+         if (!mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName)) {
+             snprintf (res, maxLen, "{\"_Error\": \"No grib file with model: %s\"}\n", clientReq->model);
+             return;
+         };
+       }
+       updateWindGrib(clientReq, str, sizeof str);
+       if (str[0] != '\0') {
+         snprintf (res, maxLen, "{\"_Error\": \"%s\"}\n", str);                  
+         return;
+       };
+   }
+   const bool wind = isInZone (lat, lon, &zone);
+   const bool current = isInZone (lat, lon, &currentZone);
+   // start time, duration and end time  calculation
+   const time_t epochGribStart = gribDateTimeToEpoch (zone.dataDate [0], zone.dataTime [0]);
+
+   if (clientReq->epochStart == 0) epochStart = epochGribStart; // default value if empty is beginning of grib
+   else if (clientReq->epochStart < 0) epochStart = time (NULL); // now 
+   else epochStart = clientReq->epochStart;
+   if (epochStart < epochGribStart) {
+      snprintf (res, maxLen, "{\"_Error\": \"Start Time should be after Grib beginning\"}\n"); 
+      return;
+   }
+   if (epochStart > epochGribStart + 3600.0 * zone.timeStamp[zone.nTimeStamp - 1]) {
+    snprintf(res, maxLen,
+        "{\"_Error\": \"Start Time should be before Grib end\"}\n");
+    return;
+   }
+
+   double startTimeInHours = (epochStart - epochGribStart) / 3600.0;
+   printf ("Start Time in Hours after Grib: %.2lf\n", startTimeInHours);
+
+   double availableHours = floor(zone.timeStamp[zone.nTimeStamp - 1] - startTimeInHours) + 1;
+
+   durationInHours = clientReq->n <= 0
+       ? availableHours
+       : MIN(clientReq->n, availableHours);
+
+   double endTimeInHours = startTimeInHours + durationInHours;
+
+   // get grib file and old grib (for VR)
+   char *gribBaseName = g_path_get_basename (par.gribFileName);
+   char *gribVRoldBaseName = par.VR ? g_path_get_basename(gribVRoldFileName) : g_strdup("");
+
    snprintf (res, maxLen, "{\n"
       "  \"isSea\": %s,\n  \"isSeaTolerant\": %s,\n  \"inWind\": %s,\n  \"inCurrent\": %s,\n"
-      "  \"epochGribStart\": %ld,\n  \"grib\": \"%s\",\n"
-      "  \"comment\": \"[u, v, g, w]\",\n"
+      "  \"epochStart\": %ld,\n  \"epochGribStart\": %ld,\n  \"epochEnd\": %ld,\n  \"timesStep\": %d,\n"
+      "  \"VR\": %s,\n  \"alphaVR\": %.2lf,\n"
+      "  \"grib\": \"%s\",\n  \"gribVRold\": \"%s\",\n"
+      "  \"comment\": \"[u, v, g, w, ucurr, vcurr, twd, tws]\",\n"
       "  \"meteoArray\": [\n", 
       sea ? "true" : "false", seaTolerant ? "true": "false", wind ? "true": "false", current ? "true": "false", 
-      epochGribStart, pFileName ? pFileName : ""); 
-    
-   for (int i = 0; i < tMax; i += 1) {
-      findWindGrib (lat, lon, i, &u, &v, &g, &w, &twd, &tws);
-      // snprintf (str, sizeof str, "    [%.4lf, %.4lf, %.4lf, %.4lf]%s\n", u, v, g, w, (i < tMax - 1) ? "," : ""); 
-      snprintf(str, sizeof str, "    [%g, %g, %g, %g]%s\n", round4(u), round4(v), round4(g), round4(w), (i < tMax - 1) ? "," : "");
+      epochStart, epochGribStart, epochStart + (long) ((durationInHours - 1) * 3600.0), timeStep,
+      par.VR ? "true" : "false", par.VR ? par.alphaVR : 0.0,
+      gribBaseName, gribVRoldBaseName); 
+
+   double tDeltaCurrent = zoneTimeDiff (&currentZone, &zone); // global variable
+   const double timeStepInHours = timeStep / 3600.0;
+
+   for (double t = startTimeInHours; t < endTimeInHours; t += timeStepInHours) {   
+      findWindGrib (lat, lon, t, &u, &v, &g, &w, &twd, &tws);
+      findCurrentGrib (lat, lon, t - tDeltaCurrent, &uCurr, &vCurr, &tcd, &tcs);      
+      snprintf(str, sizeof str, "    [%g, %g, %g, %g, %g, %g, %g, %g]%s\n", 
+          round4(u), round4(v), round4(g), round4(w), round4(uCurr), round4(vCurr), round4(twd), round4(tws), (t < endTimeInHours - timeStepInHours) ? "," : "");
       strlcat (res, str, maxLen);
    }
    strlcat (res, "  ]\n}\n", maxLen);
+   free(gribBaseName);
+   free(gribVRoldBaseName);
 }
 
 /*! check validity of parameters */
@@ -593,7 +896,8 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    par.cogStep = MAX (1, clientReq->cogStep);
    par.rangeCog = clientReq->rangeCog;
    par.jFactor = clientReq->jFactor; 
-   par.kFactor = clientReq->kFactor; 
+   par.kFactor = clientReq->kFactor;    
+   par.opt = clientReq->algo; 
    par.nSectors = clientReq->nSectors; 
    par.penalty0 = clientReq->penalty0;  // seconds
    par.penalty1 = clientReq->penalty1;  // seconds 
@@ -611,8 +915,24 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    par.constWave = clientReq->constWave;
    par.constCurrentS = clientReq->constCurrentS;
    par.constCurrentD = clientReq->constCurrentD;
-   par.staminaVR = clientReq->staminaVR;
+   par.staminaVR = clientReq->staminaVR;   
+   par.VR = clientReq->VR;
+   par.alphaVR = clientReq->alphaVR;
+   char str [MAX_SIZE_NAME];
 
+   if (par.VR && (par.withCurrent || par.withWaves)) { 
+       snprintf (checkMessage, maxLen, "VR: Error incompatibe parameter with VR mode");
+       return false;
+   }
+
+   if (par.VR && (!isfinite(par.alphaVR) || par.alphaVR < 0.0 || par.alphaVR > 1.0)) {
+       snprintf (checkMessage, maxLen, "VR: Invalid alphaVR: %f", par.alphaVR);
+       return false;
+   }
+   if (par.VR && strstr (gribReaderVersion (str, sizeof str), "ECCODES") == NULL) {   
+       snprintf (checkMessage, maxLen, "VR: ECCODES required");
+       return false;
+   }
    // change polar if requested
    if (clientReq->polarName [0] != '\0') {
       buildRootName (clientReq->polarName, strPolar, sizeof strPolar);
@@ -644,18 +964,24 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
          }
       }  
    }
-   if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
-      snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
-      if (!mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName)) {
-         snprintf (checkMessage, maxLen, "0: No grib file with model: %s", clientReq->model);
-         return false;
-      };
+   if (par.VR) {
+      if (!ensureVrGribsLoaded(checkMessage, maxLen)) return false;
    }
-   updateWindGrib (clientReq, checkMessage, maxLen);
-   if (checkMessage [0] != '\0') return false;
-   updateCurrentGrib (clientReq, checkMessage, maxLen);
-   if (checkMessage [0] != '\0') return false;
-   
+   else {
+      if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
+         snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
+         if (!mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName)) {
+             snprintf (checkMessage, maxLen, "0: No grib file with model: %s", clientReq->model);
+             return false;
+         };
+       }
+       updateWindGrib(clientReq, checkMessage, maxLen);
+       if (checkMessage[0] != '\0') return false;
+
+       updateCurrentGrib(clientReq, checkMessage, maxLen);
+       if (checkMessage[0] != '\0') return false;  
+   }
+
    if (clientReq->epochStart <= 0) clientReq->epochStart = time (NULL); // default value if empty is now
    const time_t theTime0 = gribDateTimeToEpoch (zone.dataDate [0], zone.dataTime [0]);
    par.startTimeInHours = (clientReq->epochStart - theTime0) / 3600.0;
@@ -669,6 +995,7 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
          snprintf (checkMessage, maxLen, 
             "5: Competitor not in sea., name: %s, lat: %.6lf, lon: %.6lf",
             clientReq -> boats [i].name, clientReq -> boats [i].lat, clientReq -> boats [i].lon);
+         free (gribBaseName);         
          return false;
       }
       if (! isInZone (clientReq -> boats [i].lat, clientReq -> boats [i].lon, &zone) && (par.constWindTws == 0)) { 
@@ -689,6 +1016,7 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
          snprintf (checkMessage, maxLen, 
             "7: WP or Dest. not in sea, lat: %.2lf, lon: %.2lf",
             clientReq->wp [i].lat, clientReq->wp [i].lon);
+         free (gribBaseName);
          return false;
       }
       if (! isInZone (clientReq->wp [i].lat , clientReq->wp [i].lon , &zone) && (par.constWindTws == 0.0)) {
@@ -707,7 +1035,13 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    
    if ((par.constWindTws == 0.0) && ((par.startTimeInHours < 0) || (par.startTimeInHours > zone.timeStamp [zone.nTimeStamp -1]))) {
          snprintf (checkMessage, maxLen, "9: start Time not in Grib time window");
+      free (gribBaseName);
       return false;
+   }
+
+   if (par.constWindTws > 0) {
+      par.gribFileName [0] = '\0';
+      gribVRoldFileName[0] = '\0';
    }
 
    par.tStep = clientReq->timeStep / 3600.0;
@@ -716,6 +1050,7 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    par.pOr.amure = clientReq->initialAmure;
    par.pDest.lat = clientReq->wp [clientReq->nWp-1].lat;
    par.pDest.lon = clientReq->wp [clientReq->nWp-1].lon;
+   free (gribBaseName);
    return true;
 }
 
@@ -726,9 +1061,7 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
  * (lat0, lon0) and (lat1, lon1) in nautical miles (NM) using a local
  * equirectangular projection. For routing validation this is accurate
  * enough and cheaper than a full haversine.
- *
  * Latitudes and longitudes are expressed in decimal degrees.
- *
  * \return Approximate distance in nautical miles.
  */
 static double approxSegmentLengthNm(double lat0, double lon0, double lat1, double lon1) {
@@ -818,8 +1151,8 @@ static int checkRoute(const SailRoute *route) {
    return -1;
 }
 
-/*! generate json description of isochrones. Concatenate it to res */
-static char *isochronesToStrCatJson (char *res, size_t maxLen) {
+/*! generate json description of isochrones. Concatenate it to res 
+static char *oldIsochronesToStrCatJson (char *res, size_t maxLen) {
    Pp pt;
    char str [10000];
    int index;
@@ -857,6 +1190,69 @@ static char *isochronesToStrCatJson (char *res, size_t maxLen) {
    else strlcat (res, "]", maxLen); 
    free (newIsoc);
    return res;
+}
+*/
+
+/*! Generate JSON description of isochrones.
+ *  Concatenate it to res.
+ */
+static char *isochronesToStrCatJson(char *res, size_t maxLen) {
+    const size_t initialLen = strnlen(res, maxLen);
+    if (initialLen >= maxLen) return NULL;
+    size_t pos = initialLen;
+    const size_t limit = maxLen > 2 ? maxLen - 2 : 0;
+
+    if (pos >= limit) return NULL;
+    Pp *newIsoc = malloc(MAX_SIZE_ISOC * sizeof(Pp));
+    if (newIsoc == NULL) { 
+        fprintf(stderr,"isochronesToStrCatJson: allocation failed\n");
+        return NULL;
+    }
+
+    // Macro locale : écriture directe à la fin du tampon
+    #define APPEND_JSON(...) do {                         \
+        if (pos >= limit) goto too_big;                   \
+        int n = snprintf(res + pos, limit - pos,          \
+                         __VA_ARGS__);                    \
+        if (n < 0 || (size_t)n >= limit - pos)             \
+            goto too_big;                                 \
+        pos += (size_t)n;                                  \
+    } while (0)
+
+    APPEND_JSON(",\n\"_isoc\": [\n");
+    for (int i = 0; i < nIsoc; i++) {
+        APPEND_JSON("  [\n");
+        const int max = isoDesc[i].size;
+        if (max < 0 || max > MAX_SIZE_ISOC) goto too_big;
+        int index = (max <= 1) ? 0 : isoDesc[i].first;
+        if (index < 0 || (max > 0 && index >= max)) goto too_big;
+
+        for (int j = 0; j < max; j++) {
+            newIsoc[j] = isocArray[(size_t)i * MAX_SIZE_ISOC + index];
+            index++;
+            if (index == max) index = 0;
+        }
+
+        for (int k = 0; k < max; k++) {
+            const Pp *pt = &newIsoc[k];
+            APPEND_JSON("    [%.6lf, %.6lf, %d, %d, %d]%s\n", pt->lat, pt->lon, pt->id, pt->father, k, (k < max - 1) ? "," : "");
+        }
+        APPEND_JSON("  ]%s\n", (i < nIsoc - 1) ? "," : "");
+    }
+
+    APPEND_JSON("]");
+    free(newIsoc);
+
+    #undef APPEND_JSON
+    return res;
+
+too_big:
+    // avoid Isochone add
+    res[initialLen] = '\0';
+    free(newIsoc);
+    snprintf(res + initialLen, maxLen - initialLen, ",\n\"_Warning_1\": \"No isochrone sent because too big!\"\n");
+    #undef APPEND_JSON
+    return res;
 }
 
 /*! generate json description of isochrones decriptor. Conatenate te description to res */
@@ -898,6 +1294,7 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
 
    int iComp = (route->competitorIndex < 0) ? 0 : route->competitorIndex;
    char *gribBaseName = g_path_get_basename (par.gribFileName);
+   char *gribVRoldBaseName = par.VR ? g_path_get_basename(gribVRoldFileName) : g_strdup("");
    char *gribCurrentBaseName = g_path_get_basename (par.currentGribFileName);
    char *polarBaseName = g_path_get_basename (par.polarFileName);
    char *wavePolarBaseName = g_path_get_basename (par.wavePolFileName);
@@ -913,9 +1310,10 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       "  \"routingRet\": %d,\n"
       "  \"isocTimeStep\": %.2lf,\n"
       "  \"calculationTime\": %.4lf,\n"
+      "  \"opt\": %d,\n"
       "  \"destinationReached\": %s,\n" 
       "  \"distToDest\": %.2lf,\n"
-      "  \"lastPointInfo\": %s,\n"
+      "  \"lastPointInfo\": %s,\n"      
       "  \"lastStepDuration\": [",
       hasBoatKey ? boatKey : "", 
       (int) (route->duration * 3600), 
@@ -924,6 +1322,7 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       route->ret,
       route->isocTimeStep * 3600,
       route->calculationTime,
+      par.opt,
       (route->destinationReached) ? "true" : "false",
       route->distToDest,
       route->lastPointInfo
@@ -941,8 +1340,11 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       "  \"polar\": \"%s\",\n"
       "  \"wavePolar\": \"%s\",\n"
       "  \"grib\": \"%s\",\n"
+      "  \"VR\": %s,\n"
+      "  \"alphaVR\": %.4f,\n"
+      "  \"gribVRold\": \"%s\",\n" 
       "  \"currentGrib\": \"%s\",\n"
-      "  \"comment\": \"[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father]\",\n"
+      "  \"comment\": \"[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father, fromVMG]\",\n" 
       "  \"track\": [\n",
       route->lastStepDuration * 3600.0,
       route->motorDist, route->tribordDist, route->babordDist,
@@ -951,6 +1353,9 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       polarBaseName, 
       (waves) ? wavePolarBaseName : "",  
       gribBaseName, 
+      par.VR ? "true" : "false",
+      par.VR ? par.alphaVR : 0.0,
+      gribVRoldBaseName,   
       (par.withCurrent) ? gribCurrentBaseName : ""
    );
    strlcat (res, str, maxLen);
@@ -971,18 +1376,24 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       if ((route->t[i].toIndexWp < -1) || (route->t[i].toIndexWp >= route->nWayPoints)) {
          printf ("In routeToJson, Error: toIndexWp outside range; %d\n", route->t[i].toIndexWp);
       } 
+      char strStamina[32];
+
+      if (par.VR) snprintf(strStamina, sizeof strStamina, "%.6f", route->t[i].stamina);
+      else snprintf(strStamina, sizeof strStamina, "null");
+
       snprintf (str, sizeof str, 
-         "    [%d, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, \"%s\", %s, %d, %d]%s\n", 
+         "    [%d, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %s, \"%s\", %s, %d, %d, %s]%s\n",
          route->t[i].toIndexWp,
          route->t[i].lat, route->t[i].lon,
          route->t[i].time * 3600.0,
          route->t[i].od, route->t[i].sog, 
          twd ,route->t[i].tws, 
          cog, twa,
-         route->t[i].g, route->t[i].w ,route->t[i].stamina, 
+         route->t[i].g, route->t[i].w ,
+         strStamina, 
          strSail, (route->t[i].motor) ? "true" : "false",
          route->t[i].id, route->t[i].father,
-         //(route->destinationReached || i < route-> n - 1) ? "," :"");
+         route->t[i].fromVMG ? "true" : "false",
          (i < route-> n - 1) ? "," :""
       );
       strlcat (res, str, maxLen);

@@ -5,7 +5,7 @@ cppcheck --enable=warning,performance,portability *.c
 
 echo "gcc analyser"
 
-list=("r3server.c capi.c engine.c" "r3grib.c" "readgriballeccodes.c" "readgriballwithouteccodes.c" "polar.c" "option.c")
+list=("r3server.c capi.c engine.c" "r3grib.c" "readgriballeccodes.c" "readgriballwithouteccodes.c" "polar.c" "option.c" "nmea.c" "track.c")
 
 for file in "${list[@]}"; do
    gcc -fanalyzer -c $file

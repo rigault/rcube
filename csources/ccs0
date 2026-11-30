@@ -8,9 +8,11 @@ gcc $CFLAGS -c common.c
 gcc $CFLAGS -Wno-format-nonliteral -c r3util.c
 gcc $CFLAGS -c readgriballwithouteccodes.c
 gcc $CFLAGS -c option.c
+gcc $CFLAGS -c nmea.c
+gcc $CFLAGS -c track.c
 gcc $CFLAGS -c r3server.c
 
-gcc $CFLAGS r3server.o r3util.o r3grib.o readgriballwithouteccodes.o polar.o engine.o option.o common.o -o r3server -lm
+gcc $CFLAGS r3server.o r3util.o r3grib.o readgriballwithouteccodes.o polar.o engine.o option.o common.o nmea.o track.o -o r3server -lm -lcurl
 rm -f *.o
 mv r3server ../.
 

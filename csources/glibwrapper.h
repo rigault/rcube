@@ -7,7 +7,6 @@
 #include <limits.h>
 #include <stdatomic.h>
 
-#define G_PI 3.14159265358979323846
 #define MIN(i, j) (((i) < (j)) ? (i) : (j))
 #define MAX(i, j) (((i) > (j)) ? (i) : (j))
 #define CLAMP(x, lo, hi) ( ((x) < (lo)) ? (lo) : ( ((x) > (hi)) ? (hi) : (x)) )

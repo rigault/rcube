@@ -5,7 +5,6 @@
 #include <time.h>
 #include <math.h>
 #include <sys/stat.h>
-#include <locale.h>
 #include "glibwrapper.h"
 #include "r3types.h"
 #include "r3util.h"
@@ -483,8 +482,8 @@ static bool findFlow (double lat, double lon, double t, double *rU, double *rV, 
    return true;
 }
 
-/*! use findflow to get wind and waves */
-void findWindGrib (double lat, double lon, double t, double *u, double *v, \
+/*! use findflow to get wind and waves 
+void oldFindWindGrib (double lat, double lon, double t, double *u, double *v, \
    double *gust, double *w, double *twd, double *tws ) {
    if (par.constWindTws != 0) {
       *twd = par.constWindTwd;
@@ -500,6 +499,80 @@ void findWindGrib (double lat, double lon, double t, double *u, double *v, \
    *tws = fTws (*u, *v);
    if (par.constWave < 0) *w = 0;
    else if (par.constWave != 0) *w = par.constWave;
+} */
+
+
+/*! Get wind and waves, with optional VR blending */
+void findWindGrib(double lat, double lon, double t, double *u, double *v,
+    double *gust, double *w, double *twd, double *tws) {
+    if (par.constWindTws != 0) {
+        *twd = par.constWindTwd;
+        *tws = par.constWindTws;
+        *u = -KN_TO_MS * par.constWindTws * sin(DEG_TO_RAD * par.constWindTwd);
+        *v = -KN_TO_MS * par.constWindTws * cos(DEG_TO_RAD * par.constWindTwd);
+        *w = 0;
+        *gust = hypot(*u, *v); // m/s
+        return;
+    }
+
+    // Normal mode: existing behavior
+    if (!par.VR) { 
+       findFlow(lat, lon, t, u, v, gust, w, &zone, tGribData[WIND]);
+        *twd = fTwd(*u, *v);
+        *tws = fTws(*u, *v);
+        if (par.constWave < 0) *w = 0;
+        else if (par.constWave != 0) *w = par.constWave;
+        return;
+    }
+
+    // VR mode: blend two GFS wind fields
+    double uRecent = 0, vRecent = 0;
+    double uOld = 0, vOld = 0;
+    double gustRecent = 0, gustOld = 0, dummyW = 0;
+
+    *u = *v = *gust = *w = 0;
+    *twd = *tws = 0;
+
+    if (tGribData[WIND] == NULL || tGribData[WIND_VR_OLD] == NULL || zone.nTimeStamp == 0 || zoneVRold.nTimeStamp == 0) return;
+
+    time_t originRecent = gribDateTimeToEpoch(zone.dataDate[0], zone.dataTime[0]);
+
+    time_t originOld = gribDateTimeToEpoch(zoneVRold.dataDate[0], zoneVRold.dataTime[0]);
+
+    double tOld = t + difftime(originRecent, originOld) / 3600.0;
+
+    // findTimeAround() clamps outside the forecast window. Check both time windows explicitly.
+    bool recentOK = t >= zone.timeStamp[0] && t <= zone.timeStamp[zone.nTimeStamp - 1];
+
+    bool oldOK = tOld >= zoneVRold.timeStamp[0] && tOld <= zoneVRold.timeStamp[zoneVRold.nTimeStamp - 1];
+
+    if (recentOK) recentOK = findFlow(lat, lon, t, &uRecent, &vRecent, &gustRecent, &dummyW, &zone, tGribData[WIND]);
+
+    if (oldOK) oldOK = findFlow(lat, lon, tOld, &uOld, &vOld, &gustOld, &dummyW, &zoneVRold, tGribData[WIND_VR_OLD]);
+
+    if (recentOK && oldOK) {
+        double alpha = par.alphaVR;
+        *u = alpha * uRecent + (1.0 - alpha) * uOld;
+        *v = alpha * vRecent + (1.0 - alpha) * vOld;
+    }
+    else if (recentOK) {
+        *u = uRecent;
+        *v = vRecent;
+    }
+    else if (oldOK) {
+        *u = uOld;
+        *v = vOld;
+    }
+    else {
+        return;
+    }
+
+    *twd = fTwd(*u, *v);
+    *tws = fTws(*u, *v);
+
+    // No waves or gusts in VR mode
+    *w = 0;
+    *gust = recentOK ? gustRecent : gustOld;
 }
 
 /*! use findflow to get current */
@@ -518,7 +591,8 @@ void findCurrentGrib (double lat, double lon, double t, double *uCurr,\
       *tcs = par.constCurrentS; // speed
       return;
    }
-   if (t > currentZone.timeStamp [currentZone.nTimeStamp - 1]) return;
+   if (!currentZone.wellDefined || currentZone.nTimeStamp <= 0) return;
+   if (t < currentZone.timeStamp[0] || t > currentZone.timeStamp[currentZone.nTimeStamp - 1]) return;
 
    findFlow (lat, lon, t, uCurr, vCurr, &gust, &bidon, &currentZone, tGribData [CURRENT]);
    *tcd = fTwd (*uCurr, *vCurr);

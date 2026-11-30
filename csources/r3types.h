@@ -31,8 +31,8 @@
 #define KN_TO_MS              (1852.0/3600.0)   // conversion knots to meter/second
 #define NM_TO_M               1852.0            // convert Nautical Mile to meter
 #define EARTH_RADIUS          3440.065          // Earth's radius in nautical miles
-#define RAD_TO_DEG            (180.0/G_PI)      // conversion radius to degree
-#define DEG_TO_RAD            (G_PI/180.0)      // conversion degree to radius
+#define RAD_TO_DEG            (180.0/M_PI)      // conversion radius to degree
+#define DEG_TO_RAD            (M_PI/180.0)      // conversion degree to radius
 #define SIZE_T_IS_SEA         (3601 * 1801)     // size of size is sea 
 #define MAX_N_WAY_POINT       10                // Max number of Way Points
 #define MAX_N_CMD             10
@@ -44,7 +44,7 @@
 
 #define MILLION               1000000           // Million !
 #define NIL                   (-100000)         // for routing return when unreacheable
-#define MAX_SIZE_ISOC         100000            // Max number of point in an isochrone
+#define MAX_SIZE_ISOC         500000            // Max number of point in an isochrone
 #define MAX_N_ISOC            (384 + 1) * 4     // Max Hours in 16 days * 4 times per hours Max (tSep = 15 mn) required for STATIC way
 #define MAX_N_POL_MAT_COLS    128               // Max number of column in polar
 #define MAX_N_POL_MAT_LINES   128               // Max number of lines in polar
@@ -75,6 +75,7 @@
 #define MAX_SIZE_FORBID_ZONE  100               // Max size per forbidden zone
 #define MAX_N_FORBID_ZONE     32                // Max number of forbidden zones
 #define N_METEO_ADMIN         4                 // administration: Weather Service US, DWD, etc
+#define N_GRIB_DATA           3                 // WIND, CURRENT, Old Wind for VR
 
 #define MAX_N_COMPETITORS     10                // Number Max of competitors
 #define MAX_N_SAIL            32                // Max number of sails in PolMat object
@@ -82,18 +83,18 @@
 #define LIMIT_SOG             100               // for SOG error detection
 #define MAX_SIZE_INFO         512               // for checkArrival
 
-enum {WIND, CURRENT};                           // for grib information, either WIND or CURRENT
+enum {WIND, CURRENT, WIND_VR_OLD};              // for grib information. When VR used, WIND_FR_OLD is necessary
 enum {WIND_POLAR, WAVE_POLAR, SAIL_POLAR};      // for polar information, either WIND or WAVE or SAIL
 enum {BASIC, DD, DM, DMS};                      // degre, degre decimal, degre minutes, degre minutes seconds
 enum {TRIBORD, BABORD};                         // amure TRIBORD = STARBOARD, BABORD = PORT
 enum {RUNNING, STOPPED, NO_SOLUTION, EXIST_SOLUTION};                   // for chooseDeparture.ret values and allCompetitors check
 enum {ROUTING_STOPPED = -2, ROUTING_ERROR = -1, ROUTING_RUNNING = 0};   // for routingLaunch
 
-#define MAX_TYPE              18
+#define MAX_TYPE              21
 enum {REQ_KILL = -1793, REQ_TEST = 0, REQ_ROUTING = 1, REQ_COORD = 2, REQ_FORBID = 3, REQ_POLAR = 4, 
       REQ_GRIB = 5, REQ_DIR = 6, REQ_PAR_RAW = 7, REQ_PAR_JSON = 8, 
       REQ_INIT = 9, REQ_FEEDBACK = 10, REQ_DUMP_FILE = 11, REQ_NEAREST_PORT = 12, 
-      REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17}; // type of request
+      REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17, REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20}; // type of request
 
 /*! Client Request description */
 typedef struct {
@@ -103,7 +104,8 @@ typedef struct {
    int rangeCog;                             // range of cog from x - RANGE_GOG, x + RAGE_COG+1
    int jFactor;                              // factor for target point distance used in sectorOptimize
    int kFactor;                              // factor for target point distance used in sectorOptimize
-   int nSectors;                             // number of sector for optimization by sector
+   int nSectors;                             // number of sector for optimization by sector   
+   int algo;                                 // alogoritm used to calculate Isochrones
    int penalty0;                             // penalty in seconds for tack
    int penalty1;                             // penalty in seconds fot Gybe
    int penalty2;                             // penalty in seconds for sail change
@@ -117,7 +119,9 @@ typedef struct {
    bool forbid;                              // true if forbid zone (polygons or Earth) are considered
    bool withWaves;                           // true if waves specified in wavePolName file are considered
    bool withCurrent;                         // true if current specified in currentGribName is considered
-   double staminaVR;                         // Init stamina
+   double staminaVR;                         // Init stamina for Virtual Regatta
+   bool VR;                                  // Virtual Regatta Behavior Enabled
+   double alphaVR;                           // For Virtual Regatta: blending GFS coefficient 
    double motorSpeed;                        // motor speed if used
    double threshold;                         // threshold for motor use
    double nightEfficiency;                   // efficiency of team at night
@@ -140,18 +144,22 @@ typedef struct {
       double lat;                            // latitude
       double lon;                            // longitude
    } wp [MAX_N_WAY_POINT];                   // way points
-   int nCmd;                                 // Number of commands fot TWA or GDG route
+   int n;                                    // number of value in Meteo Array for REQ_POS
+   int nCmd;                                 // Number of commands for TWA or GDG route
    struct {                                  // for Twa and Hdg based routing
       double angle;                          // angle (twa or hdg depeding on from Twa)
       time_t duration;                       // max duration in seconds
       int fromTwa;                           // true if twa routing
    } cmd [MAX_N_CMD];
+   char trackAction[32];
+   char newFileName[MAX_SIZE_RESOURCE_NAME];
+   size_t trackFrom;
    char model      [MAX_SIZE_RESOURCE_NAME]; // grib model
    char dirName    [MAX_SIZE_RESOURCE_NAME]; // remote directory name
    char wavePolName[MAX_SIZE_RESOURCE_NAME]; // polar file name
    char polarName  [MAX_SIZE_RESOURCE_NAME]; // polar file name
    char gribName   [MAX_SIZE_RESOURCE_NAME]; // grib file name
-   char fileName   [MAX_SIZE_RESOURCE_NAME]; // grib file name
+   char fileName   [MAX_SIZE_RESOURCE_NAME]; // resource file name
    char currentGribName [MAX_SIZE_RESOURCE_NAME];  // grib file name
    char feedback   [MAX_SIZE_FEED_BACK];      // for feed back info
 } ClientRequest; 
@@ -258,6 +266,7 @@ typedef struct {
    double dd;        // distance to pDest
    double vmc;       // velocity made on course
    double orthoVmc;  // distance to the middle direction
+   bool   fromVmg;   // True if provided by best VMG
 } Pp;
 
 /*! isochrone meta data */ 
@@ -322,6 +331,7 @@ typedef struct {
    double g;      // wind speed gust
    double twd;    // wind direction
    double tws;    // wind speed in Knots
+   bool   fromVMG;// if generate by VMG
 } SailPoint;
 
 /* Way point route description */
@@ -438,6 +448,8 @@ typedef struct {
    char dashboardVR [MAX_SIZE_FILE_NAME];    // Virtual Regatta dashboard thanks to plugin 
    char marksFileName [MAX_SIZE_FILE_NAME];  // Virtual Regatta marks   
    char forbidFileName [MAX_SIZE_FILE_NAME]; // Virtual Regatta restricted areas
+   bool VR;                                  // Virtual Regatta mode
+   double alphaVR;                           // Weight of the most recent GFS cycle, 0.0 to 1.0
    double staminaVR;                         // Init stamina
    int nShpFiles;                            // number of Shp files
    double startTimeInHours;                  // time of beginning of routing after time0Grib
@@ -494,9 +506,16 @@ typedef struct {
       int speed;
       bool open;
    } nmea [N_MAX_NMEA_PORTS];
+   char trackDir[MAX_SIZE_FILE_NAME];
+   int trackInterval;
    int nNmea;                                // number of ports activated
    int withWaves;                            // true if waves are considered
    int withCurrent;                          // true if current is  considered
+   double aisCpaWarning;                     // NM
+   int aisTcpaWarning;                       // seconds
+   double aisCpaAlarm;                       // NM
+   int aisTcpaAlarm;                         // seconds
+   int aisMaxCpaAge;                         // seconds
 } Par;
 
 

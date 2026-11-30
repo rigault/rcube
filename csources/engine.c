@@ -19,15 +19,16 @@
 #include "glibwrapper.h"
 #include "inline.h"
 #include "r3util.h"
+#include "polar.h"
 #include "grib.h"
 
 #define MAX_N_INTERVAL      1000                    // for chooseDeparture
 #define LIMIT               1                       // for forwardSectorOptimize
-#define MIN_VMC_RATIO       0.5                     // for forwardSectorOptimize
 #define MAX_N_HISTORY       20                      // for saveRoute
 #define MAX_UNREACHABLE     0                       // for bestTimeDeparture. 0 means stop after first unreeach detected.
 #define MIN_DT              0.1                     // in hours, the minimum delta time to progress, including penalties
 #define MAX_DURATION_HOURS  (16 * 24)               // 16 days in hours for routeAtAngle: twa and hdg)
+#define MAX_VMG_CAPS        5                       // Two values for up VMG two for down VMG and one for direct cap
 
 
 /*! global variables */
@@ -52,9 +53,57 @@ typedef struct {
    double vmc;
    double orthoVmc;
    int nPt;
-} Sector;
+} oldSector;
 
-Sector sector [2][MAX_N_SECTORS];               // we keep even and odd last sectors
+typedef struct {
+    double vmc[2];                               // two pt per sector. On coming from claiical, the other from best VMG
+    int nPt[2];
+} Sector;                                        // index 0 vers classic, 1 for VMG
+
+Sector sector [2][MAX_N_SECTORS];                // we keep even and odd last sectors
+                                            
+/*! Build VMG headings plus direct heading to destination.
+    caps[0..3]: upwind/downwind VMG headings
+    caps[4]: direct heading (if not already present)
+
+    Return number of headings.
+*/
+static int buildVmgCaps(double twd, double tws, double directCap, double caps[MAX_VMG_CAPS]) {
+    double angle, speed;
+    int n = 0;
+
+    // Best upwind VMG
+    bestVmg(tws * par.xWind, &polMat, false, &angle, &speed);
+
+    if (speed > 0.0) {
+        caps[n++] = norm360(twd - angle);
+        caps[n++] = norm360(twd + angle);
+    }
+
+    // Best downwind VMG
+    bestVmg(tws * par.xWind, &polMat, true, &angle, &speed);
+
+    if (speed > 0.0) {
+        caps[n++] = norm360(twd - angle);
+        caps[n++] = norm360(twd + angle);
+    }
+
+    // Add direct heading if not already present
+    directCap = norm360(directCap);
+
+    bool found = false;
+
+    for (int i = 0; i < n; i++) {
+        if (fabs(norm180(caps[i] - directCap)) < 0.5) {
+            found = true;
+            break;
+        }
+    }
+
+    if (!found) caps[n++] = directCap;
+
+    return n;
+}
 
 /*! return distance (nm) from point X do segment [AB]. Meaning to foot H, orthogonal projection of X on [AB] */
 static inline double distSegmentWithFoot(double latX, double lonX, double latA, double lonA, double latB, double lonB, double *latH, double *lonH) {
@@ -113,21 +162,29 @@ static inline int findFirst (int nIsoc) {
 }
 
 /*! initialization of sector */
-static inline void initSector(int nIsoc, int nMax) {
+static inline void oldinitSector(int nIsoc, int nMax) {
    memset (sector[nIsoc], 0, nMax * sizeof(Sector));
 }
 
+static void initSector(int currentSector, int nSectors) {
+    for (int i = 0; i < nSectors; i++) {
+        for (int j = 0; j < 2; j++) {
+            sector[currentSector][i].nPt[j] = 0;
+            sector[currentSector][i].vmc[j] = -DBL_MAX;
+        }
+    }
+}
+
 /*! reduce the size of Isolist 
-   note influence of parameters par.nSector, par.jFactor and par.kFactor 
+   note influence of parameters par.nSectors, par.jFactor and par.kFactor 
    make new isochrone optIsoc
    return the length of this isochrone 
    side effect: update  isoDesc */
 static inline int forwardSectorOptimize (const Pp *pOr, const Pp *pDest, int nIsoc, const Pp *isoList, int isoLen, Pp *optIsoc) {
-   int iSector, k;
+   int k;
    double focalLat, focalLon; // center of sectors
    const double epsilonDenominator = 0.01;
-   const int thresholdSector = 5;
-   const int nSectors = (nIsoc < thresholdSector) ? 180 : par.nSectors;
+   const int nSectors = par.nSectors;
    const double thetaStep = 360.0 / nSectors;
    const double invThetaStep = 1.0 / thetaStep;  // replace division by multiplication for perf
    const double denominator = cos (DEG_TO_RAD * (pOr->lat + pDest->lat) * 0.5);
@@ -141,7 +198,7 @@ static inline int forwardSectorOptimize (const Pp *pOr, const Pp *pDest, int nIs
       focalLat = pOr->lat; 
       focalLon = pOr->lon;
    }
-   else {
+   else { // NOT USED. TRY TO KEEP Jfactor = 0
       const double dist = isoDesc [nIsoc - LIMIT].bestVmc * (par.jFactor / 100.0) - isoDesc[nIsoc - LIMIT].biggestOrthoVmc * (par.kFactor / 100.0);
       const double dLat = dist * cos (DEG_TO_RAD * pOrToPDestCog);               // nautical miles in N S direction
       const double dLon = dist * sin (DEG_TO_RAD * pOrToPDestCog) / denominator; // nautical miles in E W direction
@@ -160,45 +217,47 @@ static inline int forwardSectorOptimize (const Pp *pOr, const Pp *pDest, int nIs
    isoDesc [nIsoc].focalLat = focalLat;
    isoDesc [nIsoc].focalLon = focalLon;
    const int currentSector = nIsoc % 2;
-   const int previousSector = (nIsoc - 1) % 2;
-  
-   initSector (nIsoc % 2, nSectors);
+
+   initSector(nIsoc % 2, nSectors);
 
    for (int i = 0; i < isoLen; i++) {
-      const Pp *iso = &isoList[i];
-
-      const double alpha = orthoCap (focalLat, focalLon, iso->lat, iso->lon);
-      double theta = pOrToPDestCog - alpha;
-
-      if (theta < 0) theta += 360.0;
-      else if (theta >= 360.0) theta -= 360.0;
-
-      int iSector = round ((360.0 - theta) * invThetaStep);
-
-      Sector *sect = &sector[currentSector][iSector];
-
-      if (iso->vmc > sect->vmc) {
-         sect->vmc = iso->vmc;
-         sect->orthoVmc = iso->orthoVmc;
-         optIsoc [iSector] = *iso;
-      }
-      sect->nPt += 1;
+       const Pp *iso = &isoList[i];
+       const double alpha = orthoCap(focalLat, focalLon, iso->lat, iso->lon);
+       double theta = pOrToPDestCog - alpha;
+   
+       if (theta < 0.0) theta += 360.0;
+       else if (theta >= 360.0) theta -= 360.0;
+   
+       int iSector = (int)floor((360.0 - theta) * invThetaStep + 0.5);
+       iSector %= nSectors;
+   
+       // 0 = classique, 1 = VMG
+       // Séparation uniquement en mode hybride
+       const int family = (par.opt == 5 && iso->fromVmg) ? 1 : 0;
+   
+       Sector *sect = &sector[currentSector][iSector];
+   
+       if (sect->nPt[family] == 0 ||
+           iso->vmc > sect->vmc[family]) {
+   
+           sect->vmc[family] = iso->vmc;
+   
+           // Un emplacement pour chaque famille
+           optIsoc[2 * iSector + family] = *iso;
+       }
+   
+       sect->nPt[family]++;
    }
-
+   
+   // Compaction
    k = 0;
-   for (iSector = 0; iSector < nSectors; iSector += 1) {
-      const Sector *current = &sector[currentSector][iSector];  // Direct access with pointer to improve perf
-      const Sector *previous = &sector[previousSector][iSector];
-
-      if ((current->nPt > 0) &&
-         (current->vmc < pOr->dd * 1.1) &&
-         ((current->orthoVmc >= isoDesc[nIsoc - 1].biggestOrthoVmc) ||  (current->vmc >= MIN_VMC_RATIO * isoDesc[nIsoc - 1].bestVmc)) &&
-         ((current->vmc >= previous->vmc))) {
-
-         optIsoc[k] = optIsoc [iSector];
-         //optIsoc[k].sector = iSector;
-         k++;
-      }
+   for (int iSector = 0; iSector < nSectors; iSector++) {
+       const Sector *current = &sector[currentSector][iSector];
+       for (int family = 0; family < 2; family++) {
+           if (current->nPt[family] > 0) {
+               optIsoc[k++] = optIsoc[2 * iSector + family];
+           }
+       }
    }
    return k;
 }
@@ -206,113 +265,221 @@ static inline int forwardSectorOptimize (const Pp *pOr, const Pp *pDest, int nIs
 /*! choice of algorithm used to reduce the size of Isolist */
 static inline int optimize (const Pp *pOr, const Pp *pDest, int nIsoc, int algo, const Pp *isoList, int isoLen, Pp *optIsoc) {
    switch (algo) {
-      case 0: 
+     case 0: case 2: case 4 : 
          memcpy (optIsoc, isoList, isoLen * sizeof (Pp)); 
          return isoLen;
-      case 1:
+     case 1: case 3: case 5 :
          return forwardSectorOptimize (pOr, pDest, nIsoc, isoList, isoLen, optIsoc);
+      default:;
    } 
    return 0;
 }
 
-/*! build the new list describing the next isochrone, starting from isoList 
-  returns length of the newlist built or -1 if error*/
-static int buildNextIsochrone (const Pp *pOr, const Pp *pDest, const Pp *isoList, int isoLen,
-                               double t, double dt, Pp *newList, double *bestVmc, double *biggestOrthoVmc) {
-   static const double epsilon = 0.01;
-   Pp newPt;
-   int lenNewL = 0;
-   double u, v, gust, w, twa, sog, uCurr = 0.0, vCurr = 0.0, currTwd, currTws, vDirectCap;
-   double dLat, dLon, penalty, efficiency;
-   double waveCorrection, invDenominator, twd, tws;
-   int bidon; // useless
 
-   *bestVmc = 0;
-   *biggestOrthoVmc = 0;
 
-   for (int k = 0; k < isoLen; k++) {
-      const Pp *isoPt = &isoList[k];
+/*! Build the next isochrone from isoList.
+    par.opt:
+       0, 1: standard heading sweep
+       2, 3: four optimal VMG headings + direct heading
+       4, 5: standard sweep + VMG headings + direct heading
 
-      if (!isInZone (isoPt->lat, isoPt->lon, &zone) && (par.constWindTws == 0)) continue;
+    Returns the length of the new list, or -1 on error.
+*/
+static int buildNextIsochrone(const Pp *pOr, const Pp *pDest, const Pp *isoList, int isoLen, double t, double dt,
+    Pp *newList, double *bestVmc, double *biggestOrthoVmc) {
 
-      findWindGrib (isoPt->lat, isoPt->lon, t, &u, &v, &gust, &w, &twd, &tws);
-      if (tws > par.maxWind) continue; // avoid location where wind speed too high...
+    static const double epsilon = 0.01;
+    static const double capTolerance = 0.5;
 
-      if (par.withCurrent) findCurrentGrib (isoPt->lat, isoPt->lon, t - tDeltaCurrent, &uCurr, &vCurr, &currTwd, &currTws);
+    Pp newPt;
+    int lenNewL = 0;
 
-      vDirectCap = orthoCap (isoPt->lat, isoPt->lon, pDest->lat, pDest->lon);
-      const bool useMotor = (maxSpeedInPolarAt (tws * par.xWind, &polMat) < par.threshold) && (par.motorSpeed > 0);
-      invDenominator = 1.0 / MAX (epsilon, cos (DEG_TO_RAD * isoPt->lat));
-      
-      if (par.dayEfficiency == par.nightEfficiency) efficiency = par.dayEfficiency;
-      else efficiency = isDay(t, zone.dataDate[0], zone.dataTime[0], isoPt->lat, isoPt->lon) ? par.dayEfficiency : par.nightEfficiency;
+    double u, v, gust, w, twa, sog;
+    double uCurr = 0.0, vCurr = 0.0;
+    double currTwd, currTws, vDirectCap;
+    double dLat, dLon, penalty, efficiency;
+    double waveCorrection, invDenominator, twd, tws;
 
-      const double minCog = vDirectCap - par.rangeCog;
-      const double maxCog = vDirectCap + par.rangeCog;
-      
-      for (double cog = minCog; cog <= maxCog; cog += par.cogStep) {
-         twa = fTwa (cog, twd);
-         newPt.amure = (twa > 0.0) ? TRIBORD : BABORD;
-         newPt.toIndexWp = pDest->toIndexWp;
+    int bidon;
 
-         if (useMotor) {
-            sog = par.motorSpeed;
-            newPt.sail = 0;
-         } else {
-            sog = efficiency * findPolar (twa, tws * par.xWind, &polMat, &sailPolMat, &newPt.sail);
-         }
-         
-         newPt.motor = useMotor;
-         waveCorrection = 1.0;
-         if (par.withWaves && (w > 0.0))
-            waveCorrection = findPolar( twa, w, &wavePolMat, NULL, &bidon) / 100.0;
+    *bestVmc = 0.0;
+    *biggestOrthoVmc = 0.0;
 
-         sog *= waveCorrection;
-         penalty = 0.0;
+    if (par.opt < 0 || par.opt > 5) return -1;
 
-         if (!useMotor) {
-            if (newPt.amure != isoPt->amure) {
-               if (fabs (twa) < 90.0) penalty = par.penalty0 / 3600.0;     // Tack
-               else penalty = par.penalty1 / 3600.0;                       // Gybe
+    for (int k = 0; k < isoLen; k++) {
+        const Pp *isoPt = &isoList[k];
+        if (!isInZone(isoPt->lat, isoPt->lon, &zone) && (par.constWindTws == 0)) continue;
+        findWindGrib(isoPt->lat, isoPt->lon, t, &u, &v, &gust, &w, &twd, &tws);
+        if (tws > par.maxWind) continue;
+        if (par.withCurrent) findCurrentGrib(isoPt->lat, isoPt->lon, t - tDeltaCurrent, &uCurr, &vCurr, &currTwd, &currTws);
+        vDirectCap = orthoCap(isoPt->lat, isoPt->lon, pDest->lat, pDest->lon);
+
+        const bool useMotor =
+            (maxSpeedInPolarAt(tws * par.xWind, &polMat) < par.threshold)
+            && (par.motorSpeed > 0);
+
+        invDenominator = 1.0 / MAX(epsilon, cos(DEG_TO_RAD * isoPt->lat));
+
+        if (par.dayEfficiency == par.nightEfficiency) efficiency = par.dayEfficiency;
+        else efficiency = isDay(t, zone.dataDate[0], zone.dataTime[0], isoPt->lat, isoPt->lon) ? par.dayEfficiency : par.nightEfficiency;
+
+        // --------------------------------------------------
+        // Heading generation
+        // --------------------------------------------------
+
+        const bool vmgMode = (par.opt == 2 || par.opt == 3);
+        const bool hybridMode = (par.opt == 4 || par.opt == 5);
+
+        // When motoring, retain the standard heading sweep.
+        const bool classicMode = (par.opt == 0 || par.opt == 1 || hybridMode || useMotor);
+
+        double vmgCaps[MAX_VMG_CAPS];
+        int nVmgCaps = 0;
+        int nClassicCaps = 0;
+
+        const double minCog = vDirectCap - par.rangeCog;
+
+        if (classicMode) {
+            if (par.cogStep <= 0.0) return -1;
+            nClassicCaps = (int)floor((2.0 * par.rangeCog) / par.cogStep + 1e-9) + 1;
+        }
+
+        if ((vmgMode || hybridMode) && !useMotor) {
+            double candidates[MAX_VMG_CAPS];
+            const int nCandidates = buildVmgCaps(twd, tws, vDirectCap, candidates);
+
+            for (int i = 0; i < nCandidates; i++) {
+                const double cap = candidates[i];
+                bool duplicate = false;
+
+                // Compare against the classic sweep.
+                if (false && hybridMode) {
+                    for (int j = 0; j < nClassicCaps; j++) {
+
+                        const double classicCog = norm360(minCog + j * par.cogStep);
+
+                        if (fabs(norm180(cap - classicCog))
+                            < capTolerance) {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+                }
+
+                // Compare against VMG caps already retained.
+                if (!duplicate) {
+                    for (int j = 0; j < nVmgCaps; j++) {
+                        if (fabs(norm180(cap - vmgCaps[j]))
+                            < capTolerance) {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+                }
+                if (!duplicate) vmgCaps[nVmgCaps++] = cap;
             }
-            if (newPt.sail != isoList [k].sail)                            // Sail change may bug
-               penalty += par.penalty2 / 3600.0;
-         }
+        }
 
-         double realDt = dt - penalty;
-         if (realDt < MIN_DT) realDt = MIN_DT;                             // In case penalty is very big...  
+        const int nCaps = nClassicCaps + nVmgCaps;
 
-         dLat = sog * (realDt) * cos (DEG_TO_RAD * cog);                   // nautical miles in N S direction
-         dLon = sog * (realDt) * sin (DEG_TO_RAD * cog) * invDenominator;  // nautical miles in E W direction
+        // --------------------------------------------------
+        // Common propagation loop
+        // --------------------------------------------------
 
-         if (par.withCurrent) {                                            // correction for current
-            dLat += MS_TO_KN * vCurr * dt;
-            dLon += MS_TO_KN * uCurr * dt * invDenominator;
-         }
+        for (int i = 0; i < nCaps; i++) {
 
-         newPt.lat = isoPt->lat + dLat / 60.0;
-         newPt.lon = isoPt->lon + dLon / 60.0;
-         newPt.id = pId++;
-         newPt.father = isoPt->id;
-         newPt.vmc = 0.0;
-         newPt.orthoVmc = 0.0;
-         // newPt.sector = 0;
+            const double cog =
+                (i < nClassicCaps)
+                ? norm360(minCog + i * par.cogStep)
+                : vmgCaps[i - nClassicCaps];
 
-         if (par.allwaysSea || isSeaTolerant(tIsSea, newPt.lat, newPt.lon)) {
-            newPt.dd = orthoDist (newPt.lat, newPt.lon, pDest->lat, pDest->lon);
-            const double alpha = orthoCap (pOr->lat, pOr->lon, newPt.lat, newPt.lon) - pOrToPDestCog;
-            const double newPtToPorDist = orthoDist (newPt.lat, newPt.lon, pOr->lat, pOr->lon);
-            newPt.vmc = newPtToPorDist * cos(DEG_TO_RAD * alpha);
-            newPt.orthoVmc = newPtToPorDist * fabs(sin (DEG_TO_RAD * alpha));
-            if (newPt.vmc > *bestVmc) *bestVmc = newPt.vmc;
-            if (newPt.orthoVmc > *biggestOrthoVmc) *biggestOrthoVmc = newPt.orthoVmc;
+            newPt.fromVmg = (i >= nClassicCaps);
 
-            if (lenNewL < MAX_SIZE_ISOC) newList [lenNewL++] = newPt;       // new point added to the isochrone
-            else return -1;
-         }
-      }
-   }
-   return lenNewL;
+            twa = fTwa(cog, twd);
+
+            newPt.amure = (twa > 0.0) ? TRIBORD : BABORD;
+            newPt.toIndexWp = pDest->toIndexWp;
+
+            if (useMotor) {
+                sog = par.motorSpeed;
+                newPt.sail = 0;
+            } else {
+                sog = efficiency * findPolar(twa, tws * par.xWind, &polMat, &sailPolMat, &newPt.sail);
+            }
+
+            if (sog <= 0.0) continue;
+
+            newPt.motor = useMotor;
+
+            waveCorrection = 1.0;
+
+            if (par.withWaves && (w > 0.0))
+                waveCorrection = findPolar(twa, w, &wavePolMat, NULL, &bidon) / 100.0;
+
+            sog *= waveCorrection;
+
+            penalty = 0.0;
+
+            if (!useMotor) {
+
+                if (newPt.amure != isoPt->amure) {
+                    if (fabs(twa) < 90.0) penalty = par.penalty0 / 3600.0;
+                    else penalty = par.penalty1 / 3600.0;
+                }
+
+                if (newPt.sail != isoPt->sail) penalty += par.penalty2 / 3600.0;
+            }
+
+            double realDt = dt - penalty;
+
+            if (realDt < MIN_DT) realDt = MIN_DT;
+
+            dLat = sog * realDt * cos(DEG_TO_RAD * cog);
+
+            dLon = sog * realDt * sin(DEG_TO_RAD * cog) * invDenominator;
+
+            if (par.withCurrent) {
+                dLat += MS_TO_KN * vCurr * dt;
+                dLon += MS_TO_KN * uCurr * dt * invDenominator;
+            }
+
+            newPt.lat = isoPt->lat + dLat / 60.0;
+            newPt.lon = isoPt->lon + dLon / 60.0;
+
+            newPt.id = pId++;
+            newPt.father = isoPt->id;
+
+            newPt.vmc = 0.0;
+            newPt.orthoVmc = 0.0;
+
+            if (par.allwaysSea || isSeaTolerant(tIsSea, newPt.lat, newPt.lon)) {
+
+                newPt.dd = orthoDist(newPt.lat, newPt.lon, pDest->lat, pDest->lon);
+
+                const double alpha = orthoCap(pOr->lat, pOr->lon, newPt.lat, newPt.lon) - pOrToPDestCog;
+
+                const double newPtToPorDist = orthoDist(newPt.lat, newPt.lon, pOr->lat, pOr->lon);
+
+                newPt.vmc = newPtToPorDist * cos(DEG_TO_RAD * alpha);
+
+                newPt.orthoVmc = newPtToPorDist * fabs(sin(DEG_TO_RAD * alpha));
+
+                if (newPt.vmc > *bestVmc) *bestVmc = newPt.vmc;
+
+                if (newPt.orthoVmc > *biggestOrthoVmc) *biggestOrthoVmc = newPt.orthoVmc;
+
+                if (lenNewL < MAX_SIZE_ISOC) newList[lenNewL++] = newPt;
+                else {
+                   fprintf(stderr, "MAX_SIZE_ISOC reached: opt=%d, nSectors=%d, ""isoLen=%d, lenNewL=%d, limit=%d\n",
+                       par.opt, par.nSectors, isoLen, lenNewL, MAX_SIZE_ISOC);
+                   return -1;
+                }
+           }
+        }
+    }
+
+    return lenNewL;
 }
 
 /*! find father of point in previous isochrone */
@@ -570,6 +737,7 @@ bool storeRoute (SailRoute *route, const Pp *pOr, const Pp *pDest) {
    route->t [route->n - 1].amure = pDest->amure;
    route->t [route->n - 1].toIndexWp = pDest->toIndexWp;
    route->t [route->n - 1].sail = pDest->sail;
+   route->t [route->n - 1].fromVMG = false;
 
    fprintf (stdout, "pDest with id: %d, father: %d, toIndexWp: %d, route.n: %d\n", 
       pDest->id, pDest->father, pDest->toIndexWp, route->n); 
@@ -593,6 +761,7 @@ bool storeRoute (SailRoute *route, const Pp *pOr, const Pp *pDest) {
       route->t [i+1].amure = ptLast.amure;
       route->t [i+1].toIndexWp = ptLast.toIndexWp;
       route->t [i+1].sail = pt.sail;
+      route->t[i+1].fromVMG = (ptLast.id == 0) ? pt.fromVmg : ptLast.fromVmg;
       ptLast = pt;
    }
    route->t [0].lat = pOr->lat;
@@ -603,6 +772,7 @@ bool storeRoute (SailRoute *route, const Pp *pOr, const Pp *pDest) {
    route->t [0].amure = ptLast.amure;
    route->t [0].toIndexWp = ptLast.toIndexWp;
    route->t [0].sail = ptLast.sail;
+   route->t [0].fromVMG = ptLast.fromVmg;
 
    return true;
 }
@@ -1016,7 +1186,6 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
    pOrToPDestCog = directCap (pOr->lat, pOr->lon, pDest->lat, pDest->lon); // better
    pDest->toIndexWp = toIndexWp;
    tempList [0] = *pOr;             // list with just one element;
-   initSector (nIsoc % 2, par.nSectors); 
 
    if (goalP (pOr, pOr, pDest, t, dt, &timeToReach, &distance, &motor, &amure, &sail, &bidon)) {
       pDest->father = pOr->id;
@@ -1444,7 +1613,7 @@ bool exportRouteToGpx (const SailRoute *route, const char *fileName) {
 }
 
 /*! update twa and hdg depending en fromTwa and angle */
-void updateAngles(bool fromTwa, double twd, double angle, double *twa, double *hdg) {
+static void updateAngles(bool fromTwa, double twd, double angle, double *twa, double *hdg) {
   if (fromTwa) {
     *twa = norm180(angle);          // au cas où angle arrive hors borne
     *hdg = norm360(twd - *twa);
