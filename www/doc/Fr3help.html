@@ -124,12 +124,13 @@
 <h1 id="chap2">2. Interface</h1> 
 <h2 id="chap2Fond">Fond de carte</h2>
 
-<p>
-L'affichage de la route se fait sur un fond de carte qui peut être Windy ou Open Sea Map.
-<p>
-Le passage d'un mode à l'autre est réalisé par la combinaison de touche <code>&lt;Ctrl S&gt;</code>.
-<p>
-Notez qu'il y a reinitialisation de la route lors de cette manipulation.
+<p>Trois modes d'affichage de cartes sont possibles et sélectionnés lors du chargement de la page.</p>
+<ul>
+  <li>0 — WINDY: carteWindy et visualization météo.</li>
+  <li>1 — OSM: OpenStreetMap avec OpenSeaMap overlays. Le vent est représenté par des barbules.</li>
+  <li>2 — LOCAL: carte locale GeoJSON. Le vent est représenté par des barbules.</li>
+</ul>
+<p>WINDY and OSM nécessitent un accès Internet. LOCAL ne nécessite pas d'accès Internet. Mais le serveur Rcube doit être accessible.</p>
 
 <figure>
 <figcaption>Fond d'écran avec Windy</figcaption>
@@ -152,6 +153,7 @@ Notez qu'il y a reinitialisation de la route lors de cette manipulation.
 <li>Tech</li>
 <li>Help</li>
 <li>Links</li>
+<li>DMS Display Choice</li>
 <li>Sign In</li>
 </ul>
 
@@ -176,7 +178,8 @@ Notez qu'il y a reinitialisation de la route lors de cette manipulation.
 <h3>La partie centrale de l'écran affiche&nbsp;:</h3>
    <ul>
    <li>Soit Windy,</li>
-   <li>soit Open Sea Map.</li>
+   <li>soit Open Sea Map,</li>
+   <li>soit une image GeoJon.</li>
    </ul>
 
 Lorsque Windy est utilisé la barre temporelle de déplacement dans le timing Windy est affichée en bas de la partie centrale.
@@ -403,22 +406,55 @@ proposés en cohérence avec la localisation géographique du bateau principal.
 
 <h1 id="annexe">Annexe</h1>
 
+<h2>Glossary (mini)</h2>
+<dl>
+  <dt>Basemap</dt>
+  <dd>The background map layer (Windy or OpenSeaMap) on which RCube overlays routes, markers, and layers.</dd>
+
+  <dt>GRIB</dt>
+  <dd>GRIdded Binary meteorological data used by RCube (wind, waves, currents) on a latitude/longitude grid.</dd>
+
+  <dt>Polar (boat polar)</dt>
+  <dd>A table/curve of boat speed versus true wind speed (TWS) and true wind angle (TWA).</dd>
+
+  <dt>Wave polar</dt>
+  <dd>A multiplier applied to boat speed as a function of wave height and wave angle relative to the boat.</dd>
+
+  <dt>Isochrone</dt>
+  <dd>The set of points reachable after a fixed time step. RCube builds successive isochrones to find a route.</dd>
+
+  <dt>Time step</dt>
+  <dd>The time interval (&Delta;t) between successive isochrones and samples. Smaller steps increase precision and computation time.</dd>
+
+  <dt>Waypoint (WP)</dt>
+  <dd>An intermediate target. By convention, the last waypoint is the destination (pDest).</dd>
+
+  <dt>POI</dt>
+  <dd>Point of interest shown on the map. POIs are informational and are not used by the router.</dd>
+
+  <dt>Model (weather model)</dt>
+  <dd>The numerical weather dataset used to populate GRIB variables for routing.</dd>
+
+  <dt>Benchmark</dt>
+  <dd>A comparison of competitors or boats over the same route to evaluate relative performance.</dd>
+</dl>
+
 </div> <!-- main -->
 
 <div class="notes">
-      <p>
+    <p></p>
 		<p><b>Abréviations&nbsp;</b>:</p>
 		<p>Lat&nbsp;: Latitude</p>
 		<p>Lon&nbsp;: Longitude</p>
 		<p>pOr&nbsp;: Point Origine</p>
 		<p>pDest&nbsp;: Point Destination&nbsp;= last Way Point</p>
-      <p>WP i&nbsp;: Way Point i</p>
-      <p>ETA&nbsp;:Estimated Time of Arrival</p>
+    <p>WP &nbsp;: Way Point</p>
+    <p>ETA&nbsp;: Estimated Time of Arrival</p>
 
 		<p><b>Acronymes&nbsp;</b>:</p>
 		<p>TWS&nbsp;: True Wind Speed</p>
 		<p>TWD&nbsp;: True Wind Direction</p>
-		<p>TWA&nbsp;: True Wind Angle - the angle of the boat to the wind</p>
+		<p>TWA&nbsp;: True Wind Angle - Angle du bateau avec le vent.</p>
 		<p>SOG&nbsp;: Speed over Ground. Vitesses sur le fond.</p>
 		<p>COG&nbsp;: Course over Ground. Cap sur le fond.</p>
 		<p>AWA&nbsp;: Apparent Wind Angle</p>
@@ -429,7 +465,7 @@ proposés en cohérence avec la localisation géographique du bateau principal.
 
 		<p><i>Au près&nbsp;: Vmg = cos (twa) * tws.</i></p>
 
-      <p><b>Conventions&nbsp;</b>:</p>
+    <p><b>Conventions&nbsp;</b>:</p>
 		<p>Les distances sont en miles nautiques.</p>
 		<p>Les vitesses sont en nœuds.</p>
 		<p>Les fichiers Grib donnent les vitesses en mètres/seconde.</p>

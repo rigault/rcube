@@ -2,7 +2,8 @@
 <html lang = "fr">
 <head>
 <meta charset="UTF-8">
-<title>RCube</title>
+<title>RCube — Documentation technique du serveur</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/ico" href="favicon.ico">
 <link rel="stylesheet" type="text/css" href="r3help.css">
 </head>
@@ -31,10 +32,10 @@
    <a href="#chap10">10. Hébergement</a>
    <a href="#chap11">11. Authentification</a>
    <a href="#chap12">12. Comportements bizarres</a>
-   <a href="#Annexe1"> Annexe 1, Serveur AIS GPS</a>
+   <a href="#Annexe1"> Annexe 1, Acquisition GPS et AIS</a>
    <a href="#Annexe2"> Annexe 2, Composition de polaires</a>
    <a href="#Annexe3"> Annexe 3, Transformations de Grib</a>
-   <a href="#Annexe4"> Annexe 3, Exemple de session MAJ serveur</a>
+   <a href="#Annexe4"> Annexe 4, Exemple de session MAJ serveur</a>
    <p></p>
 
    <table>
@@ -57,7 +58,10 @@
             <td>GRIB</td><td>General Regularly-distributed <br>Information in Binary</td>
          </tr>
          <tr>
-            <td>NOAA</td><td>National Oceanic and Atmosphere <br>Administration</td>
+            <td>NOAA</td><td>National Oceanic and Atmospheric<br>Administration</td>
+         </tr>         
+         <tr>
+            <td>RTOFS</td><td>Real-Time Ocean Forecast System<br>by NOAA</td>
          </tr>
          <tr>
             <td>AWA</td><td>Apparent Wind Angle</td>
@@ -76,6 +80,7 @@
          </tr>
          <tr>
             <td>TWS</td><td>True Wind Speed</td>
+         </tr>
          <tr>
             <td>COG</td><td>Course Over Ground</td>
          </tr>
@@ -88,7 +93,40 @@
          <tr>
             <td>VMG</td><td>Velocity Made Good</td>
          </tr>
-      </tbody>
+      <tr>
+<td>AIS</td><td>Automatic Identification System</td>
+</tr>
+<tr>
+<td>CPA</td><td>Closest Point of Approach</td>
+</tr>
+<tr>
+<td>GNSS</td><td>Global Navigation Satellite System</td>
+</tr>
+<tr>
+<td>GPS</td><td>Global Positioning System</td>
+</tr>
+<tr>
+<td>JSON</td><td>JavaScript Object Notation</td>
+</tr>
+<tr>
+<td>MMSI</td><td>Maritime Mobile Service Identity</td>
+</tr>
+<tr>
+<td>NM</td><td>Nautical Mile</td>
+</tr>
+<tr>
+<td>NMEA</td><td>National Marine Electronics Association</td>
+</tr>
+<tr>
+<td>RMC</td><td>Recommended Minimum Specific GNSS Data</td>
+</tr>
+<tr>
+<td>TCPA</td><td>Time to Closest Point of Approach</td>
+</tr>
+<tr>
+<td>VHF</td><td>Very High Frequency</td>
+</tr>
+</tbody>
    </table>
 </div> <!-- menu -->
 
@@ -98,7 +136,7 @@
 
 <p>Le serveur est essentiellement constitué du logiciel <code>r3Server</code> qui gère une API REST pour le calcul de routes.</p>
 <p>Il existe aussi des pages statiques (html, css, js...) utiles à l'application. Le logiciel <code>r3Server</code> est aussi un serveur Web, même si il est
-recommandé d'utiliser Nginx pour&nbsp;: 
+recommandé d'utiliser Nginx pour&nbsp;:</p> 
 <ul>
 <li>décharger le logiciel <code>r3server</code> afin qu'il ne se consacre qu'à la gestion de l'API et au calcul de routes,</li>
 <li>autoriser du load balancing,</li>
@@ -107,10 +145,10 @@ recommandé d'utiliser Nginx pour&nbsp;:
 
 <p>Un utilitaire <code>r3gribget</code> doit être lancé périodiquement pour récupérer les grib (NOAA, ECMWF, autres). </p>
 <p>La "crontable" permet d'automatiser ces lancements, toutes les 6 ou toutes les 12 heures selon les Grib. </p> 
-<p>
-<p>En annexe, on trouvera aussi la description d'un autre serveur, utilisé sur poste client qui peut ainsi collecter les information GPS et AIS</p>
+<p></p>
+<p>En annexe, on trouvera la description de l’acquisition GPS et AIS intégrée à r3server, pour une utilisation embarquée.</p>
 
-<h1 id="chap2">2. Procédure d'installation coté serveur </h1>
+<h1 id="chap2">2. Procédure d'installation côté serveur </h1>
 <p> De façon générale, l'installation du serveur suppose&nbsp;:</p>
 
 <ul>
@@ -118,7 +156,7 @@ recommandé d'utiliser Nginx pour&nbsp;:
 <li>l'installation de l'environnement (gcc, eccodes, curl) sur le serveur,</li>
 <li>le téléchargement des fichiers sources dans un répertoire <code>csources</code>,</li>
 <li>la compilation et l'édition de lien de ces sources,</li>
-<li>l'adaptation du fichier de configuration <code>routing.par</code> pour notamment les chemins d'accès (wd, www), </li>
+<li>l'adaptation du fichier de configuration <code>routing.yaml</code> pour notamment les chemins d'accès (wd, www), </li>
 <li>la construction de l'arborescence avec les répertoires nécessaires,</li>
 <li>la présence d'au moins un fichier polaire dans le répertoire <code>pol</code>,</li>
 <li>la présence d'au moins un fichier grib dans le répertoire <code>grib</code>. Utilisation recommandée de l'utilitaire <code>r3gribget</code> pour cela,</li>
@@ -129,7 +167,7 @@ avec le ou les numéros de ports choisis côté serveur (8080 et suivants en gé
 <li>quelques tests en mode client avec curl,</li>
 <li>un test avec un navigateur est maintenant possible ;-)</li>
 </ul>
-<p>Les commandes qui suivent sont données pour un environnement Debian (Ubuntu ou autre).<p>
+<p>Les commandes qui suivent sont données pour un environnement Debian (Ubuntu ou autre).</p>
 		
       <h2>Préliminaires</h2>
 <p> Vérifier que gcc est installé. Si ce n’est pas le cas, l’installer.</p>
@@ -154,7 +192,7 @@ sudo apt-get install libeccodes-tools  # pour les outils ligne de commande
 sudo apt update
 sudo apt install nodejs npm
 </pre>
-<p>Puis JSsoc.</p>
+<p>Puis JSdoc.</p>
 <pre>
 sudo npm install -g jsdoc
 </pre>
@@ -194,12 +232,14 @@ wavepol
 www
 </pre>
 
-		<h3>csources</h3>
-      <p>csources contient les programmes sources et le Makefile ainsi que ccs.</p>
+<h3>csources</h3>
+<p>csources contient les programmes sources et ainsi que ccs et ccs0.</p>
 
-		<p>La production du fichier exécutable nécessite les fichiers
-		sources .c et .h suivants&nbsp;:</p>
+<p>La production du fichier exécutable nécessite les fichiers
+sources .c et .h suivants&nbsp;:</p>
 <pre>
+common.c
+nmea.c
 engine.c
 polar.c
 r3grib.c
@@ -207,9 +247,10 @@ r3server.c
 r3util.c
 readgriballeccodes.c
 readgriballwithouteccodes.c
+track.c
 
-r3gribget.c (programme indépendant utilisant quand même glibwrapper.h)
-
+common.h
+nmea.h
 engine.h
 glibwrapper.h
 grib.h
@@ -218,6 +259,7 @@ polar.h
 r3types.h
 r3util.h
 readgriball.h
+track.h
 
 </pre>
 Ainsi que les fichiers&nbsp;:
@@ -236,45 +278,52 @@ ou
 </pre>
 
 		<h3>geo</h3>
-      <p>Le répertoire geo contient les fichiers géographiques.</p>
+    <p>Le répertoire geo contient les fichiers géographiques.</p>
 		<p>Le fichier issea.txt permet de savoir si un point de la carte est «en mer» ou «à terre».</p>
 		<p>Le fichier portprinc.csv donne la latitude et la longitude des ports principaux pour retrouver les marées du SHOM.</p>
 
 		<h3>grib</h3>
    
-      <p>Ce répertoire contient les fichiers Grib, téléchargés avec <code>r3gribget</code>.
+      <p>Ce répertoire contient les fichiers Grib, téléchargés avec <code>r3gribget</code>.</p>
 
       <p>Il est utile que ce répertoire contienne au moins un fichier. C'est pourquoi il est conseillé de ne pas détruire le petit fichier Grib&nbsp;: reference.grb2, ou de lancer <code>r3gribget</code> pour avoir au moins un fichier dans le répertoire.</p>
 		
       <h3>gribget</h3>
       <p>gribget contient le programme source <code>r3gribget.c</code> ainsi que <code>ccg</code>.</p>
+      <p><code>r3gribget.c</code> est programme indépendant utilisant quand même glibwrapper.h.</p>
 
+      <p><code>saildocs.py</code> est un script utilisé pour récupérer pat mail les fichiers "courants" RTOFS.</p>
 
       <h3>currentgrib</h3>
       
       <p>Ce répertoire contient les fichiers Grib pour les courants.</p>
 
-
-		<h3>www</h3>
-      <p>Ce répertoire contient les fichiers html, css, js textes statiques.<p>
+		  <h3>www</h3>
+      <p>Ce répertoire contient les fichiers html, css, js textes statiques.</p>
    
-		<h3>par</h3>
-      <p>Ce répertoire contient les fichiers de paramètres (scénarios) suffixés par “.par”.</p>
+		  <h3>par</h3>
+      <p>Ce répertoire contient les fichiers de paramètres (scénarios) suffixés par “.par” ou par "yaml".</p>
 
-		<p>Le fichier “.par” par défaut est&nbsp;: <a href="routing.par">routing.par</a>.</p>
+		  <p>Le fichier de paramètres par défaut est&nbsp;: <a href="routing.yaml">routing.yaml</a>.</p>
 
-		<p>La description des paramètres se trouve dans le répertoire
-		helpdir, fichier <a href="docpar.txt">docpar.txt</a></p>
+		  <p>La description des paramètres se trouve dans le répertoire
+		  helpdir, fichier <a href="docpar.txt">docpar.txt</a></p>
 
-		<h3>pol</h3>
+		  <h3>pol</h3>
 
-		<p>Ce répertoire contient les fichiers polaires au format ".pol" ou ".csv".</p>
+		  <p>Ce répertoire contient les fichiers polaires au format ".pol" ou ".csv" ou ".json"</p>
       <p>Les fichiers csv ont pour séparateurs le caractère ";".</p>
-      <p>Les fichiers pol ont pour séparateurs le caractère tabulation.</p>
+      <p>Les fichiers pol sont des fichiers csv avec pour séparateurs le caractère tabulation.</p>
+      <p>Les fichiers .json au format Json sont notamment utilisés pour les polaires avec plusieurs voiles.</p>
 
-		<h3>wavepol</h3>
+		  <h3>wavepol</h3>
 
-		<p>Ce répertoire contient les fichiers polaires de vagues suffixées par "polwave.csv".</p>
+		  <p>Ce répertoire contient les fichiers polaires de vagues suffixées par "polwave.csv".</p>
+
+		  <h3>track</h3>
+
+		  <p>Ce répertoire contient les fichiers traces GPS.</p>
+
 
 
 <h1 id="chap3">3. Documentation</h1>
@@ -289,12 +338,12 @@ ou
 <h1 id="chap4">4. Lancement de l'application</h1>
 		<p>Le lancement de l’application se fait via la commande&nbsp;:</p>
 		<code>./r3server &lt;port&gt; [parameter file]</code>
-   <p> Le numéro de port est obligatoire. Recommandé: 8080 </p>
-   <p>Si le nom du fichier de paramètre est absent, le serveur utilise "routing.par". </p>
+    <p> Le numéro de port est obligatoire. Recommandé: 8080 </p>
+    <p>Si le nom du fichier de paramètre est absent, le serveur utilise "routing.yaml". </p>
 
 <h1 id="chap5">5. API</h1>
 <h2> Présentation </h2>
-   <p> L'API est une API REST. Les requêtes sont des requêtes HTTP POST sur le port spécifié lors du lancement du serveur.
+<p> L'API est une API REST. Les requêtes sont des requêtes HTTP POST sur le port spécifié lors du lancement du serveur.</p>
 <p> Exemple de requête&nbsp;: </p>
 <pre>curl http://localhost:8080 -d "type=1&amp;boat=hoho,47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=false"</pre>
    <p>Derrière un serveur NGINX répondant en HTTPS et configuré en reverse Proxy &nbsp;:</p>
@@ -304,11 +353,11 @@ ou
 <p>Le résultat de la requête est une réponse JSON.</p>
 
 <h2> Détail de la requête </h2>
-<p> L'ordre dans le quel les paramètres sont indiqués n'a pas d'importance.</p>
-<p> Il sont séparés par l'esperluète &amp;.</p>
+<p> L'ordre dans lequel les paramètres sont indiqués n'a pas d'importance.</p>
+<p> Ils sont séparés par l'esperluète &amp;.</p>
 
 <p> Exemple&nbsp;: </p>
-<pre>type=1&amp;boat=hoho, 47.0, -3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=false</pre>
+<pre>type=1&amp;boat=hoho,47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=false</pre>
 
 <h3>Type de la requête</h3>
    <table>
@@ -367,13 +416,24 @@ ou
          <tr>
             <td>15</td><td>Route au format GPX</td><td>Pas de paramètre.</td>
          </tr>
-      </tbody>
+         <tr>
+            <td>16</td><td>Dump Grib au format interne float array de uv[gw]</td><td>Model ou grib. onlyUV</td>
+         </tr>         
+         <tr>
+            <td>17</td><td>TWA Route</td><td>Position initiale, cmd indispensable. Plus les paramètres de route.</td>
+         </tr>         
+         <tr>
+           <td>18</td><td>NMEA GPS</td><td>Position GPS du serveur. Pas de paramètre.</td>
+         </tr>
+         <tr><td>19</td><td>NMEA AIS</td><td>Liste des cibles AIS. Pas de paramètre.</td></tr>
+         <tr><td>20</td><td>Track (REQ_TRACK)</td><td>Enregistrement et gestion des traces GPS. Paramètre action obligatoire. Voir <a href="#trackAPI">description des actions</a>.</td></tr>
+       </tbody>
    </table>
 
 <h3>Paramètres de la requêtes</h3>
 
-<p>La latitude (lat) est un nombre décimal sur l'intervalle [-90..90]. </p>:%s
-<p>La longitude (lon) est un nombre décimal sur l'intervalle [-180..180] ou sur l'intervalle [0..360].
+<p>La latitude (lat) est un nombre décimal sur l'intervalle [-90..90]. </p>
+<p>La longitude (lon) est un nombre décimal sur l'intervalle [-180..180] ou sur l'intervalle [0..360].</p>
 <p>Le tableau suivant indique pour chaque paramètre les dépendance par rapport au type.</p>
 
    <table>
@@ -385,40 +445,44 @@ ou
       </thead>
       <tbody>
          <tr>
-            <td>type</td><td>Entier (0..10)</td><td>Type de la requête.<td>NA</td><td>Pas de défaut. Champ obligatoire.</td>
+           <td>type</td><td>Entier (0..20)</td><td>Type de la requête.</td><td>NA</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
-            <td>boat</td><td>Liste de triplets name, lat, lon;</td><td>Liste les bateaux.</td><td>Pour requête 1</td><td>Pas de défaut. Champ obligatoire.</td>
+            <td>boat</td><td>Liste de triplets name, lat, lon;</td><td>Liste les bateaux.</td><td>Pour requête 1, 2, 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
             <td>waypoints</td><td>Liste de couples lat, lon;</td><td>Liste les Waypoints.</td><td>Pour requête 1</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
-            <td>timeStep</td><td>Entier (secondes)</td><td>Valeur du temps entre chaque isochrone.</td><td>Pour requête 1</td><td>3600</td> 
+            <td>timeStep</td><td>Entier (secondes)</td><td>Valeur du temps entre chaque isochrone ou ligne.</td><td>Pour requête 1, 2, 17</td><td>3600</td> 
          </tr>
          <tr>
-            <td>epochStart</td><td>Entier (secondes)</td><td>Date de départ en temps Epoch Unix.</td><td>Pour requête 1</td><td>Valeur actuelle (now) du temps Epoch (Unix).</td>
+            <td>epochStart</td><td>Entier (secondes)</td><td>Date de départ en temps Epoch Unix.</td><td>Pour requête 1, 2, 17</td><td>Valeur actuelle (now) du temps Epoch (Unix). Début du gribpour type=2.</td>
          </tr>
          <tr>
-            <td>polar</td><td>Chaîne de caractères</td><td>Nom de la polaire.</td><td>Pour requête 1, 4.</td><td>Par défaut fourni par le serveur.</td>
+            <td>polar</td><td>Chaîne de caractères</td><td>Nom de la polaire.</td><td>Pour requête 1, 4, 17.</td><td>Par défaut fourni par le serveur.</td>
          </tr>
          <tr>
-            <td>wavePolar</td><td>Chaîne de caractères</td><td>Nom de la polaire de vaques.</td><td>Pour requête 1, 4.</td><td>Par défaut fourni par le serveur.</td>
+            <td>wavePolar</td><td>Chaîne de caractères</td><td>Nom de la polaire de vagues.</td><td>Pour requête 1, 4, 17.</td><td>Par défaut fourni par le serveur.</td>
          </tr>
          <tr>
-            <td>model</td><td>Chaîne de caractères</td><td>Model du grib</td><td>Pour requête 1, 5</td><td>GFS, ECMWF, ARPEGE, METEOCONSULT</td>
+            <td>model</td><td>Chaîne de caractères</td><td>Model du grib</td><td>Pour requête 1, 2, 5, 17</td><td>GFS, ECMWF, ARPEGE, METEOCONSULT</td>
          </tr>
          <tr>
-            <td>grib</td><td>Chaîne de caractères</td><td>Nom du fichier grib.</td><td>Pour requête 1, 2, 5.</td><td>Par défaut fourni par le serveur.</td>
+            <td>grib</td><td>Chaîne de caractères</td><td>Nom du fichier grib.</td><td>Pour requête 1, 2, 5, 17.</td><td>Par défaut fourni par le serveur.</td>
          </tr>
          <tr>
-            <td>currentGrib</td><td>Chaîne de caractères</td><td>Nom du fichier grib courant.</td><td>Pour requête 1, 5.</td><td>Par défaut fourni par le serveur.</td>
+            <td>currentGrib</td><td>Chaîne de caractères</td><td>Nom du fichier grib courant.</td><td>Pour requête 1, 5, 17.</td><td>Par défaut fourni par le serveur.</td>
          </tr>
          <tr>
-            <td>file</td><td>Chaîne de caractères</td><td>Nom de fichier</td><td>Pour requête 11.</td><td>vide</td>
+            <td>file</td><td>Chaîne de caractères</td><td>Nom de fichier</td><td>Pour requêtes 11, 20.</td><td>vide</td>
          </tr>
          <tr>
-            <td>dir</td><td>Chaîne de caractères</td><td>Nom de répertoire. (soit "grib" soit "pol" soit vide).</td><td>Pour requête 6.</td><td>vide</td>
+            <td>dir</td><td>Chaîne de caractères</td><td>Nom de répertoire (par exemple grib, pol, track ou vide).</td><td>Pour requête 6.</td><td>vide</td>
+         </tr>
+         <tr><td>action</td><td>Chaîne de caractères</td><td>Action Track (voir ci-dessous).</td><td>Pour requête 20.</td><td>Obligatoire.</td></tr>
+         <tr><td>newFile</td><td>Chaîne de caractères</td><td>Nouveau nom du fichier.</td><td>20, action=rename.</td><td>Obligatoire pour rename.</td></tr>
+         <tr><td>from</td><td>Entier positif ou nul</td><td>Indice du premier point à lire (base 0).</td><td>20, action=points.</td><td>0</td>
          </tr>
          <tr>
             <td>forbid</td><td>Booléen: true | false</td><td>Prend en compte terre et zones interdites.</td><td>Pour requête 1</td><td>false</td>
@@ -430,10 +494,10 @@ ou
             <td>isodesc</td><td>Booléen: true | false</td><td>Demande les descripteurs d'isochrones.</td><td>Pour requête 1</td><td>false</td>
          </tr>
          <tr>
-            <td>withWaves</td><td>Booléen: true | false</td><td>Vagues prises en compte.</td><td>Pour requête 1</td><td>false</td>
+            <td>withWaves</td><td>Booléen: true | false</td><td>Vagues prises en compte.</td><td>Pour requête 1, 17</td><td>false</td>
          </tr>
          <tr>
-            <td>withCurrent</td><td>Booléen: true | false</td><td>Courant pris en compte .</td><td>Pour requête 1</td><td>false</td>
+            <td>withCurrent</td><td>Booléen: true | false</td><td>Courant pris en compte .</td><td>Pour requête 1, 17</td><td>false</td>
          </tr>
          <tr>
             <td>sortByName</td><td>Booléen: true | false</td><td>Tri des fichiers par noms si vrai, par date si faux.</td><td>Pour requête 6.</td><td>false</td>
@@ -452,6 +516,9 @@ ou
          </tr>
          <tr>
             <td>nSectors</td><td>Entier</td><td>Nombre de secteurs</td><td>Pour requête 1</td><td>720</td>
+         </tr>         
+         <tr>
+            <td>algo</td><td>Entier</td><td>Index de l'algorithme</td><td>Pour requête 1</td><td>1</td>
          </tr>
          <tr>
             <td>penalty0</td><td>Entier (secondes)</td><td>Temps pour un virement de bord (tack)</td><td>Pour requête 1</td><td>0</td>
@@ -462,11 +529,17 @@ ou
          <tr>
             <td>penalty2</td><td>Entier (secondes)</td><td>Temps pour changement de voile (sail)</td><td>Pour requête 1</td><td>0</td>
          </tr>
+          <tr>
+            <td>VR</td><td>Booléen: true | false</td><td>Virtual Regatta enabler</td><td>Pour requête 1, 2</td><td>false</td>
+         </tr>
+         <tr>
+            <td>alphaVR</td><td>Decimal de 0  1</td><td>Coefficient de mélange de GFS pour Virtual Regatta</td><td>Pour requête 1, 2</td><td>0</td>
+         </tr>
          <tr>
             <td>staminaVR</td><td>Décimal 0 à 110</td><td>Stamina (énergie) pour Virtual Regatta</td><td>Pour requête 1</td><td>100</td>
          </tr>
          <tr>
-            <td>initialAmure</td><td>Entier 0 ou 1</td><td>Amure initiale. 0 Tribord, 1 Babord. Pour Virtual Regatta</td><td>Pour requête 1</td><td>100</td>
+            <td>initialAmure</td><td>Entier 0 ou 1</td><td>Amure initiale. 0 Tribord, 1 Babord. Pour Virtual Regatta</td><td>Pour requête 1</td><td>0</td>
          </tr>
          <tr>
             <td>motorSpeed</td><td>Décimal</td><td>Vitesse en noeuds au moteur</td><td>Pour requête 1</td><td>6</td>
@@ -475,10 +548,10 @@ ou
             <td>threshold</td><td>Décimal</td><td>Déclenchement du moteur si vitesse voile inférieure</td><td>Pour requête 1</td><td>0</td>
          </tr>
          <tr>
-            <td>nightEfficiency</td><td>Décimal 0 à 1</td><td>Facteur d'efficacité la nuit</td><td>Pour requête 1</td><td>1</td>
+            <td>nightEfficiency</td><td>Décimal 0 à 1</td><td>Facteur d'efficacité la nuit</td><td>Pour requête 1, 17</td><td>1</td>
          </tr>
          <tr>
-            <td>dayEfficiency</td><td>Décimal 0 à 1</td><td>Facteur d'efficacité le jour</td><td>Pour requête 1</td><td>1</td>
+            <td>dayEfficiency</td><td>Décimal 0 à 1</td><td>Facteur d'efficacité le jour</td><td>Pour requête 1, 17</td><td>1</td>
          </tr>
          <tr>
             <td>xWind</td><td>Décimal</td><td>Coeff. Multiplicateur de la vitesse du vent</td><td>Pour requête 1</td><td>1</td>
@@ -487,22 +560,31 @@ ou
             <td>maxWind</td><td>Décimal</td><td>Vitesse maximale du vent</td><td>Pour requête 1</td><td>100</td>
          </tr>
          <tr>
-            <td>constWindTws</td><td>Décimal</td><td>Vitesse constante du vents en noeuds</td><td>Pour requête 1</td><td>0</td>
+            <td>constWindTws</td><td>Décimal</td><td>Vitesse constante du vents en noeuds</td><td>Pour requête 1, 17</td><td>0</td>
          </tr>
          <tr>
-            <td>constWindTwd</td><td>Décimal</td><td>Direction constante du vents en degrés</td><td>Pour requête 1</td><td>0</td>
+            <td>constWindTwd</td><td>Décimal</td><td>Direction constante du vents en degrés</td><td>Pour requête 1, 17</td><td>0</td>
          </tr>
          <tr>
-            <td>constWave</td><td>Décimal</td><td>Hauteur constante des vagues en mètres</td><td>Pour requête 1</td><td>0</td>
+            <td>constWave</td><td>Décimal</td><td>Hauteur constante des vagues en mètres</td><td>Pour requête 1, 17</td><td>0</td>
          </tr>
          <tr>
-            <td>constCurrentS</td><td>Décimal</td><td>Vitesse constante du courant en noeuds</td><td>Pour requête 1</td><td>0</td>
+            <td>constCurrentS</td><td>Décimal</td><td>Vitesse constante du courant en noeuds</td><td>Pour requête 1, 17</td><td>0</td>
          </tr>
          <tr>
-            <td>constCurrentD</td><td>Décimal</td><td>Direction constante du courant en degrés</td><td>Pour requête 1</td><td>0</td>
+            <td>constCurrentD</td><td>Décimal</td><td>Direction constante du courant en degrés</td><td>Pour requête 1, 17</td><td>0</td>
          </tr>
          <tr>
-            <td>feedback</td><td>Chaîne de caractères</td><td>Texte rédigé par l'utilisateur.</td><td>Pour requête 10</td><td></td>
+            <td>feedback</td><td>Chaîne de caractères</td><td>Texte rédigé par l'utilisateur.</td><td>Pour requête 10</td><td>vide</td>
+         </tr>
+         <tr>
+            <td>onlyUV</td><td>Booléen: true | false</td><td>Vrai si seulement vent (U, V) demandé</td><td>Pour requête 16</td><td>false</td>
+         </tr>
+         <tr>         
+           <td>cmd</td><td>Liste de triplets angle duration fromTwa</td><td>Commande routage selon TWA ou HDG</td><td>Pour requête 17</td><td>Pas de défaut. Champ obligatoire.</td>
+         </tr>      
+         <tr>         
+           <td>n</td><td>Entier</td><td>Durée en heures max pour Météo</td><td>Pour requête 2</td><td>0 = pas de limite</td>
          </tr>
       </tbody>
    </table>
@@ -549,28 +631,43 @@ curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=1&amp;boat=banane,
 <pre>
 {
 "banane": {
-"duration": 710255,
-"totDist": 1982.56,
-"routingRet": 97,
-"isocTimeStep": 7200.00,
-"calculationTime": 0.2669,
-"destinationReached": true,
-"lastStepDuration": [7618.6958, 11437.0309],
-"motorDist": 0.00, "starboardDist": 1066.88, "portDist": 915.68,
-"nSailChange": 26, "nAmureChange": 7,
-"bottomLat": -60.00, "leftLon": -60.00, "topLat": 60.00, "rightLon": 20.00,
-"polar": "class40VR.csv",
-"wavePolar": "polwave.csv",
-"grib": "ECMWF_20251005_12Z_240.grb",
-"currentGrib": ".",
-"track": [
-   [0, 41.244772, -16.787108, 0.000000, 10.712832, 5.356416, 146.477188, 5.366323, 279.003272, -132.448718, 0.000000, 0.000000, 100.000000, "LG", false, -1, -1],
-   [0, 41.272475, -17.021744, 7200.000000, 12.523172, 6.261586, 162.450041, 6.299242, 293.914355, -131.380405, 0.000000, 0.000000, 100.000000, "LG", false, 18, -1],
-   [0, 41.356804, -17.275940, 14400.000000, 13.085164, 6.542582, 165.576586, 6.768942, 298.634402, -132.973345, 0.000000, 0.000000, 100.000000, "LG", false, 683, 18],
-...
-]}}
+  "duration": 91014,
+  "totDist": 119.72,
+  "epochStart": 1768555271,
+  "routingRet": 13,
+  "isocTimeStep": 7200.00,
+  "calculationTime": 0.0141,
+  "destinationReached": true,
+  "distToDest": 0.00,
+  "lastPointInfo": {
+    "latDest": 41.707594, "lonDest": -17.953125, "latCurr": 41.715543, "lonCurr": -17.848989,
+    "latPrev": 41.704534, "lonPrev": -17.846767, "latNext": 41.717866, "lonNext": -17.833033,
+    "latFoot0": 41.715543, "lonFoot0": -17.848989, "latFoot1": 41.715543, "lonFoot1": -17.848989,
+    "dSeg0": 0.67, "dSeg1": 0.73, "dCurr": 4.69,
+    "dPrev": 4.77, "dNext": 5.41, "dFoot0": 4.69, "dFoot1": 4.69
+  },
+  "lastStepDuration": [1408.8991, 3205.4170],
+  "motorDist": 0.00, "starboardDist": 72.38, "portDist": 47.33,
+  "nSailChange": 0, "nAmureChange": 4,
+  "bottomLat": -20.00, "leftLon": -80.00, "topLat": 60.00, "rightLon": 10.00,
+  "polar": "first260.pol",
+  "wavePolar": "",
+  "grib": "GFS_20260116_00Z_270.grb",
+  "alphaVR": 0.0000,
+  "gribVRold": "",  
+  "currentGrib": "UCMC_20260115_00Z_AtlC.grb",
+  "comment": "[wp, lat, lon, t, dist, sog, twd, tws, hdg, twa, g, w, stamina, sail, motor, id, father, fromVMG]",
+  "track": [
+    [0, 41.244772, -16.787108, 0.000000, 12.163700, 6.081850, 316.866188, 24.032126, 217.970670, 98.949980, 14.198317, 0.000000, 100.000000, "--", false, -1, -1, false],
+    [0, 41.084838, -16.952591, 7200.000000, 2.348165, 6.000000, 317.740056, 23.539415, 245.964925, 71.790706, 14.133243, 0.000000, 100.000000, "--", false, 19, -1, false],
+    [-1, 41.068888, -17.000000, 8608.899145, 11.299897, 5.649948, 316.857977, 23.718624, 22.130120, -65.303192, 13.971179, 0.000000, 79.876351, "--", false, 38, 19, false],
+    [-1, 41.243307, -16.905646, 15808.899145, 11.575772, 5.787886, 316.638185, 23.618724, 22.127234, -65.521050, 14.050135, 0.000000, 88.494224, "--", false, 70, 38, false],
+    [-1, 41.421987, -16.808734, 23008.899145, 10.831056, 5.415528, 320.303078, 25.805181, 26.636108, -66.368878, 14.689942, 0.000000, 96.755677, "--", false, 1238, 70, false],
+    [-1, 41.583296, -16.700538, 30208.899145, 6.648894, 3.324447, 322.840197, 27.014387, 9.534759, -46.702728, 15.566259, 0.000000, 100.000000, "--", false, 2742, 1238, false],
+    ...
+}
+}
 </pre>
-
 <p>Une route en JSON est générée pour le bateau.</p>
 <p>Si le paramètre "isoc" était positionné à <code>true</code> dans la requête, l'isochrone de la route est envoyée.</p>
 <p>Si le paramètre "isocdesc" était positionné à <code>true</code> dans la requête, un descripteur d'isochrones de la route est envoyée.</p>
@@ -578,7 +675,7 @@ curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=1&amp;boat=banane,
 <p>La route "track" elle même est un tableau Json (array).</p>
 <p>Chaque élément du tableau est un tableau:&nbsp;</p>
 
-<code>[wp, lat, lon, time, dist, sog, twd, tws, hdg, twa, g, w, stamina, sail, motor, id, father]</code>
+<code>[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father, fromVMG]</code>
 
 <p></p>
 
@@ -591,7 +688,7 @@ curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=1&amp;boat=banane,
       </thead>
       <tbody>
          <tr>
-            <td>wp</td><td>Entier -1, 0...n</td><td>No de way point. -1 = destination</td>
+            <td>wp</td><td>Entier -1, 0...n</td><td>Numéro du waypoint. -1 = destination</td>
          </tr>
          <tr>
             <td>lat</td><td>Décimal</td><td>Latitude</td>
@@ -600,10 +697,10 @@ curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=1&amp;boat=banane,
             <td>lon</td><td>Décimal</td><td>Longitude</td>
          </tr>
          <tr>
-            <td>time</td><td>Entier</td><td>Nombre de seconde à partir du début de la route</td>
+            <td>t</td><td>Entier</td><td>Nombre de seconde à partir du début de la route</td>
          </tr>
          <tr>
-            <td>dist</td><td>Décimal</td><td>Distance en miles marin.</td>
+            <td>dist</td><td>Décimal</td><td>Distance en milles marin.</td>
          </tr>
          <tr>
             <td>sog</td><td>Décimal</td><td>Speed over Ground. Vitesse en noeuds.</td>
@@ -615,7 +712,7 @@ curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=1&amp;boat=banane,
             <td>tws</td><td>Décimal</td><td>True Wind Speed. Vitesse du vent en noeuds.</td>
          </tr>
          <tr>
-            <td>hdg</td><td>Décimal [0..360]</td><td>Heading. Direction du bateau en degrés..</td>
+            <td>cog</td><td>Décimal [0..360]</td><td>cap sur le sol en degrés</td>
          </tr>
          <tr>
             <td>twa</td><td>Décimal [0..360]</td><td>True Wind Angle. Angle du bateau par rapport au vent en degrés.</td>
@@ -641,49 +738,77 @@ curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=1&amp;boat=banane,
          <tr>
             <td>father</td><td>Entier</td><td>Id du father</td>
          </tr>
+         <tr>
+            <td>fromVMG</td><td>Booléen: true / false</td><td>Route générée VMG ou non</td>
+         </tr>      
       </tbody>
    </table>
 
-<p></p>
-<h4>Element sur un point type=2</h4>
+<p> Note sur le choix de algo, qui se propage dans le paramètre par.opt (OPT du fichier de paramètres). </p>
+<pre>
+------------------------------------------------------------------------
+Opt Caps explorés                  Optimisation sectorielle
+------------------------------------------------------------------------
+0   Classiques                     Non
+1   Classiques                     Oui
+2   VMG + direct                   Non
+3   VMG + direct                   Oui
+4   Classiques + VMG + direct      Non
+5   Classiques + VMG + direct      Oui
+</pre>
 
-<p>Requête donnant des informations sur un point. La requête a un paramètre qui est un triplet
-(nom du point, latitude, longitude) avec éventuellement le grib pour les information météo utiles pour un météogramme.
-Le nom du point n'est pas interprété, mais doit être présent.</p>
-<p>Les informations renvoyées indiquent si le point est en mer en zone non interdite, et si il est a l'intérieur des zones Grib vent
-et courant, le nom du grib courant et le tableau des info météo.</p>
-<p>Chaque ligne du tableau correspond à une heure. La première ligne correspond au temps de départ du grib.</p>
-<p>Chaque élément du tableau est un tableau de 4 valeurs u, v, g, w.</p>
-<p>u, v sont les composantes Nord Sud et Est Ouest du vent en surface en m/s.<p>
-<p>g est la vitesses des rafales en m/s.</p>
+<p></p>
+<h4>Élément sur un point type=2</h4>
+
+<p>Requête donnant des informations sur un point. La requête a pour paramètres&nbsp;</p>
+
+<p>Le triplet (nom du point, latitude, longitude). Le nom du point n'est pas interprété, mais doit être présent.</p>
+<p>Le modèle météo <code>model</code> ou le fichier GRIB <code>grib</code> peuvent être indiqués.</p>
+<p>Les paramètres <code>VR</code> et <code>alphaVR</code> peuvent également être indiqués (Virtual Regatta Blending).</p>
+<p>Le paramètre n également optionnel donne le nombre maximal d'heures du tableau Météo. Si non spécifié, se termine à la fin du grib.</p>
+<p>Le paramètre epochStart donne le départ du tableau météo. Si non spécifié, le départ est le début de grib.</p>
+<p>Le paramètre timeStep indique en secondes l'intervalle de temps entre chaque prévision météo. Si non spécifié la valeur est 3600 (une heure).</p>
+<p></p>
+<p>Les informations renvoyées indiquent si le point est en mer en zone non interdite, et si il est à l'intérieur des zones grib vent
+et courant, le nom du grib courant et le tableau des informations météorologiques.</p>
+<p>Chaque ligne du tableau correspond à l'intervalle timeStep. La première ligne correspond au temps de départ.</p>
+<p>Chaque ligne du tableau est elle-même un tableau de 8 valeurs u, v, g, w, ucurr, vcurr, twd, tws.</p>
+<p>u, v sont les composantes Nord Sud et Est Ouest du vent en surface en m/s.</p>
+<p>g est la vitesse des rafales en m/s.</p>
 <p>w est la hauteur des vagues en mètres.</p>
+<p>ucurr, vcurr sont les composantes Nord Sud et Est Ouest du courant en surface en m/s.</p>
+<p>twd est la direction du vent en degrés</p>
+<p>tws est la vitesse du vent en nœuds</p>
 
 <pre>
-curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=2&amp;boat=bidon, 41.24, -16.0"
+curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=2&amp;boat=bidon, 41.24, -16.0&amp;=3"
 {
   "isSea": true,
   "isSeaTolerant": true,
   "inWind": true,
   "inCurrent": false,
-  "epochGribStart": 1743141600,
-  "grib": "METEOCONSULT06Z_VENT_0328_Nord_Atlantique.grb",
-  "meteoArray":
-  [
-    [0.0000, 0.0000, 0.0000, 0.0000],
-    [0.0000, 0.0000, 0.0000, 0.0000],
-    ...
-   ]
+  "epochStart": 1795024800,
+  "epochGribStart": 1795024800,
+  "epochEnd": 1795032000,
+  "VR": false,
+  "alphaVR": 0.00,
+  "grib": "GFS_20261118_18Z_384.grb",
+  "gribVRold": "",
+  "comment": "[u, v, g, w, ucurr, vcurr, twd, tws]",
+  "meteoArray": [
+    [14.159, -3.9416, 18.6203, 0, 0, 0, -74.4438, 28.5695],
+    [14.43, -3.5568, 17.7192, 0, 0, 0, -76.1533, 28.8892],
+    [14.0966, -3.8853, 17.9914, 0, 0, 0, -74.5909, 28.4234]
+  ]
 }
-
-
 </pre>
 
 <h4>Liste les polygones d'interdiction type=3</h4>
 
 <p> Requête sans paramètre, renvoie un tableau de polygones.</p>
-<p> Chaque polygones est un tableau de coordonnées. </p>
+<p> Chaque polygone est un tableau de coordonnées. </p>
 <p> Une coordonnée est un tableau avec deux éléments&nbsp;: [lat, lon]</p>
-<p> Exemple avec deux polygones&nbsp;:
+<p> Exemple avec deux polygones&nbsp;:</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -d "type=3"
 
@@ -701,13 +826,14 @@ curl https://rcube.ddns.net/post-api/ -d "type=4"
 curl http://localhost:8080 -d "type=4&amp;polar=dufour.csv"
 </pre>
 <p>Réponse du serveur&nbsp;:</p>
-<p>Le serveur envoie en Json la polaire en Json sous forme de méta-données et d'un tableau <code>array</code>
-à deux dimensions.</p>
-<p>Si la polaire est une composition de polaire, trois tableaux sont générés</p>
+<p>Le serveur envoie en Json la polaire en Json sous forme de méta-données, d'un tableau <code>array</code>
+à deux dimensions et d'un tableau <code>bestVmg.</code></p>
+<p>Si la polaire est une composition de polaire, quatre tableaux sont générés</p>
 <ul>
 <li><code>array</code>&nbsp;: le contenu de la polaire,</li>
+<li><code>bestVmg</code>&nbsp;: les meilleures VMG up et down,</li>
 <li><code>arraySail</code>&nbsp;: le numéro de la voile utilisée,</li>
-<li><code>array</code>&nbsp;: la légende des voiles. Indice 0: "NA", indice 1: nom de la première voile, etc.</li>
+<li><code>legend</code>&nbsp;: la légende des voiles. Indice 0: "NA", indice 1: nom de la première voile, etc.=,</li>
 </ul>
 
 <h4>Méta information sur un fichier Grib type=5</h4>
@@ -724,7 +850,7 @@ ou
 curl https://rcube.ddns.net/post-api/ -d "type=5&amp;model=GFS"
 </pre>
 <p>Réponse du serveur&nbsp;:</p>
-<p>Les méta informations sur le grib et non pas le fichier Grib lui même.<p>
+<p>Les méta informations sur le grib et non pas le fichier Grib lui même.</p>
 
 <h4>Répertoire type=6</h4>
 <p>Liste le répertoire donné en paramètre <code>dir=</code>. Ce peut être&nbsp;:</p>
@@ -797,9 +923,8 @@ curl https://rcube.ddns.net/post-api/ -d "type=8"
 <p>Utilisé notamment pour faire en sorte que le serveur charge le grib le plus récent.</p>
 <p>Le script suivant <code>r3init</code> réinitialise l'ensemble des instances. </p>
 <pre>#!/bin/bash
-for port in $(seq 8080 8081);
-do
-   curl http://localhost:$port -d type=8
+for port in 8080 8081; do
+    curl -fs --connect-timeout 2 --max-time 120 "http://localhost:$port" -H "X-User-Level:10" -d "type=9";
 done
 </pre>
 
@@ -817,7 +942,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=11&amp;file=routing.log"
 
 <h4>Port le plus proche type=12</h4>
 <p>Utilisé pour trouver le port le plus proche (SHOM) et l'identifiant Marée Info.</p>
-<p> Peut être aussi générée à partir du client.<p>
+<p> Peut être aussi générée à partir du client.</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -d "type=12&amp;waypoints=47.2,-2.5"
 {"nearestPort": "LE_POULIGUEN", "idPort": 115}
@@ -825,7 +950,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=12&amp;waypoints=47.2,-2.5"
 
 <h4>Marques type=13</h4>
 <p>Pas de paramètre.</p>
-<p>Donne au format Json les marques. Utilisation avec Vitual Regatta.<p>
+<p>Donne au format Json les marques. Utilisation avec Vitual Regatta.</p>
 
 <h4>Vérification de Grib type=14</h4>
 <p>Paramètres obligatoires : nom du grib vent et du grib pour courant</p>
@@ -836,34 +961,178 @@ curl https://rcube.ddns.net/post-api/ -d "type=12&amp;waypoints=47.2,-2.5"
 <p>Renvoie la route stockée dans le serveur au format GPX.</p>
 <p>Attention en cas d'utilisateurs multiples, c'est la dernière route calculée qui est envoyée, pas nécessairement celle de l'utilisateur qui fait la demande...</p>
 
-<h4>Téléchargement du grib type  16</h4>
+<h4>Téléchargement du grib type 16</h4>
 <pre>
-curl -v http://localhost:8080 -o data.bin "type=16&amp;model=GFS"
+curl -sS http://localhost:8080 -d "type=16&amp;model=GFS" -o data.bin
 </pre>
 
+<p>Le paramètre <code>onlyUV=true</code> peut être ajouté pour indiquer au serveur de ne renvoyer que u et v</p>
 <p>Le fichier généré n'est pas au format grib, mais dans un format ad-hoc pour communiquer entre le serveur et le client (Javascript). </p>
-<p>C'est un fichier binaire contenant une succession de flottants (codés sur 32 bits).<p>
+<p>C'est un fichier binaire contenant une succession de flottants (codés sur 32 bits).</p>
 <p>Chaque point est décrit par un vecteur de shortnames (u, v, g, w)</p>
-<p>u et v sont obligatoires<p>
-<p>L'entête HTTP contient <code>X-Shortnames:</code>, la liste des shortnames.<p>
-<p>g (gust ou rafale) et w (swh ou hauteur des vagues) sont optionnels.<p>
-<p>Les possibilités sont donc&nbsp;: uv, uvg, uvw, uvgw.
+<p>u et v sont obligatoires</p>
+<p>L'entête HTTP contient <code>X-Shortnames:</code>, la liste des shortnames.</p>
+<p>g (gust ou rafale) et w (swh ou hauteur des vagues) sont optionnels.</p>
+<p>Les possibilités sont donc&nbsp;: uv, uvg, uvw, uvgw.</p>
 
-<p>Le nombre de valeur est déterminé par&nbsp;:
+<p>Le nombre de valeur est déterminé par&nbsp;:</p>
 <ul>
    <li>Le nombre de time stamp (nTimeStamp),</li>
    <li>le nombre de latitudes (nLat),</li>
-   <li>le nombre de longitudes (nLat)</li>
+   <li>le nombre de longitudes (nLon)</li>
    <li>le nombre de shortnames (nShortName).</li>
 </ul>
-<p> La nombre de float émis est N&nbsp;: nTimeStamp * nLat * nLon * nShortname.</p>
-<p> La taille du fichier en octets est&nbsp;: 4 * N.<p>
- 
+<p>Le nombre de valeurs flottantes émises est N&nbsp;: nTimeStamp * nLat * nLon * nShortname.</p>
+<p>La taille du fichier en octets est&nbsp;: 4 * N.</p>
+
+<h4>TWA Route type=17</h4>
+<p>Utilisé pour calculer une route sur la base d'un TWA constant ou d'un HDG constant.</p>
+<pre>
+curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;cmd=90,7200,1;120,3600,0"
+</pre>
+<p>cmd contient la liste des triplets angle duration fromTwa séparés par des ";".</p>
+
+<p>Réponse du serveur&nbsp;:</p>
+<p>Route sous forme de tableau enrichie de métadonnées (même sémantique que pour la requête 1).</p>
+
+<p>La route "array" elle même est un tableau Json (array).</p>
+<p>Chaque élément du tableau est un tableau:&nbsp;</p>
+
+<code>[stepi, lat, lon, t, dist, hdg, twa, twd, tws, g, w, uCurr, vCurr, sail]</code>
+
+<pre>
+{
+  "nCmd": 2,
+  "timeStep": 3600,
+  "epochStart": 1769364333,
+  "bottomLat": -20.00, "leftLon": -80.00, "topLat": 60.00, "rightLon": 10.00,
+  "polar": "offshoreracer.json",
+  "wavePolar": "",
+  "grib": "GFS_20260125_12Z_339.grb",
+  "currentGrib": "",
+  "comment": "[step, lat, lon, t, dist, hdg, twa, twd, tws, g, w, uCurr, vCurr, sail]",
+  "array": [
+    [0, 47.0000, -3.0000,    0, 0.0000, 231, 90, -39.1010, 20.3987, 10.9156, 0.0000, 0.0000, 0.0000, "--"],
+    [0, 46.8682, -3.1864, 3600, 10.9956, 224, 90, -46.0421, 19.7090, 10.8101, 0.0000, 0.0000, 0.0000, "LIGHT_JIB"],
+    [0, 46.7295, -3.3449, 7200, 10.5638, 218, 90, -51.9895, 17.2492, 10.1233, 0.0000, 0.0000, 0.0000, "LIGHT_JIB"],
+    [1, 46.6487, -3.1406, 10800, 9.7081, 120, -170, -50.4545, 20.4375, 11.7356, 0.0000, 0.0000, 0.0000, "LIGHT_GNK"] 
+  ],
+  "totDist": 31.27,
+  "nSailChange": 2,
+  "duration": 10800,
+  "nSteps": 3,
+  "commandList": [{"twa": 90, "duration": 7200},{"hdg": 120, "duration": 3600} ]
+}
+</pre>
+
+<h4>GPS type=18</h4>
+<p>Position du bateau acquise par NMEA. Voir <a href="#Annexe1">l’annexe 1</a>.</p>
+<pre>curl http://localhost:8080 -d "type=18"</pre>
+<pre>
+{
+  "enabled": true,
+  "valid": true,
+  "time": 0,
+  "lat": 0,
+  "lon": 0,
+  "alt": 0,
+  "sog": 0,
+  "cog": 0,
+  "numSat": 5,
+  "age": 1,
+  "status": "Y"
+}
+</pre>
+<p>Sans port NMEA : <code>{"enabled":false}</code>. Sans position valide ou après plus de 5 secondes : <code>{"enabled":true,"valid":false}</code>. </p>
+<p>Le temps est en secondes Unix, les coordonnées en degrés décimaux, la vitesse en nœuds. L’altitude et le nombre de satellites ne sont pas renseignés par RMC.</p>
+<h4>AIS type=19</h4>
+<pre>curl http://localhost:8080 -d "type=19"</pre>
+<pre>
+{
+   "enabled":true,
+   "targets":[
+      {"mmsi":227000001,"type":1,"lat":47.245000,"lon":-2.350000,"sog":6.2,"cog":240.0,"heading":-1,"age":3,"name":"OCEAN SPIRIT","callSign":"TEST123","destination":"SAINT NAZAIRE","shipType":70,"length":92,"width":15,"draught":6.5,"bow":72,"stern":20,"port":7,"starboard":8,"distance":null,"cpa":null,"tcpa":null,"risk":-1,"collisionValid":false},
+      {"mmsi":227000002,"type":2,"lat":47.230000,"lon":-2.400000,"sog":12.5,"cog":90.0,"heading":-1,"age":3,"name":"ATLANTIC STAR","callSign":"TEST123","destination":"SAINT NAZAIRE","shipType":70,"length":185,"width":28,"draught":6.5,"bow":165,"stern":20,"port":14,"starboard":14,"distance":null,"cpa":null,"tcpa":null,"risk":-1,"collisionValid":false},
+      {"mmsi":227000003,"type":3,"lat":47.220000,"lon":-2.320000,"sog":0.0,"cog":0.0,"heading":-1,"age":3,"name":"CARGO TEST","callSign":"TEST123","destination":"SAINT NAZAIRE","shipType":70,"length":70,"width":12,"draught":6.5,"bow":50,"stern":20,"port":6,"starboard":6,"distance":null,"cpa":null,"tcpa":null,"risk":-1,"collisionValid":false},
+      {"mmsi":227000004,"type":18,"lat":47.250000,"lon":-2.390000,"sog":5.4,"cog":180.0,"heading":-1,"age":3,"name":"PENELOPE","callSign":"TEST456","destination":"","shipType":36,"length":8,"width":3,"draught":0.0,"bow":5,"stern":3,"port":2,"starboard":1,"distance":null,"cpa":null,"tcpa":null,"risk":-1,"collisionValid":false},
+      {"mmsi":227000005,"type":18,"lat":47.235000,"lon":-2.370000,"sog":8.1,"cog":315.0,"heading":-1,"age":3,"name":"ALBATROS","callSign":"","destination":"","shipType":36,"length":11,"width":4,"draught":0.0,"bow":8,"stern":3,"port":2,"starboard":2,"distance":null,"cpa":null,"tcpa":null,"risk":-1,"collisionValid":false}
+   ],
+   "nTargets":5,
+   "truncated":false
+}
+</pre>
+<p>Exemple fictif. <code>type</code> désigne le dernier message de position AIS. SOG en nœuds, COG et heading en degrés, age en secondes, dimensions et tirant d’eau en mètres. -1 indique une vitesse ou une orientation indisponible ; les données statiques inconnues sont vides ou nulles au sens numérique (0). <code>nTargets</code> compte les cibles effectivement renvoyées ; <code>truncated</code> signale un tampon de réponse insuffisant. Sans port NMEA, enabled vaut false. Sans cible récente, targets est vide.</p>
+
+<p>Les champs supplémentaires de chaque cible sont <code>distance</code> et <code>cpa</code> (milles marins), <code>tcpa</code> (secondes), <code>risk</code> et <code>collisionValid</code> (booléen). Les valeurs numériques indisponibles sont représentées par <code>null</code>. L’exemple ci-dessus correspond à une surveillance indisponible. Voir l’annexe 1 pour les seuils et le calcul.</p>
+<h4 id="trackAPI">Track type=20 (REQ_TRACK)</h4>
+<p>Le serveur enregistre le parcours réellement effectué par le bateau à partir des positions GPS NMEA valides. Une seule trace peut être active à la fois. L’enregistrement continue indépendamment du navigateur, même si celui-ci est fermé. Les fichiers CSV sont conservés sur le serveur.</p>
+<table>
+   <caption>Actions de la requête 20</caption>
+   <thead><tr><th>Action</th><th>Paramètres supplémentaires</th><th>Description</th></tr></thead>
+   <tbody>
+      <tr><td>start</td><td>file (facultatif)</td><td>Crée une nouvelle trace et démarre l’enregistrement. Sans file, nom automatique UTC YYYYMMDD_HHMMSS.csv. Aucun écrasement. Peut attendre la première position GPS valide.</td></tr>
+      <tr><td>status</td><td>Aucun</td><td>Renvoie l’état et les statistiques de la trace active.</td></tr>
+      <tr><td>pause</td><td>Aucun</td><td>Suspend l’enregistrement sans fermer la trace.</td></tr>
+      <tr><td>resume</td><td>file (obligatoire si aucune trace active)</td><td>Reprend une trace suspendue ou rouvre une ancienne trace CSV. Les points existants sont conservés ; un nouveau segment commence au prochain point.</td></tr>
+      <tr><td>stop</td><td>Aucun</td><td>Arrête et ferme la trace. Le fichier est déjà enregistré ; aucune action save n’est nécessaire.</td></tr>
+      <tr><td>points</td><td>file, from (facultatif)</td><td>Lit les points d’une trace active ou ancienne, par pages.</td></tr>
+      <tr><td>rename</td><td>file, newFile</td><td>Renomme une trace inactive, sans écraser un fichier existant.</td></tr>
+      <tr><td>delete</td><td>file</td><td>Supprime une trace inactive.</td></tr>
+   </tbody>
+</table>
+<p>Les noms de traces sont des noms simples, sans chemin ni espace, composés de lettres, chiffres, tirets, points et underscores, avec suffixe .csv obligatoire et sans point initial. Le listage réutilise la requête 6.</p>
+<pre>curl http://localhost:8080 -d "type=6&amp;dir=track"</pre>
+<h5>Exemples de requêtes</h5>
+<pre>curl http://localhost:8080 -d "type=20&amp;action=start&amp;file=test.csv"
+curl http://localhost:8080 -d "type=20&amp;action=status"
+curl http://localhost:8080 -d "type=20&amp;action=pause"
+curl http://localhost:8080 -d "type=20&amp;action=resume"
+curl http://localhost:8080 -d "type=20&amp;action=stop"
+curl http://localhost:8080 -d "type=20&amp;action=points&amp;file=test.csv&amp;from=0"
+curl http://localhost:8080 -d "type=20&amp;action=resume&amp;file=test.csv"
+curl http://localhost:8080 -d "type=20&amp;action=stop"
+curl http://localhost:8080 -d "type=20&amp;action=rename&amp;file=test.csv&amp;newFile=voyage.csv"
+curl http://localhost:8080 -d "type=20&amp;action=delete&amp;file=voyage.csv"</pre>
+<h5>Réponse JSON : status</h5>
+<pre>{
+   "state": "recording",
+   "file": "test.csv",
+   "nPoints": 2,
+   "interval": 10,
+   "startTime": 1795968000,
+   "lastTime": 1795968010,
+   "distance": 0.014,
+   "avgSog": 5.00,
+   "maxSog": 5.00,
+   "error": false
+}</pre>
+<p>Exemple fictif. Les actions autres que points renvoient ce même format en cas de succès. state vaut idle, recording ou paused. nPoints est le nombre de points enregistrés ; interval est exprimé en secondes ; startTime et lastTime sont les dates Unix du premier et du dernier point. distance est exprimée en milles marins et ne cumule que les déplacements à l’intérieur des segments. avgSog est la moyenne arithmétique des vitesses valides et maxSog leur maximum (en nœuds). error signale une erreur interne d’enregistrement ou de récupération. Après stop, les statistiques de la trace active sont réinitialisées. Le numéro de segment n’est pas inclus dans status.</p>
+<p>En cas de rejet d’une action, la réponse est de la forme <code>{"_Error":"Track already active"}</code>.</p>
+<h5>Réponse JSON : points</h5>
+<pre>{
+   "file": "test.csv",
+   "from": 0,
+   "points": [
+      [1795968000,47.2500000,-2.3666667,0.00,5.00,0],
+      [1795968010,47.2502315,-2.3666667,0.00,5.00,0]
+   ],
+   "next": 2,
+   "more": false
+}</pre>
+<p>Chaque point contient dans l’ordre : time (secondes Unix GPS), lat, lon (degrés décimaux), cog (degrés), sog (nœuds), segment (entier, à partir de 0). Une valeur -1 indique un COG ou SOG indisponible. Au maximum 2000 points par réponse, éventuellement moins selon la taille du tampon HTTP. Si more vaut true, demander la page suivante avec from égal à next. Le client doit dessiner séparément les segments pour ne pas relier les positions de part et d’autre d’une interruption.</p>
+<h5>Implémentation serveur</h5>
+<p>Le module track.c, avec son interface track.h, est initialisé avant les threads NMEA par trackInit(). Les positions GPS valides sont transmises par nmea.c à trackUpdate(). L’échantillonnage utilise une horloge monotone ; la date enregistrée est celle du GPS. Un mutex interne protège l’enregistrement et les actions HTTP. common.c décode les paramètres, r3server.c appelle trackRequest() pour REQ_TRACK.</p>
+<pre>time,lat,lon,cog,sog,segment
+1795968000,47.2500000,-2.3666667,0.00,5.00,0
+1795968010,47.2502315,-2.3666667,0.00,5.00,0</pre>
+<p>Chaque point est écrit et synchronisé sur disque. Le fichier interne .active mémorise la trace et son état (enregistrement ou pause) pour permettre la récupération au redémarrage du serveur. Un nouveau segment est créé au prochain point après reprise, redémarrage, recul de l’heure GPS ou interruption supérieure à deux intervalles plus cinq secondes. Une trace arrêtée reste disponible sur disque.</p>
+<p>Les tests serveur avec simulateur GPS ont validé les actions, la lecture CSV, la segmentation et la récupération après redémarrage. Pas encore d’export GPX, de statistiques historiques dédiées ni d’indicateur de fraîcheur GPS dans status. L’API de modification et de suppression doit rester réservée à un réseau de confiance ou être protégée par un contrôle d’accès adapté.</p>
+
 <h1 id="chap6">6. Fichier de configuration du serveur</h1>
 
    <p>Les fichiers suffixés par ".par" ou par ".yaml" sont situés dans le répertoire "par".</p>
 
-   <p>Le fichier par défaut est "routing.par" et est essentiel pour le bon fonctionnement de RCube.</p>
+   <p>Le fichier par défaut est "routing.yaml" et est essentiel pour le bon fonctionnement de RCube.</p>
 
    <p>Un autre nom de fichier peut être spécifié dans la ligne de commande au lancement du serveur. </p>
 
@@ -886,9 +1155,13 @@ FORBID_ZONES:
 ...
 </samp></pre>
 
+   <h3>Paramètres Track</h3>
+   <pre>TRACK_DIR: track/
+TRACK_INTERVAL: 10</pre>
+   <p>Valeurs par défaut : track/ sous le répertoire de travail et intervalle de 10 secondes. TRACK_INTERVAL doit être compris entre 1 et 3600 secondes. Le répertoire de stockage est créé à l’initialisation si son répertoire parent existe.</p>
    <p>Informations sur les paramètres&nbsp;: <a href="docpar.txt">docpar.txt</a></p>
 
-   <p>Exemple de fichier par&nbsp;: <a href="routing.par">../par/routing.par</a></p>
+   <p>Exemple de fichier par&nbsp;: <a href="routing.yaml">routing.yaml</a></p>
 
 <h1 id="chap7">7. Code source</h1>
 <h2> Présentation </h2>
@@ -916,7 +1189,13 @@ FORBID_ZONES:
             <td>glibwrapper.h</td><td>Définition de petites fonctions inline simulant les fonctions éponymes de la GLIB.</td>
          </tr>
          <tr>
-            <td>engine.c ou enginesimple.c</td><td>Cœur du programme avec calcul des isochrones.</td>
+            <td>common.c</td><td>Eléments communs entre r3server.c et capi.c.</td>
+         </tr>         
+         <tr>
+            <td>common.h</td><td>Interface de common.c (prototypes des fonctions externes).</td>
+         </tr>                  
+         <tr>
+            <td>engine.c</td><td>Cœur du programme avec calcul des isochrones.</td>
          </tr>
          <tr>
             <td>engine.h</td><td>Interface de engine (prototypes des fonctions externes).</td>
@@ -928,7 +1207,20 @@ FORBID_ZONES:
             <td>grib.h</td><td>Interface de grib (prototypes des fonctions externes).</td>
          </tr>
          <tr>
-            <td>option.c</td><td>Gère les différentes commandes du mode CLI (voir routing.c</td>
+            <td>nmea.c</td><td>Gestion des ports USB/NMEA et GPS AIS</td>
+         </tr>
+         <tr>
+            <td>nmea.h</td><td>Interface de nmea (prototypes des fonctions externes)</td>
+         </tr>
+         <tr>
+            <td>track.c</td><td>Enregistrement GPS, fichiers CSV, segments, récupération et actions Track.</td>
+         </tr>
+         <tr><td>track.h</td><td>Interface du module Track.</td></tr>
+         <tr>
+            <td>option.c</td><td>Gère les différentes commandes du mode CLI</td>
+         </tr>
+         <tr>
+            <td>option.h</td><td>Interface de optop, (prototypes des fonctions externes)</td>
          </tr>
          <tr>
             <td>r3util.c</td><td>Fonctions utiles.</td>
@@ -954,16 +1246,13 @@ FORBID_ZONES:
          <tr>
             <td>r3server.c</td><td>Le serveur.</td>
          </tr>
-         <tr>
-            <td>routing.c</td><td>Programme en mode CLI uniquement.</td>
-         </tr>
       </tbody>
    </table>
 
 
 		<h2>Style et documentation</h2>
 
-		<p>Doxygen donc utilisé pour produire la documentation. </p>
+		<p>Doxygen est utilisé pour produire la documentation. </p>
 
 		<p>L’anglais américain est utilisé pour les identificateurs
 		(constantes, variables, fonction, etc) et les commentaires.</p>
@@ -1004,7 +1293,7 @@ const int xTop = 1;
    <h2>Vérification du code</h2>
 
 		<p>Des directives de compilation strictes sont utilisées pour vérifier le code
-		voir ccs, ccs0.
+    voir ccs, ccs0.</p>
 
       <p> cppcheck est utilisé pour compléter la vérification statique du code.</p>
 
@@ -1014,15 +1303,15 @@ const int xTop = 1;
 
    <h2>Mesures de performances</h2>
 
-   <p> Les option de compilation <code>-g</code> et <code>-pg</code> sont à ajouter 
+   <p> Les options de compilation <code>-g</code> et <code>-pg</code> sont à ajouter 
    (compilation et édition de liens).</p> 
 
-   <p> Un fichier <code>gmon.out</code> est généré.
+   <p> Un fichier <code>gmon.out</code> est généré.</p>
    <p> Exploiter ce fichier par la commande&nbsp;: 
       <code>gprof ./r3server gmon.out &gt; profil.txt</code></p>
 
    <h2>Gestion du temps</h2>
-   <p>La gestion du temps est assez complexe et mérite quelques éclaircissements.<p>
+   <p>La gestion du temps est assez complexe et mérite quelques éclaircissements.</p>
    
    <h3>Fichiers Grib </h3>
    Les fichiers Grib contiennent des informations sur le temps, en heures UTC.
@@ -1032,28 +1321,17 @@ const int xTop = 1;
    <h3>Variables globales dans RCube </h3>
 
    <p><code>par.startTimeInHours </code> stocke en heures le temps t comme la différence en heure entre le temps t et le début du grib.</p>
-   <p><code>startInfo</code> est une variable globale struct tm qui stocke le temps.</p>
-   <p>Elle est initialisée à la valeur du temps de début de Grib par la fonction </p>
-   <p><code> initStart (&startInfo)</code><p>
+   <p>Les calculs de routes sont effectués avec ce temps relatif au début de Grib. <p>
+   <p>Les valeurs restituées dans l'interface Json sont en temps epoch (Unix time).<p>
 
-   <p> on peut traduire startInfo en heures par rapport au début du Grib avec la fonction suivante&nbsp;: </p> 
-   <p><code>par.startTimeInHours = getDepartureTimeInHour (&startInfo) </code></p>
-
-   <p><code>vOffsetLocalUTC</code> stocke la différence en secondes entre le temps UTC et le temps local.</p>
-   <p>Par exemple, en France la valeur est donc de 3600 ou de 7200, selon l'heure d'été ou d'hiver <p>
-   <p>Il s'obtient par l'appel à la fonction suivante&nbsp;:<p>
-   <p><code> vOffsetLocalUTC = offsetLocalUTC () </code></p>
-
-   <p><code>theTime</code> est un double qui stocke la valeur du temps exprimée en heures après le début du grib
-   pour l'affichage de la carte météo<p>
 
 <h1 id="chap8">8. Chargement des GRIB</h1>
 
-<p>L'utilitaire <code>r3gribget</code> permet télécharger les fichiers Grib de la NOAA et de l'ECMWF.<p>
+<p>L'utilitaire <code>r3gribget</code> permet télécharger les fichiers Grib de la NOAA de l'ECMWF et de Météo France (ARPEGE et AROME).</p>
 
 <h2>Utilisation</h2>
 
-<p>Synopsys&nbsp;: 
+<p>Synopsis&nbsp;:</p>
 <pre>
 <code>r3gribget dir mode [maxStep topLat leftLon bottomLat rightLon]</code>
 
@@ -1076,9 +1354,11 @@ Example: ./r3getgrib grib 502              # METEO CONSULT Request for Wind Cent
 <p>Création de fichiers temporaires .tmp</p>
 <p>le fichier résultant se trouve dans le répertoire Grib, créé si besoin.</p>
 
+<p>Un mode auto a été introduit uniquement pour le GFS, afin d'acquérir de façon incrémentale les mises à jours successives.</p>
+
 <h2>Construction du code</h2>
 
-<p>r3gribget est écrit en langage C. Un seul fichier source&nbsp;: <code>r3gribget.c</code>
+<p>r3gribget est écrit en langage C. Un seul fichier source&nbsp;: <code>r3gribget.c</code></p>
 
 <p>La bibliothèque curl est utilisée pour le téléchargement des fichiers Grib.</p>
 
@@ -1096,7 +1376,7 @@ Example: ./r3getgrib grib 502              # METEO CONSULT Request for Wind Cent
 
 wgrib2 : cet utilitaire permet notamment d'extraire un sous ensemble d'un fichier Grib. Il est utilisé dans le cas des téléchargement web sur les sites open data de l'ECMWF et de Météo France. Si non installé, le logiciel fonctionne soit avec la NOAA (fichiers GFS) et avec Meteo Consult..
 
-   <p>RCube utilise maintenant wgrib2 (abandon définitif de CDO qui n'est pas compatible Arpege) au travers de la commande extrayant une région.<p>
+   <p>RCube utilise maintenant wgrib2 (abandon définitif de CDO qui n'est pas compatible Arpege) au travers de la commande extrayant une région.</p>
 
 <pre><code>
 wgrib2 input.grib -small_grib lonLeft:lonRight latMin:latMax output.grib
@@ -1123,17 +1403,38 @@ sudo apt install libgfortran5 libgomp1 libgcc-s1
 wgrib2 -version
 </code></pre>
 
+<h2>Récupération des courants marins via Saildocs</h2>
+
+<p>
+Le script Python <code>gribget/sailsdoc.py</code> permet de récupérer
+les prévisions de courants marins du modèle <strong>RTOFS</strong>
+via le service <strong>Saildocs</strong>.
+</p>
+
+<p>
+Il complète le téléchargement des fichiers GRIB météorologiques.
+Le script interroge Saildocs pour une zone géographique et une période
+données, puis récupère les composantes ucurr et vcurr des courants marins.
+</p>
+
+<p>
+Les données sont enregistrées au format GRIB pour être exploitées
+par le serveur RCube et intégrées aux calculs de routage.
+Cette méthode évite le téléchargement direct des fichiers RTOFS
+complets, particulièrement volumineux.
+</p>
+
 <h1 id="chap9">9. Génération de grib</h1>
 
-<p>Un utilitaire <code>mkgrib.c</code> permet de générer un grib.
-<p>Lancement :
+<p>Un utilitaire <code>mkgrib.c</code> permet de générer un grib.</p>
+<p>Lancement&nbsp;:</p>
 <pre>
 ./mkgrib spec.yaml
 </pre>
 <code>spec.yaml</code> contient les spécifications du fichier en YAML.
 Il est possible de définir plusieurs "area".
 Chaque Area défini la zone géographique couverte (latFirst, latLast, lonFirst, lonLast) 
-et l'évolution temporelle du vent (twd en degré, tws en noeuds) et de la hauteur des vaques (w en mètres).)
+et l'évolution temporelle du vent (twd en degré, tws en noeuds) et de la hauteur des vagues (w en mètres).)
 <pre>
 # Wind specification for mkgrib.c
 ---
@@ -1147,7 +1448,7 @@ areas:
     latLast: 0
     lonFirst: -50
     lonLast: 15
-    # tmin tmax twd tws  w
+    # t twd tws  w
     winds:
       - [0, 0, 20, 0]
       - [50, 0, 20, 0]
@@ -1161,7 +1462,7 @@ areas:
     latLast: 10
     lonFirst: -40
     lonLast: -15
-    # tmin tmax twd tws  w
+    # t tmax twd tws  w
     winds:
       - [0, 180, 0, 0]
       - [240, 180, 0, 0]
@@ -1312,21 +1613,20 @@ sudo netstat -tulnp | grep 808
 <pre>
 for i in {1..20}; do curl https://rcube.ddns.net/post-api/ -d "type=0"; sleep 0.5; done
 </pre>  
-<p> Permet aussi de vérifier le round robin entre ports 8080, 8081...</p>
+<p>Permet aussi de vérifier le round robin entre ports 8080, 8081...</p>
 
-<p>
-Pour pouvoir se déconnecter du serveur, le lancer avec la commande <code>r3launch</code> qui contient&nbsp;:</p>
+<p>Pour pouvoir se déconnecter du serveur, le lancer avec la commande <code>r3launch</code> qui contient&nbsp;:</p>
 <pre>
 #!/bin/bash
-nohup /home/rr/rcube/r3server 8080 /home/rr/rcube/par/routing.par &gt; /home/rr/rcube/r3server_8080.log 2&gt;&amp;1 &amp;
-nohup /home/rr/rcube/r3server 8081 /home/rr/rcube/par/routing.par &gt; /home/rr/rcube/r3server_8081.log 2&gt;&amp;1 &amp;
+nohup /home/rr/rcube/r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3server_8080.log 2&gt;&amp;1 &amp;
+nohup /home/rr/rcube/r3server 8081 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3server_8081.log 2&gt;&amp;1 &amp;
 </pre>
 
 <p>Note: chemins absolus requis </p>
 
-<p>nohup empêche le processus d'être stoppé lors de la déconnexion.
-<p>&amp; exécute le processus en arrière-plan.
-<p>&gt; r3server.log 2&gt;&amp;1 redirige les sorties standard et d'erreur vers un fichier r3server.log.
+<p>nohup empêche le processus d'être stoppé lors de la déconnexion.</p>
+<p>&amp; exécute le processus en arrière-plan.</p>
+<p>&gt; r3server.log 2&gt;&amp;1 redirige les sorties standard et d'erreur vers un fichier r3server.log.</p>
 
 <h3> Vérifier que le serveur marche </h3>
 <pre>
@@ -1344,8 +1644,7 @@ PID est le process ID rendu par la commande ps ou pgrep vue au dessus.
 
 <h2> Chargement des grib </h2>
 
-<p>Mettre dans la crontable la commande
-<code>r3gribget </code>avec les bons paramètres.</p>
+<p>Mettre dans la crontable la commande <code>r3gribget </code>avec les bons paramètres.</p>
 <pre>
 15 1,7,13,19 * * * /home/rr/rcube/r3gribget /home/rr/rcube/grib 1 384 60 -60 -60 20 &gt;&gt; /home/rr/rcube/r3gribget.log 2&gt;>&1 && /home/rr/rcube/r3init # NOAA
 30 4,10,16,22 * * * /home/rr/rcube/r3gribget /home/rr/rcube/grib 500 &gt;&gt; /home/rr/rcube/r3gribget.log  2&gt;&1 # Meteoconsult Wind
@@ -1377,14 +1676,14 @@ PID est le process ID rendu par la commande ps ou pgrep vue au dessus.
 
 </pre>
 
-<h3> Vérifier la planification </h3>
+<h3>Vérifier la planification </h3>
 <pre>
 crontab -l
 </pre>
 
-<h2> Réseau </h2>
-<h3> WAN </h3>
-<p> NO IP </p>
+<h2>Réseau </h2>
+<h3>WAN </h3>
+<p>NO IP </p>
 <ul>
 <li> rene.rigault@wanadoo.fr</li>
 <li> rcube.ddns.net</li>
@@ -1409,7 +1708,7 @@ crontab -l
   <ol>
     <li>Le client appelle l'API avec Basic Auth.</li>
     <li>NGINX vérifie les identifiants dans <code>/etc/nginx/.htpasswd</code>.</li>
-    <li>NGINX associé l’utilisateur validé au niveau et envoie <code>X-User-Level</code> au serveur C.</li>
+    <li>NGINX associe l’utilisateur validé au niveau et envoie <code>X-User-Level</code> au serveur C.</li>
     <li>Le serveur C autorise ou refuse selon <code>X-User-Level</code>.</li>
   </ol>
 
@@ -1434,163 +1733,79 @@ crontab -l
   </ul>
 
 
-<h1 id="chap12">11. Comportements bizarres</h1>
+<h1 id="chap12">12. Comportements bizarres</h1>
 
 Pour fonctionner sans NGINX (en local) et éviter les erreurs CORS&nbsp;:
 <ul>
-<li>Mettre dans <code>par/routing.par</code> AUTHENT = 0 (ou enlever la ligne AUTHENT).</li>
+<li>Mettre dans <code>par/routing.yaml</code> AUTHENT = 0 (ou enlever la ligne AUTHENT).</li>
 <li>Eviter d'envoyer dans le fetch l'authentication header. 
 Pour cela dans <code>r3param.js</code> mettre userID = &ldquo; &rdquo; et password = &ldquo; &rdquo;.</li> 
 </ul>
 
-<h1 id="Annexe1">Annexe 1, ServeurGPS et AIS</h1>
+<h1 id="Annexe1">Annexe 1, Acquisition GPS et AIS</h1>
+<h2>Architecture</h2>
+<p>Le module <code>nmea.c</code> et son interface <code>nmea.h</code> sont intégrés à r3server. Aucun serveur AIS indépendant ni gpsd n’est nécessaire. En mode LOCAL, le navigateur et le serveur embarqué fonctionnent sans Internet ni Nginx.</p>
+<pre>GPS USB (NMEA RMC) ──┐
+                     ├── r3server / nmea.c ── HTTP POST 18 / 19 ── navigateur
+AIS USB (AIVDM) ─────┘</pre>
+<h2>Configuration Linux</h2>
+<p>Matériel testé : GPS USB u-blox 7 ; récepteur AIS double canal Matsutec AR-10 USB.</p>
+<pre>lsusb
+ls -l /dev/ttyUSB* /dev/ttyACM*
+sudo usermod -aG dialout $USER</pre>
+<p>Fermer puis rouvrir la session après modification du groupe. Les noms des ports peuvent changer au branchement ; vérifier aussi /dev/serial/by-id/.</p>
+<p>Dans <code>par/routing.yaml</code> :</p>
+<pre>NMEA: /dev/ttyACM0 13  # B9600, GPS
+NMEA: /dev/ttyUSB0 15  # B38400, AIS</pre>
+<p>13 et 15 sont les indices de vitesse Linux utilisés par le code, et non les débits en bauds. Sans ligne NMEA, l’acquisition est désactivée. Ne configurer ces ports que sur le serveur embarqué.</p>
+<p>Pour vérifier les trames, serveur arrêté :</p>
+<pre>stty -F /dev/ttyACM0 9600 raw -echo
+cat /dev/ttyACM0
+# Ctrl+C
+stty -F /dev/ttyUSB0 38400 raw -echo
+cat /dev/ttyUSB0</pre>
+<p>Ne pas laisser cat lire le même port que r3server. Lancer ensuite normalement <code>./r3server 8080</code>.</p>
+<h2>Implémentation</h2>
+<p>Un thread par port (<code>getNmea()</code>) lit les trames, vérifie leur checksum et tente une reconnexion après une erreur. Les données partagées GPS et AIS sont protégées par mutex. <code>gpsToJson()</code> et <code>aisToJson()</code> alimentent les requêtes 18 et 19.</p>
+<p>GPS : messages GPRMC et GNRMC. AIS : messages AIVDM de types 1, 2, 3 (classe A), 18 et 19 (classe B), 5 et 24 (données statiques). Les fragments sont assemblés si nécessaire. Les informations sont fusionnées par MMSI dans une table de 1024 entrées. Les données statiques seules ne rendent pas une cible visible et ne rafraîchissent pas l’âge de sa position. Au-delà de 600 secondes sans position, la cible n’est plus renvoyée.</p>
 
-<h2>Introduction</h2>
-   <p> Côté client, il est possible d'installer un petit module ou plugin permettant de disposer des informations AIS et GPS.<p>
-
-	<p>La lecture des données se fait directement sur l’interface USB, muni d'un ou plusieurs capteurs (AIS et/ou GPS).
-	Cette méthode fonctionne sous Windows comme sous Unix et Mac OS.</p>
-
-<h2>Gestion des ports USB pour AIS et GPS</h2>
-
-<h3>Identitication des ports</h3>
-<code>ls -l /dev/tty/USB* /dev/ttyACM*</code>
-<h3>S'ajouter au groupe Dialout</h3>
-<code>sudo usermod -aG dialout $USER</code>
-<h3>Ouvrir le port en mode commande</h3>
-<code>cat /dev/ttyUSB0</code>
-<p>Redémarrer si les droits ne sont pas mis à jour.</p>
-
-<p>Sous Unix et Mac OS, s’assurer que le port a les droits
-	nécessaires. Pour ce faire, passer la commande&nbsp;:</p> 
-<pre><code>sudo chmod 666 /dev/ttyACM0.</code></pre>
-<pre><code>sudo chmod 666 /dev/ttyUSB0.</code></pre>
-
-   <p class="warning"> Attention&nbsp;:
-   Le bon fonctionnement peut nécessiter la déconnexion
-   physique de l’interface USB, sa reconnexion, le passage de la
-	commande changeant les droits d’accès et le relancement de
-	l’application.</p>
-
-<h2>Lancement du serveur </h2>
-   <code>./aisgpsserver &lt;port&gt; [fichierParametres]</code>
-   <p>Utiliser un port non déjà occupé. <p>
-   <code>./aisgpsserver 8090</code>
-   <p><code>param.par</code> est le nom du fichier paramètres par défaut.</p>
-
-   <p>Le fichier <code>midcodes.csv</code> permet de traduire les premiers chiffres du MMSI en nom de pays, code ISO et emoticon du drapeau.</p>
-	<p>Les ports utilisés doivent être spécifiés dans le fichier paramètres<p>
-
-   <p>Exemple de fichier paramètres sous Unix&nbsp;:</p>
-<pre><samp>
-DESC:            AIS GPS parameters.                        # optionnel
-MID_COUNTRY:     /home/rr/routing/geo/midcodes.csv          # optionnel pour traduction mid code en country
-NMEA:            /dev/ttyACM0 13                            # 13 pour 9600 bauds
-NMEA:            /dev/ttyUSB0 15                            # 15 pour 38400 bauds
-SPECIAL:         1                                          # optionnel, permet d'avoir des navires de test AIS
-</samp> </pre>
-
-   <p>Sous Windows, la difficulté est de repérer les noms des ports série COM3, COM4…<p>
-   <p>La vitesse est donnée explicitement&nbsp;:</p>
-<pre><samp>
-NMEA: COM3 9600
-NMEA: COM4 38400
-
-
-</samp></pre>
-<h2>Utilisation côté client </h2>
-<p>Le logiciel client appelle de le serveur avec le mot clef "gps" ou "ais" selon les informations souhaitées </p>
-<h3>GPS</h3>
-<p>Les informations renvoyées sont&nbsp;:</p>
-<ul>
-   <li>Le temps en secondes Epoch Unix,</li>
-   <li>la latitude, la longitude en degrés décimaux et l'altitude en mètres,</li>
-   <li>la vitesse en noeuds (speed over ground) et le cap en degrés [0..360],</li>
-   <li>le nombre de satellites captés,</li>
-   <li>l'état.</li>
-</ul>
-<pre>
-curl http://localhost:8090/gps
-{
-  "time": "1744649357",
-  "lat": -0.016667,
-  "lon": -2.347094,
-  "alt m": 13.90,
-  "sog": 3.18,
-  "cog": 12.00,
-  "numSat": 4,
-  "status": "V"
-}
-</pre>
-<h3>AIS</h3>
-<p>Les informations renvoyées sont pour chaque navire&nbsp;:</p>
-<ul>
-   <li>Le nom du navire ou "_Unsupported" si message ID associé non supporté,</li>
-   <li>le dernier message ID associé au MMSI du bateau, </li>
-   <li>le pays extrait à partir du MMSI et du fichier <code>midcodes.csv</code>,</li>
-   <li>la distance minimale calculée avec le navire, en projetant sa trajectoire et le notre, </li>
-   <li>le MMSI du navire,</li>
-   <li>la latitude et la longitude en degrés décimaux,</li>
-   <li>la vitesse en noeuds et le cap du bateau en degrés [0..360], </li>
-   <li>la date (temps Epoch en secondes) de la dernière mise à jour.</li>
-</ul>
-
-<pre>
-curl http://localhost:8090/ais
-[
-   {"name": "bobo", "messageId": 3, "country": "United Kingdom;GB;🇬🇧", "mindist": 0, "mmsi": 232191800, "lat": 45.3000, "lon": -2.2000, "sog": 15.00, "cog": 315, "lastupdate": 1744706554},
-   {"name": "hello", "messageId": 0, "country": "France (Inland);FR;🇫🇷", "mindist": 0, "mmsi": 227191400, "lat": 45.2000, "lon": -2.5000, "sog": 5.00, "cog": 45, "lastupdate": 1744707094},
-   {"name": "coco", "messageId": 3, "country": "Spain;ES;🇪🇸", "mindist": 140, "mmsi": 224193900, "lat": 45.4000, "lon": -3.0000, "sog": 0.00, "cog": 180, "lastupdate": 1744707154}
-]
-
-</pre>
-
-<p>Noter que "country" comporte le nom du pays, le code ISO et le code Unicode de l'émoticon du drapeau si le fichier midcodes.csv est 
-référencé dans le fichier paramètres.</p>
-
-<h2>Construction de aisgpsserver</h2>
-<p>La GLIB est ici nécessaire.</p>
-   <table>
-      <caption>Fichiers et actions associées</caption>
-      <thead>
-      <tr>
-         <th>Fichier</th><th>Commentaire</th>
-      </tr>
-      </thead>
-      <tbody>
-         <tr>
-            <td>aisgpsserver.c</td><td>Module principal.</td>
-         </tr>
-         <tr>
-            <td>rtypes.h</td><td>Définition des constantes générales <code>#defines</code>, des 
-            <code>enum</code> et des <code>typedef</code>.</td>
-         </tr>
-         <tr>
-            <td>r3util.c</td><td>Fonctions utiles.</td>
-         </tr>
-         <tr>
-            <td>r3util.h</td><td>Interface de r3util (prototypes des fonctions externes).</td>
-         </tr>
-         <tr>
-            <td>aisgps.c</td><td>Gestion ais et gps</td>
-         </tr>
-         <tr>
-            <td>aisgps.h</td><td>Interface de engine (prototypes des fonctions externes).</td>
-         </tr>
-      </tbody>
-   </table>
-
-<p>Compilation</p>
-<code>./ccag</code>
+<h2>Surveillance des rapprochements GPS/AIS</h2>
+<p>Le calcul est réalisé dans <code>nmea.c</code>, par <code>aisCollisionCheck()</code> lors de <code>aisToJson()</code> (requête 19). Une copie du GPS est prise sous <code>gpsMutex</code> avant de verrouiller la table AIS avec <code>aisMutex</code>. Aucun thread ni type de requête supplémentaire. La surveillance dépend donc des interrogations du client.</p>
+<p>CPA (Closest Point of Approach) : distance minimale théorique ; TCPA (Time to CPA) : délai correspondant. Dans un repère local est/nord, les vitesses sont obtenues à partir du SOG et du COG (et non du cap vrai). Les positions sont extrapolées à l’instant courant selon leur âge. Pour la position relative r et la vitesse relative v, TCPA = −(r·v)/(v·v) et CPA = |r + TCPA × v|. Avec les milles et les nœuds, le délai calculé en heures est converti en secondes. Un TCPA négatif correspond à un rapprochement passé ; une vitesse relative quasi nulle rend le TCPA indéterminé.</p>
+<p>Paramètres du fichier de paramètres avec les valeurs par défaut : </p>
+<pre>AIS_CPA_WARNING: 0.5
+AIS_TCPA_WARNING: 1800
+AIS_CPA_ALARM: 0.3
+AIS_TCPA_ALARM: 900
+AIS_MAX_CPA_AGE: 60</pre>
+<table><thead><tr><th>risk</th><th>Signification</th><th>Condition avec les seuils initiaux</th></tr></thead><tbody>
+<tr><td>-1</td><td>Indéterminé</td><td>Données invalides ou trop anciennes</td></tr>
+<tr><td>0</td><td>Pas d’alerte détectée</td><td>Aucun seuil franchi</td></tr>
+<tr><td>1</td><td>Surveillance</td><td>CPA ≤ 0,5 NM et TCPA de 0 à 1800 s, ou proximité ≤ 0,5 NM</td></tr>
+<tr><td>2</td><td>Alarme</td><td>CPA ≤ 0,3 NM et TCPA de 0 à 900 s, ou proximité ≤ 0,3 NM ; prioritaire</td></tr>
+</tbody></table>
+<p>Le GPS doit être valide et âgé de 5 secondes au plus ; la limite AIS pour le calcul est distincte des 600 secondes de conservation des cibles. Les seuils sont configurables, non normatifs. La réponse utilise le tampon HTTP existant ; aucun changement de r3server.c ni de nmea.h n’est requis.</p>
+<p>Hypothèse : routes et vitesses fond constantes, approximation locale. Les distances sont calculées entre positions de référence, non entre coques. La perte de données, les navires non équipés AIS et les manœuvres limitent la prédiction. La simulation a validé les alertes orange et rouge, mais les cas limites et la réception réelle restent à tester. Ce dispositif ne remplace ni la veille ni le RIPAM.</p>
+<h2>Simulation AIS</h2>
+<pre>sudo apt install socat
+socat -d -d PTY,raw,echo=0,link=/tmp/ais-in PTY,raw,echo=0,link=/tmp/ais-out</pre>
+<p>Laisser socat actif. Remplacer temporairement la ligne AIS dans routing.yaml par :</p>
+<pre>NMEA: /tmp/ais-out 15</pre>
+<p>Relancer r3server, puis dans un autre terminal injecter le fichier de test :</p>
+<pre>while true; do cat ais-test.txt &gt; /tmp/ais-in; sleep 5; done</pre>
+<p>Vérifier les requêtes 18 et 19 avec curl, puis les symboles dans le navigateur. Arrêter la boucle pour observer le vieillissement des cibles. Restaurer le port physique après les tests. La simulation ne valide pas la réception radio réelle.</p>
+<p>Voir aussi la <a href="r3ClientTechDoc.html#chap9">documentation client GPS et AIS</a>. L’AIS est une aide à la veille, non un dispositif anticollision autonome.</p>
 
 <h1 id="Annexe2">Annexe 2, Composition de Polaires</h1>
+
+  <p>Note&nbsp;: <b>Ces scripts ne sont plus utiles car Rcube sais maintenant lire directement les fichiers ".json".</b></p>
    
-   <p> Le script <code> transpolar </code> transforme le fichier Json fourni par le dashboard de Virtual Regatta en un fichier lisible par jq.</p>  
+  <p> Le script <code> transpolar </code> transforme le fichier Json fourni par le dashboard de Virtual Regatta en un fichier lisible par jq.</p>  
    
-   <p> Le script <code> saillist</code> ou <code>list</code> liste les voiles décrites dans le fichier json en question.</p>  
+  <p> Le script <code> saillist</code> ou <code>list</code> liste les voiles décrites dans le fichier json en question.</p>  
    
-   <p> Le script <code> jstocsv  </code> basé sur jq transforme la structure Json fournie par le dashboard Virtual Regatta (après transformation avec transpolar) 
-   en n fichiers CSV.<p>
+  <p> Le script <code> jstocsv  </code> basé sur jq transforme la structure Json fournie par le dashboard Virtual Regatta (après transformation avec transpolar) 
+   en n fichiers CSV.</p>
 
 <h2>composepol</h2>
 
@@ -1603,13 +1818,13 @@ référencé dans le fichier paramètres.</p>
 
 <h3>Lancement de composepol</h3>
 <code>./composepol -c file1 file2 file3 ...</code>
-<p>L'ordre est important. Le fichier VRespol.sailpol contient une matrice dont chaque cellule a la valeur&nbsp;:
+<p>L'ordre est important. Le fichier VRespol.sailpol contient une matrice dont chaque cellule a la valeur&nbsp;:</p>
 <ul>
    <li>1 pour les valeurs extraites de file 1,</li>
    <li>2 pour les valeurs extraites de file 2,</li>
    <li>...</li>
 </ul>
-<p>La convention généralement adoptée est&nbsp;:<p>
+<p>La convention généralement adoptée est&nbsp;:</p>
 <table>
    <caption>No, Acronymes et signification associée</caption>
    <thead><tr>
@@ -1665,8 +1880,8 @@ référencé dans le fichier paramètres.</p>
 
 <h2> Cas des fichiers Meteoconsult</h2>
 
-<p> La version sans ECCCODES nécessite de traiter les fichiers Meteoconsult de façon à obtenir un format non compressé</p>
-<p> La commande wgrib adaptée est automatiquement gérée par <code>r3gribget</code> dans la fonction <code>uncompress</code>&nbsp;:
+<p>La version sans ECCCODES nécessite de traiter les fichiers Meteoconsult de façon à obtenir un format non compressé</p>
+<p>La commande wgrib adaptée est automatiquement gérée par <code>r3gribget</code> dans la fonction <code>uncompress</code>&nbsp;:</p>
 <pre>
 /*! Uncompress Grib file received from METOCONSULT to Template 5.0 */
 static bool uncompress (const char *in, const char *out) {
@@ -1687,7 +1902,7 @@ static bool uncompress (const char *in, const char *out) {
 
 <h3>Installation de grb1to2</h3>
 
-<p>Ce script NOAA convertit GRIB1→GRIB2 en s’appuyant sur wgrib (GRIB1) + wgrib2.<p>
+<p>Ce script NOAA convertit GRIB1→GRIB2 en s’appuyant sur wgrib (GRIB1) + wgrib2.</p>
 
 <pre>Installer/Compiler wgrib (GRIB1) :
 
@@ -1707,7 +1922,7 @@ chmod +x grb1to2.p
 </pre>
 
 <h3>Enchaînement avec simple packing </h3>
-<p> Le script bash <code> grib1togrib2</code> prend un entrée un fichier saildoc et produit en sortie un fichier lisible
+<p> Le script bash <code> grib1togrib2</code> prend en entrée un fichier saildoc et produit en sortie un fichier lisible
 par la version sans ECCOES de Rcube.</p>
 
 <pre>
@@ -1762,6 +1977,8 @@ rr@rcube:~/rcube$ ./launch
 
 <h2>Liens </h2>
 
+<p> <a href= "Simulation_AIS.md">Simulateur AIS</a></p>
+<p> <a href= "2026EvolutionTechniques.md">Evolutions 2025-2026</a></p>
 <p> <a href= "dox/html/index.html">Doxygen Doc</a></p>
 <p><a href= "docpar.txt">Documentation sur les paramètres</a></p>
 <p><a href= "https://rcube.ddns.net/r3files.html">Tous Fichiers sur serveur</a></p>
@@ -1772,7 +1989,6 @@ rr@rcube:~/rcube$ ./launch
 <p><a href="https://nomads.ncep.noaa.gov/">Fichiers Grib NOAA</a></p>
 <p><a href="https://data.ecmwf.int/">Fichiers Grib ECMWF</a></p>
 <p><a href="https://meteo.data.gouv.fr/">Fichiers Grib Météo France</a></p>
-<p><a href="https://marine.meteoconsult.fr/services-marine/fichiers-grib">Fichiers Grib Meteo consult</a></p>
 
 </div> <!-- notes -->
 </div> <!-- container -->

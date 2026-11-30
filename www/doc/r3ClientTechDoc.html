@@ -2,26 +2,35 @@
 
 <html lang="en">
 <head>
-<meta charset="utf-8"/>
-<title>RCube</title>
-<link href="favicon.ico" rel="icon" type="image/ico"/>
-<link href="r3help.css" rel="stylesheet" type="text/css"/>
+<meta charset="utf-8">
+<title>RCube — Client Technical Documentation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/ico" href="favicon.ico">
+<link href="r3help.css" rel="stylesheet" type="text/css">
 </head>
 <body>
 <header>
 <div class="container">
 <div class="menu"></div>
-<span class="titlename">Rcube</span>
+<span class="titlename">RCube</span>
 </div>
-<hr/>
+<hr>
 </header>
 <div class="container">
 <div class="menu">
 <h2>Table of Contents </h2>
 <a href="#chap1">1. Introduction</a>
-<a href="#chap2">2. Documentation</a>
-<a href="#chap3">3. Files</a>
-<p></p>
+<a href="#chap2">2. Maps</a>
+<a href="#chap3">3. Documentation</a>
+<a href="#chap4">4. Files</a>
+<a href="#chap5">5. Configuration and initialization</a>
+<a href="#chap6">6. Server communication</a>
+<a href="#chap7">7. Routing and weather tools</a>
+<a href="#chap8">8. Developer tools</a>
+<a href="#chap9">9. GPS and AIS</a>
+<a href="#chap10">10. GPS track management</a>
+<a href="#Annex">Annex: GeoJSON files</a>
+
 <table>
 <caption>Acronyms and associated meaning</caption>
 <thead>
@@ -31,16 +40,16 @@
 </thead>
 <tbody>
 <tr>
-<td>ECMWF</td><td>European Centre for <br/>Medium-Range Weather Forecasts</td>
+<td>ECMWF</td><td>European Centre for <br>Medium-Range Weather Forecasts</td>
 </tr>
 <tr>
 <td>GFS</td><td>Global Forecast System</td>
 </tr>
 <tr>
-<td>GRIB</td><td>General Regularly-distributed <br/>Information in Binary</td>
+<td>GRIB</td><td>General Regularly-distributed <br>Information in Binary</td>
 </tr>
 <tr>
-<td>NOAA</td><td>National Oceanic and Atmosphere <br/>Administration</td>
+<td>NOAA</td><td>National Oceanic and Atmospheric <br>Administration</td>
 </tr>
 <tr>
 <td>AWA</td><td>Apparent Wind Angle</td>
@@ -70,16 +79,55 @@
 <tr>
 <td>VMG</td><td>Velocity Made Good</td>
 </tr>
-</tr></tr></tbody>
+<tr>
+<td>AIS</td><td>Automatic Identification System</td>
+</tr>
+<tr>
+<td>CPA</td><td>Closest Point of Approach</td>
+</tr>
+<tr>
+<td>GNSS</td><td>Global Navigation Satellite System</td>
+</tr>
+<tr>
+<td>GPS</td><td>Global Positioning System</td>
+</tr>
+<tr>
+<td>JSON</td><td>JavaScript Object Notation</td>
+</tr>
+<tr>
+<td>MMSI</td><td>Maritime Mobile Service Identity</td>
+</tr>
+<tr>
+<td>NM</td><td>Nautical Mile</td>
+</tr>
+<tr>
+<td>NMEA</td><td>National Marine Electronics Association</td>
+</tr>
+<tr>
+<td>OSM</td><td>OpenStreetMap</td>
+</tr>
+<tr>
+<td>RMC</td><td>Recommended Minimum Specific GNSS Data</td>
+</tr>
+<tr>
+<td>SVG</td><td>Scalable Vector Graphics</td>
+</tr>
+<tr>
+<td>TCPA</td><td>Time to Closest Point of Approach</td>
+</tr>
+<tr>
+<td>VHF</td><td>Very High Frequency</td>
+</tr>
+</tbody>
 </table>
 </div> <!-- menu -->
 <div class="main">
 <h1 id="chap1">1. Introduction</h1>
 
 <p>The RCube client is a standard web front end built with HTML, CSS, and JavaScript. 
-Most of the application logic is written in JavaScript and communicates with the server through a JSON API using native fetch.</p>
+The entry point is <code>index.html</code>, which defines the menus, map container, animation controls and status bar. The client uses classic JavaScript scripts sharing global state. Routing calculations and GRIB processing are performed by the C server; the client sends HTTP requests and displays the results.</p>
 
-<p>A C plugin named <code>aisgpsserver</code> is available on the server side to retrieve AIS and GPS information (see the server technical annex for details).</p>
+<p>GPS and AIS data are acquired directly by the embedded r3server through NMEA serial ports (see the server technical annex).</p>
 
 <p>The client uses the following libraries:</p>
 
@@ -87,21 +135,33 @@ Most of the application logic is written in JavaScript and communicates with the
 <li>Windy API for the meteorological basemap (built on Leaflet).</li>
 <li>SweetAlert2 for dialogs, alerts, and table-like inputs.</li>
 <li>Plotly for data visualization and charts.</li>
-<li>Fontawesome icon library.</li>
+<li>Font Awesome icon library.</li>
 </ul>
 
 <p>Notes &amp; Recommendations:</p>
-<p> Use a modern browser (ES2018+) so modules and fetch work reliably.</p>
+<p> Use a modern browser supporting the Fetch API and current JavaScript syntax.</p>
 <p>Windy / Leaflet layers may require Internet access and valid API keys.</p>
 
-<h1 id="chap2">2. Documentation</h1>
+<h1 id="chap2">2. Maps</h1>
+
+<p>Three map modes are defined by <code>MAP_MODE</code> in <code>r3.js</code> and selected through <code>mapMode</code>.</p>
+<ul>
+  <li>0 — WINDY: online Windy map and weather visualization.</li>
+  <li>1 — OSM: OpenStreetMap with OpenSeaMap overlays; wind is displayed using wind barbs.</li>
+  <li>2 — LOCAL: local GeoJSON map and wind barbs (see annex).</li>
+</ul>
+<p>WINDY and OSM require access to external map services. LOCAL does not require an external map provider, but routing still requires access to the RCube server.</p>
+<p>For OSM, use <code>https://tile.openstreetmap.org/{z}/{x}/{y}.png</code> with linked OpenStreetMap copyright attribution. Access the application through HTTP or HTTPS (e.g. <code>http://localhost:8080/</code> onboard); opening HTML directly with file:// may cause tile HTTP 403 errors due to missing Referer. OSM still requires Internet access.</p>
+<p><code>chooseMapMode()</code> displays a SweetAlert2 dialog. <code>initMapAccordingToMode()</code> dispatches to <code>loadWindyAndInit()</code>, <code>initMapOSM()</code> or <code>initMapGeoJson()</code>. Common initialization is performed by <code>additionalInit()</code>.</p>
+
+<h1 id="chap3">3. Documentation</h1>
 <p>The documentation consists of:</p>
 <ul>
 <li>The HTML/CSS files you are reading, stored in the directory <code>www/doc</code>,</li>
 <li>documentation generated by the command <code>jsdoc *.js</code></li>
 </ul>
-<h1 id="chap3">3. Files</h1>
-<h2>html and css </h2>
+<h1 id="chap4">4. Files</h1>
+<h2>HTML and CSS</h2>
 <table>
 <caption>Files and actions</caption>
 <thead>
@@ -111,7 +171,10 @@ Most of the application logic is written in JavaScript and communicates with the
 </thead>
 <tbody>
 <tr>
-<td>r3.html or index.html</td><td>Entry point. Menu definitions</td>
+<td>index.html</td><td>Entry point. Menu definitions</td>
+</tr>
+<tr>
+<td>test.html</td><td>API testing</td>
 </tr>
 <tr>
 <td>Er3help.html</td><td>User Help in English</td>
@@ -132,20 +195,21 @@ Most of the application logic is written in JavaScript and communicates with the
 <td>r3help.css</td><td>CSS for Er3help.html, Fr3help.html, r3ServerTechDoc.html and r3ClientTechDoc.html.</td>
 </tr>
 <tr>
-<td>r3par.css</td><td>CSS for r3par.js, imported via r3.html.</td>
+<td>r3par.css</td><td>CSS for r3par.js, loaded by index.html.</td>
 </tr>
 <tr>
-<td>launch.css</td><td>CSS for launch.js, imported via r3.html.</td>
+<td>launch.css</td><td>CSS for launch.js, loaded by index.html.</td>
 </tr>
 <tr>
-<td>polygon.css</td><td>CSS for polygon.js, imported via r3.html.</td>
+<td>polygon.css</td><td>Styles for polygon management; not directly loaded by index.html.</td>
 </tr>
 <tr>
-<td>stamina.css</td><td>CSS for stamina.js, imported via r3.html.</td>
+<td>stamina.css</td><td>CSS for stamina.js, loaded by index.html.</td>
 </tr>
 </tbody>
 </table>
 <h2>JavaScript files</h2>
+<p>Application scripts are located in <code>js/</code>, styles in <code>css/</code>, third-party libraries in <code>lib/</code> and technical documentation in <code>doc/</code>. The script loading order is defined in <code>index.html</code>; it matters because the scripts share global variables.</p>
 <table>
 <caption>Files and actions</caption>
 <thead>
@@ -155,37 +219,37 @@ Most of the application logic is written in JavaScript and communicates with the
 </thead>
 <tbody>
 <tr>
-<td>r3.js</td><td>Main application code.</td>
-</tr>
-<tr>
-<td>r3param.js</td><td>Global parameters to adjust.</td>
-</tr>
-<tr>
-<td>r3par.js</td><td>Parameters UI. Associated with r3par.css.</td>
-</tr>
-<tr>
-<td>aisgps.js</td><td>AIS and GPS handling. To be used with the C plugin <code>aisgpsserver</code>.</td>
+<td>aisgps.js</td><td>AIS and GPS handling through RCube API requests 18 and 19.</td>
 </tr>
 <tr>
 <td>feedback.js</td><td>User feedback submission.</td>
 </tr>
 <tr>
-<td>filedump.js</td><td>File fump management.</td>
+<td>filedump.js</td><td>File dump management.</td>
+</tr>
+<tr>
+<td>init.js</td><td>Map mode selection, map initialization, port display and common initialization.</td>
 </tr>
 <tr>
 <td>launch.js</td><td>Routing launch dialog.</td>
 </tr>
 <tr>
+<td>launchVR.js</td><td>Routing launch dialog in Virtual Regatta mode.</td>
+</tr>
+<tr>
 <td>marks.js</td><td>Marks coming from Virtual Regatta dashboard Management.</td>
 </tr>
 <tr>
-<td>meters.js</td><td>Mesurement on map (orthodromic and cap).</td>
+<td>meters.js</td><td>Distance and bearing measurements on the map (great-circle navigation).</td>
 </tr>
 <tr>
-<td>polygon.js</td><td>Manage polygons for forbidden zones.</td>
+<td>polygons.js</td><td>Manage polygons for forbidden zones.</td>
 </tr>
 <tr>
-<td>ports.js</td><td>List of ports for tides.</td>
+  <td>ports4tide.js</td><td>Define <code>const ports4tide</code> (List of ports for tide).</td>
+</tr>
+<tr>
+  <td>ports.js</td><td>Define <code>const port</code> (List of ports for map).</td>
 </tr>
 <tr>
 <td>r3besttime.js</td><td>Select the best departure time.</td>
@@ -195,6 +259,17 @@ Most of the application logic is written in JavaScript and communicates with the
 </tr>
 <tr>
 <td>r3grib.js</td><td>Display of GRIB metadata.</td>
+<tr>
+<td>r3.js</td><td>Core application logic, global state, routing requests, competitors, waypoints, POIs, route display, animation and persistence.</td>
+</tr>
+<tr>
+<td>r3util.js</td><td>Weather forecasts, meteograms, Windy/RCube wind comparison, authentication and server diagnostics.</td>
+</tr>
+<tr>
+<td>r3param.js</td><td>Deployment configuration, server URLs, authentication settings, Windy API key, GPS and AIS settings.</td>
+</tr>
+<tr>
+<td>r3par.js</td><td>Parameters UI. Associated with r3par.css.</td>
 </tr>
 <tr>
 <td>r3polar.js</td><td>Select, display, and export polars.</td>
@@ -203,44 +278,166 @@ Most of the application logic is written in JavaScript and communicates with the
 <td>r3routereport.js</td><td>Route display (route-gram), route export, and export of isoDesc (isochrone metadata).</td>
 </tr>
 <tr>
-<td>r3routinglaunch.js</td><td>Run the routing.</td>
-</tr>
-<tr>
-<td>r3util.js</td><td>Utilities (helpInfo, initialization).</td>
-</tr>
-<tr>
-<td>util.js</td><td>Utility for conversions and time handling.</td>
-</tr>
-<tr>
 <td>r3waypoints.js</td><td>Display waypoints and geodesic calculations (great-circle, rhumb line).</td>
+</tr>
+<tr>
+<td>showports.js</td><td>Displays ports using data from ports.js.</td>
 </tr>
 <tr>
 <td>stamina.js</td><td>Manage stamina/energy for Virtual Regatta.</td>
 </tr>
 <tr>
-<td>wind.js</td><td>Draw wind barbules when OpenStreetMap mode (not Windy) is used.</td>
+  <td>track.js</td><td>Server-side GPS track management, incremental map display and live dashboard.</td>
+</tr>
+<tr>
+<td>twa.js</td><td>Fixed-heading and TWA route simulation, display, tables and graphs.</td>
+</tr>
+<tr>
+<td>util.js</td><td>General utilities for conversions and time handling.</td>
+</tr>
+<tr>
+<td>windUtil.js</td><td>Defines wind barbs when OpenStreetMap or local mode (not Windy) is used.</td>
 </tr>
 </tbody>
 </table>
 <h2>Directory "out"</h2>
-<p>Contains the files produced by JSDoc. The entry point is <code>out/index.html</code>.<p>
+<p>Contains the files produced by JSDoc. The entry point is <code>out/index.html</code>.</p>
 <h2>Coding conventions</h2>
-<p>ESLint is used to check the code</p>
+<p>ESLint is used for static code analysis.</p>
 <p>package.json and eslint.config.js define the behavior. </p>
-</p></p></p></p></p></p></p></p></p></p></p></div> <!-- main -->
+
+<h1 id="chap5">5. Configuration and initialization</h1>
+<p>The file <code>js/r3param.js</code> contains deployment-specific settings.</p>
+<table><caption>Client configuration</caption><thead><tr><th>Parameter</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>apiUrl</code></td><td>RCube API URL.</td></tr>
+<tr><td><code>userId, password</code></td><td>Authentication settings.</td></tr>
+<tr><td><code>rCubeKey</code></td><td>Windy API key.</td></tr>
+<tr><td><code>DMSType</code></td><td>Coordinate display format.</td></tr>
+<tr><td><code>gpsActivated, aisActivated</code></td><td>Service activation flags.</td></tr>
+<tr><td><code>gpsTimer, aisTimer</code></td><td>Polling intervals in seconds; zero disables polling.</td></tr>
+<tr><td><code>clearAppState</code></td><td>Clear browser local storage at startup.</td></tr>
+<tr><td><code>marksFile</code></td><td>Virtual Regatta marks file.</td></tr>
+</tbody></table>
+<p>JavaScript configuration is visible to browser users. Do not embed privileged credentials in distributed scripts. Use HTTPS for remote authentication and restrict public API keys where supported.</p>
+<h2>Startup sequence</h2>
+<ol><li>On <code>DOMContentLoaded</code>, restore state using <code>loadAppState()</code>, or clear local storage if requested.</li><li>Select the map mode using <code>chooseMapMode()</code>.</li><li>Save the state using <code>saveAppState()</code>.</li><li>Call <code>initMapAccordingToMode()</code>. The startup exception handler selects LOCAL mode if an exception is caught.</li></ol>
+<h2>Application state persistence</h2>
+<p><code>saveAppState()</code> and <code>loadAppState()</code> in <code>r3.js</code> use browser <code>localStorage</code>.</p>
+<ul><li><code>competitors</code>: names, positions and colors.</li><li><code>polarName</code>: selected boat polar.</li><li><code>POIs</code>: serializable points of interest.</li><li><code>myWayPoints</code>: waypoints and destination.</li><li><code>mapMode</code>: selected map mode.</li><li><code>routeParam</code>: routing parameters.</li></ul>
+<p>Graphical objects and routing results are not saved by this function. Map objects are recreated during initialization.</p>
+<h1 id="chap6">6. Server communication</h1>
+<p>The <code>REQ</code> constant in <code>r3.js</code> defines symbolic request types 0 to 20. <code>buildBodyRequest()</code> constructs routing requests from the boat, waypoints, selected polars and <code>routeParam</code>. Departure time is expressed as Unix time in seconds.</p>
+<p><code>handleRequest()</code> sends an HTTP POST request to <code>apiUrl</code> with content type <code>application/x-www-form-urlencoded</code>, parses the JSON response and reports server errors. Basic authentication is added for non-local requests when a user ID is configured. Other functions implement dedicated requests, including binary GRIB services.</p>
+<p>See the <a href="r3ServerTechDoc.html">Server Technical Documentation</a> for the API specification.</p>
+<h1 id="chap7">7. Routing and weather tools</h1>
+<p>The client provides classical routing, Virtual Regatta routing, fixed-heading/TWA simulations, departure-time comparisons, competitor comparisons and route reports. Routing parameters include the weather model, polars, time step, waves, currents, forbidden zones and efficiency settings. <code>VR</code> and <code>alphaVR</code> are included in classical routing requests.</p>
+<h2>Fixed-heading and TWA simulation</h2>
+<p><code>twa.js</code> defines successive sailing segments, each with an angle, duration in seconds and <code>fromTwa</code> flag. The default segment duration is two days; the code defines a maximum duration of sixteen days.</p>
+<p><code>buildCmdFromSegments()</code> serializes the segments into the <code>cmd</code> parameter of request type 17:</p>
+<pre>cmd=90,86400,0;120,43200,1</pre>
+<p>This example specifies 24 hours at a fixed heading of 90 degrees, followed by 12 hours at a true wind angle of 120 degrees. The result is displayed on the map and in detailed tables and graphs.</p>
+<p>The VMG Route menu calls <code>launchVmgRouting()</code>; its implementation is not described here because it is not present in the supplied <code>twa.js</code>.</p>
+<h2>Weather utilities</h2>
+<ul><li><code>meteoGram()</code>: displays a weather forecast from data for a geographical position.</li><li><code>compareWind()</code>: compares Windy and RCube wind data at selected positions and times.</li><li><code>drawWind()</code>: draws a wind field.</li><li><code>fTwd()</code>: computes signed true wind direction from U and V components.</li><li><code>fTws()</code>: computes true wind speed in knots from U and V in m/s.</li></ul>
+<p>Request type 2 provides point forecasts with eight values per sample: <code>[u, v, g, w, ucurr, vcurr, twd, tws]</code>. See the server documentation for units and time sampling.</p>
+<h1 id="chap8">8. Developer tools</h1>
+<p>Press <kbd>Ctrl+D</kbd> to toggle the Developer menu. It provides wind comparison, isochrone and parameter dumps, file inspection, GPX route access, AIS diagnostics, replay, server reinitialization and port dumps. It also links to API testing and technical documentation.</p>
+
+<h1 id="chap9">9. GPS and AIS</h1>
+<h2>Configuration</h2>
+<p>Example settings in <code>r3param.js</code> for onboard use:</p>
+<pre>let apiUrl = "http://localhost:8080";
+let gpsActivated = true;
+let aisActivated = true;
+let gpsTimer = 2;
+let aisTimer = 5;</pre>
+<p>Intervals are in seconds; these are recommended values, not mandatory defaults. Disable the flags for deployments without onboard sensors. Both services use the same API URL. No separate AIS/GPS server is required.</p>
+<h2>Acquisition and display</h2>
+<p><code>additionalInit()</code> in init.js starts polling after map initialization. In aisgps.js, <code>fetchGpsPosition()</code> sends REQ.NMEA_GPS (18) and <code>fetchAisPosition()</code> sends REQ.NMEA_AIS (19), using HTTP POST. <code>showBoatPosition()</code> updates the GPS marker and removes it when the position is invalid. <code>showAisTargets()</code> maintains Leaflet markers by MMSI, updating existing markers rather than duplicating them. Missing targets are removed on a complete response; the collision-enabled client also removes non-updated markers on truncated responses.</p>
+<h2>Own boat GPS symbol</h2>
+<p><code>createGpsIcon(cog)</code> creates a 44 × 44 pixel Leaflet DivIcon with a blue SVG arrow, white outline and dashed localization circle. <code>showBoatPosition()</code> updates the icon using setIcon() at each GPS update. The anchor is centered (22,22) and zIndexOffset is 1000. The arrow rotates clockwise from north according to COG; an unavailable COG is represented by a blue dot. COG is direction of motion over ground, not heading, and may be unstable at low speed. No server or GPS JSON change is needed.</p>
+<svg width="66" height="66" viewBox="0 0 100 100"><circle cx="50" cy="50" r="35" fill="#e5f3ff" stroke="#0077dd" stroke-dasharray="4 4"/><g transform="rotate(270 50 50)"><path d="M50 12 L69 78 L50 66 L31 78 Z" fill="#0077dd" stroke="white" stroke-width="5"/><path d="M50 12 L69 78 L50 66 L31 78 Z" fill="none" stroke="#003b70" stroke-width="1.5"/></g></svg>
+<h2>AIS symbol conventions</h2>
+<table><thead><tr><th>Symbol</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L20 22 L12 17 L4 22 Z" fill="#008844" stroke="white"/></svg> Green</td><td>Class A (types 1–3).</td></tr>
+<tr><td><svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L20 22 L12 17 L4 22 Z" fill="#2266CC" stroke="white"/></svg> Blue</td><td>Class B (types 18–19).</td></tr>
+<tr><td><svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2 L20 22 L12 17 L4 22 Z" fill="#888888" stroke="white"/></svg> Grey</td><td>Position older than 60 seconds, regardless of class.</td></tr>
+<tr><td>Oriented triangle</td><td>True heading if available; otherwise COG when SOG is positive and COG is available.</td></tr>
+<tr><td><svg width="26" height="26" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="#008844" stroke="white"/></svg> Circle</td><td>No usable orientation.</td></tr>
+</tbody></table>
+<p>Targets disappear after 600 seconds without a position update, on the next complete polling response. No permanent labels or motion vectors are displayed. Clicking a target opens its information popup. <code>aisDump()</code> provides a diagnostic table of AIS targets.</p>
+<h2>Collision monitoring</h2>
+<p>The server supplies distance and CPA in nautical miles, TCPA in seconds, risk and collisionValid in the existing AIS response. The client does not recompute collision predictions. <code>aisRisk()</code> treats missing or invalid collision data as Unknown.</p>
+<table><thead><tr><th>Risk</th><th>Map</th><th>Dump</th></tr></thead><tbody>
+<tr><td>-1 — Unknown</td><td>Usual symbol, no risk halo</td><td>Unknown</td></tr>
+<tr><td>0 — No alert</td><td>Usual symbol</td><td>No alert</td></tr>
+<tr><td>1 — Watch</td><td><svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="none" stroke="#E08000" stroke-width="2.5"/><path d="M15 6 L21 24 L15 20 L9 24Z" fill="#008844"/></svg> Steady orange halo</td><td>Orange row</td></tr>
+<tr><td>2 — Alarm</td><td><svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="none" stroke="#CC0000" stroke-width="2.5"/><path d="M15 6 L21 24 L15 20 L9 24Z" fill="#008844"/></svg> Flashing red halo</td><td>Red row</td></tr>
+</tbody></table>
+<p><code>createAisIcon()</code> preserves the AIS class color and shape. <code>aisAlarmStyle()</code> installs a one-second CSS animation once (disabled for reduced-motion preference). <code>aisPopupContent()</code> and <code>aisDump()</code> display distance, CPA, TCPA in minutes and risk. Null values are displayed as a dash; negative TCPA is displayed as Passed. The dump is a snapshot, sorted by alarm, watch, unknown, then no alert, and by non-negative TCPA within each group.</p>
+<p>Red and orange halos and simultaneous alerts were verified using simulated GPS and AIS. Loss of GPS, stale data and other edge cases remain to be validated. No alert is not a guarantee of safety.</p>
+<p>GPS and AIS acquisition works offline in LOCAL mode. See the <a href="r3ServerTechDoc.html#Annexe1">server documentation</a> for serial configuration, JSON fields and simulation. AIS does not replace a proper navigational watch.</p>
+
+<h1 id="chap10">10. GPS track management</h1>
+<h2>Architecture and initialization</h2>
+<p>Unlike a calculated route, a GPS track describes the actual voyage. The C server records valid NMEA GPS positions in CSV files independently of the browser. Only one track can be active at a time. Closing the browser does not stop recording. The former client-side GPS point accumulation in <code>aisgps.js</code> and the legacy <code>trace.js</code> are replaced by <code>track.js</code>.</p>
+<ul><li><code>r3.js</code>: defines <code>REQ.TRACK = 20</code>.</li><li><code>index.html</code>: loads <code>js/track.js</code> and provides the <code>trackMenu</code> button calling <code>trackManage()</code>.</li><li><code>init.js</code>: calls <code>trackInit()</code> after map initialization. Polling is independent of the GPS/AIS display flags.</li><li><code>r3.css</code>: dashboard presentation, responsive statistics grid and enabled/disabled button styles.</li></ul>
+<h2>Server requests</h2>
+<p><code>trackRequest()</code> and <code>trackPost()</code> send form-encoded POST requests to <code>apiUrl</code>, with a five-second timeout and HTTP/JSON error handling. <code>trackList()</code> uses request 6 with <code>dir=track</code> and retains valid CSV file names.</p>
+<table><thead><tr><th>Action (type=20)</th><th>Parameters</th><th>Purpose</th></tr></thead><tbody>
+<tr><td>start</td><td>file (optional)</td><td>Create a track; blank name selects an automatic UTC name.</td></tr>
+<tr><td>status</td><td>—</td><td>Active state and statistics.</td></tr>
+<tr><td>pause / resume / stop</td><td>file for reopening an inactive track with resume</td><td>Control recording. Stop closes the already saved file.</td></tr>
+<tr><td>points</td><td>file, from</td><td>Read a page of recorded points.</td></tr>
+<tr><td>rename</td><td>file, newFile</td><td>Rename an inactive track.</td></tr>
+<tr><td>delete</td><td>file</td><td>Delete an inactive track.</td></tr>
+</tbody></table>
+<p>See the <a href="r3ServerTechDoc.html#trackAPI">server API specification</a> for JSON fields and validation rules.</p>
+<h2>Map display and polling</h2>
+<p><code>trackInit()</code> starts <code>trackRefresh()</code> immediately and every five seconds. <code>trackBusy</code> prevents overlapping operations. The menu shows a red recording indicator or a pause symbol; idle displays Track. On reload, the active track is automatically retrieved from the server.</p>
+<p><code>trackLayers</code> is a Map indexed by CSV file name. Each entry contains a Leaflet polyline (orange, 2 pixels, opacity 0.8), its segments and the next read offset. <code>trackShow()</code> requests only missing points, following <code>next</code> and <code>more</code> (up to 20 pages per call, up to 2000 points per server page). Each point is <code>[time, lat, lon, cog, sog, segment]</code>. A change of segment starts a separate polyline part, avoiding a straight line across an interruption. Multiple tracks can be visible. <code>trackHide()</code> removes only the map layer; <code>trackHidden</code> prevents automatic redisplay of a manually hidden active track during the current browser session.</p>
+<h2>Track dashboard</h2>
+<p><code>trackManage()</code> opens a SweetAlert2 dialog with Start, Pause, Resume and Stop controls, enabled according to the server state. The file list offers visibility checkboxes and reopen, rename and delete actions. Deletion requires confirmation. The active file cannot be renamed or deleted. Reopening an old file requires no other active track and creates a new segment. The dialog is reopened after an action and <code>trackDashboardUpdate()</code> refreshes its statistics during polling.</p>
+<p>The dashboard displays state, file name, distance (NM), duration (last recorded GPS time minus first recorded GPS time, including intervening pauses), point count, average and maximum recorded SOG (knots), and minimum sampling interval (seconds). These are active-track statistics, not a historical report. After Stop the active statistics are cleared.</p>
+<h2>Minimum displacement filter</h2>
+<p>The agreed server refinement uses a fixed <code>TRACK_MIN_DIST</code> of 5 metres and the existing <code>orthoDist()</code> function. Except for the first point of a segment, a point is retained only when both the configured sampling interval and the minimum displacement from the last recorded point are reached. GPS reception gaps must be detected separately from recording gaps. No new YAML parameter or client/API change is needed. The point count and displayed duration may remain unchanged while stationary; the mean SOG is a sample mean, not a time-weighted mean. GPS jitter can still produce points at berth. This refinement remains to be verified with stationary and moving GPS tests.</p>
+<h2>Validation and limitations</h2>
+<p>Server actions and the client dashboard have been tested with simulated GPS. Onboard and smartphone tests, and the new displacement filter, remain to be validated. GPX export and historical statistics are not implemented in this Track module.</p>
+
+<h1 id="Annex">Annex: GeoJSON files</h1>
+
+<p>LOCAL mode uses GeoJSON files.</p>
+
+<h2>Map</h2>
+<p>The map is generated from a shapefile.</p>
+
+<pre>
+ogr2ogr -f GeoJSON \
+  land_europe_w_clip.geojson \
+  land_polygons.shp \
+  -clipsrc -20 35 2 55
+</pre>
+
+<h2>Ports</h2>
+
+<p>Ifremer provides a list of French maritime ports.</p> 
+
+<p><a href="https://sextant.ifremer.fr/geonetwork/srv/api/records/5498d7d1-1fee-4bcf-a0aa-9c57fd29d667">Ifremer port dataset</a></p>
+
+</div> <!-- main -->
 <div class="notes">
 <h2>Links </h2>
 <p><a href="../out/index.html">JSDoc</a></p>
 <p><a href="https://api.windy.com/map-forecast/docs">Windy API</a></p>
 <p><a href="https://leafletjs.com/">Leaflet Library</a></p>
 <p><a href="https://sweetalert2.github.io/">SweetAlert2 (swal2)</a></p>
-<p><a href="https://plotly.com/">Plotly</a></p>
-<p><a href="https://fontawesome.com/start/">Fontawesome</a</p>
+<p><a href="https://plotly.com/">Plotly</a></p> 
+<p><a href="https://fontawesome.com/start/">Font Awesome</a></p>
 </div> <!-- notes -->
 </div> <!-- container -->
-<hr/>
+<hr>
 <footer>
-René Rigault, 2025
+René Rigault, 2025–2026
 </footer>
 </body>
 </html>

@@ -75,11 +75,15 @@
 <p>When computing the next isochrone, <samp>RANGE_COG</samp> defines the span (−90° to +90°) relative to the direct course to the destination; <samp>COG_STEP</samp> defines the angular granularity (e.g., 5°).</p>
 
 <h1 id="chap2">2. Interface</h1> 
-
 <h2 id="chap2Fond">Basemap</h2>
-<p>The route is displayed over a basemap: either <b>Windy</b> or <b>OpenSeaMap</b>.</p>
-<p>Press <code>&lt;Ctrl&nbsp;S&gt;</code> to switch basemaps.</p>
-<p>Note: switching resets the current route.</p>
+
+<p>Three map modes are defined and selected when loading the page.</p>
+<ul>
+  <li>0 — WINDY: online Windy map and weather visualization.</li>
+  <li>1 — OSM: OpenStreetMap with OpenSeaMap overlays; wind is displayed using wind barbs.</li>
+  <li>2 — LOCAL: local GeoJSON map and wind barbs.</li>
+</ul>
+<p>WINDY and OSM require access to external map services. LOCAL does not require an external map provider, but routing still requires access to the RCube server.</p>
 
 <figure>
   <figcaption>Basemap: Windy</figcaption>
@@ -102,6 +106,7 @@
   <li>Tech</li>
   <li>Help</li>
   <li>Links</li>
+  <li>DMS Display Choice</li>
   <li>Sign In</li>
 </ul>
 
@@ -126,7 +131,8 @@
 <h3>Center pane</h3>
 <ul>
   <li>Windy, or</li>
-  <li>OpenSeaMap.</li>
+  <li>OpenSeaMapi, or</li>
+  <li>GeoJson map.</li>
 </ul>
 <p>With Windy, the Windy time slider appears at the bottom of the center pane.</p>
 
@@ -372,7 +378,7 @@
   <p>Lon: Longitude</p>
   <p>pOr: Origin point</p>
   <p>pDest: Destination point (last waypoint)</p>
-  <p>WP i: Waypoint i</p>
+  <p>WP: Waypoint</p>
   <p>ETA: Estimated Time of Arrival</p>
 
   <p><b>Acronyms</b></p>

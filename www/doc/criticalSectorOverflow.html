@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RCube Critical Bug Explainer</title>
+  <style>
+    :root {
+      --bg: #f4efe4;
+      --panel: #fffaf0;
+      --ink: #1f2a30;
+      --muted: #5c6a70;
+      --line: #d7c8a7;
+      --accent: #0f766e;
+      --warn: #c2410c;
+      --danger: #b91c1c;
+      --good: #166534;
+      --chip: #efe3c6;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Trebuchet MS", Helvetica, Arial, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, #fff8e7 0, #f4efe4 38%, #e7dcc2 100%);
+    }
+
+    main {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 32px 20px 48px;
+    }
+
+    h1, h2, h3, p {
+      margin-top: 0;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4vw, 3.6rem);
+      line-height: 1;
+      letter-spacing: 0.02em;
+      margin-bottom: 10px;
+    }
+
+    .lede {
+      max-width: 70ch;
+      font-size: 1.05rem;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .banner {
+      display: inline-block;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 250, 240, 0.8);
+      font-size: 0.92rem;
+      margin-bottom: 16px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 18px;
+    }
+
+    .panel {
+      grid-column: span 12;
+      background: rgba(255, 250, 240, 0.92);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 14px 30px rgba(82, 64, 20, 0.08);
+    }
+
+    .panel.controls {
+      grid-column: span 5;
+    }
+
+    .panel.result {
+      grid-column: span 7;
+    }
+
+    .panel.full {
+      grid-column: span 12;
+    }
+
+    .control {
+      margin-bottom: 18px;
+    }
+
+    label {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    input[type="range"],
+    input[type="number"] {
+      width: 100%;
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent);
+    }
+
+    input[type="number"] {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #fffdf7;
+      color: var(--ink);
+      font-size: 1rem;
+    }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    button {
+      border: 1px solid var(--line);
+      background: #fff4d4;
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font: inherit;
+    }
+
+    button:hover {
+      background: #fbe8b5;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .stat {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      background: #fffdf8;
+    }
+
+    .stat .name {
+      display: block;
+      color: var(--muted);
+      font-size: 0.88rem;
+      margin-bottom: 6px;
+    }
+
+    .stat .value {
+      font-size: 1.4rem;
+      font-weight: 800;
+      word-break: break-word;
+    }
+
+    .status {
+      border-radius: 14px;
+      padding: 16px;
+      font-weight: 700;
+      margin-bottom: 16px;
+      border: 1px solid transparent;
+    }
+
+    .status.danger {
+      color: #fff7f7;
+      background: linear-gradient(135deg, #991b1b, #b91c1c);
+      border-color: #7f1d1d;
+    }
+
+    .status.safe {
+      color: #f0fff5;
+      background: linear-gradient(135deg, #166534, #15803d);
+      border-color: #14532d;
+    }
+
+    .formula {
+      font-family: "Courier New", monospace;
+      background: #1a2227;
+      color: #f7f0d6;
+      border-radius: 14px;
+      padding: 14px;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .chip {
+      background: var(--chip);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 0.92rem;
+    }
+
+    .sector-strip {
+      display: grid;
+      grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+      gap: 4px;
+      margin-top: 18px;
+      align-items: end;
+    }
+
+    .sector {
+      min-height: 58px;
+      border-radius: 8px 8px 4px 4px;
+      border: 1px solid #d8d2c0;
+      background: #ece6d5;
+      display: flex;
+      align-items: end;
+      justify-content: center;
+      padding: 6px 2px;
+      font-size: 0.7rem;
+      color: #425059;
+      text-align: center;
+    }
+
+    .sector.current {
+      background: linear-gradient(180deg, #5eead4, #0f766e);
+      color: white;
+      border-color: #0f766e;
+      font-weight: 700;
+    }
+
+    .sector.overflow {
+      background: linear-gradient(180deg, #fecaca, #dc2626);
+      color: white;
+      border-color: #991b1b;
+      font-weight: 700;
+    }
+
+    .callout {
+      border-left: 6px solid var(--warn);
+      background: #fff7ed;
+      padding: 14px 16px;
+      border-radius: 10px;
+      margin: 16px 0;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+    }
+
+    code {
+      font-family: "Courier New", monospace;
+    }
+
+    .footer-note {
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    @media (max-width: 900px) {
+      .panel.controls,
+      .panel.result,
+      .panel.full {
+        grid-column: span 12;
+      }
+
+      .two-col,
+      .stat-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="banner">RCube critical bug explainer for <code>forwardSectorOptimize()</code></div>
+    <h1>Out-of-bounds sector index</h1>
+    <p class="lede">
+      The bug is in the routing core at <code>csources/engine.c</code>. The current code computes
+      <code>iSector = round((360.0 - theta) * invThetaStep)</code>. When <code>theta == 0</code>,
+      that becomes exactly <code>nSectors</code>, but valid array indexes stop at
+      <code>nSectors - 1</code>. This page lets you drive the formula and see the overflow happen.
+    </p>
+
+    <section class="grid">
+      <article class="panel controls">
+        <h2>Interactive inputs</h2>
+
+        <div class="control">
+          <label for="nSectors">
+            <span>nSectors</span>
+            <span id="nSectorsValue">180</span>
+          </label>
+          <input id="nSectors" type="range" min="4" max="360" step="1" value="180">
+        </div>
+
+        <div class="control">
+          <label for="theta">
+            <span>theta (deg)</span>
+            <span id="thetaValue">0.00</span>
+          </label>
+          <input id="theta" type="range" min="0" max="360" step="0.01" value="0">
+        </div>
+
+        <div class="control">
+          <label for="thetaInput">
+            <span>theta exact value</span>
+            <span>edit directly</span>
+          </label>
+          <input id="thetaInput" type="number" min="0" max="360" step="0.0001" value="0">
+        </div>
+
+        <div class="button-row">
+          <button id="dangerPreset" type="button">Preset: theta = 0</button>
+          <button id="nearEdgePreset" type="button">Preset: theta = 0.49 * thetaStep</button>
+          <button id="safePreset" type="button">Preset: theta = 180</button>
+        </div>
+
+        <div class="chips">
+          <div class="chip">Current code uses <code>round()</code></div>
+          <div class="chip">Valid indexes are <code>0..nSectors-1</code></div>
+          <div class="chip">Minimal hardening is clamp to last slot</div>
+        </div>
+      </article>
+
+      <article class="panel result">
+        <h2>Live result</h2>
+        <div id="status" class="status danger"></div>
+
+        <div class="stat-grid">
+          <div class="stat">
+            <span class="name">thetaStep</span>
+            <span id="thetaStepStat" class="value"></span>
+          </div>
+          <div class="stat">
+            <span class="name">raw expression</span>
+            <span id="rawStat" class="value"></span>
+          </div>
+          <div class="stat">
+            <span class="name">current index with round()</span>
+            <span id="roundStat" class="value"></span>
+          </div>
+          <div class="stat">
+            <span class="name">safe clamped index</span>
+            <span id="safeStat" class="value"></span>
+          </div>
+        </div>
+
+        <div class="formula"><pre id="formulaText"></pre></div>
+
+        <div class="callout">
+          <strong>Why this is critical:</strong> the bad index is used immediately for
+          <code>sector[currentSector][iSector]</code> and <code>optIsoc[iSector]</code>.
+          That means the overflow happens in the hot routing loop, not in debug-only code.
+        </div>
+      </article>
+
+      <article class="panel full">
+        <h2>Sector map</h2>
+        <p>
+          The strip below is the destination array. Gray cells are valid sectors.
+          The red cell only appears when the current formula targets index <code>nSectors</code>,
+          which does not exist in the real array.
+        </p>
+        <div id="sectorStrip" class="sector-strip" style="--columns: 12;"></div>
+      </article>
+
+      <article class="panel full">
+        <h2>Bug and fix side by side</h2>
+        <div class="two-col">
+          <div>
+            <h3>Current code path</h3>
+            <div class="formula"><pre>const double thetaStep = 360.0 / nSectors;
+const double invThetaStep = 1.0 / thetaStep;
+int iSector = round((360.0 - theta) * invThetaStep);
+
+Sector *sect = &sector[currentSector][iSector];
+optIsoc[iSector] = *iso;</pre></div>
+          </div>
+          <div>
+            <h3>Safe minimal hardening</h3>
+            <div class="formula"><pre>const double thetaStep = 360.0 / nSectors;
+const double invThetaStep = 1.0 / thetaStep;
+int iSector = (int) lround((360.0 - theta) * invThetaStep);
+if (iSector < 0) iSector = 0;
+if (iSector >= nSectors) iSector = nSectors - 1;</pre></div>
+          </div>
+        </div>
+
+        <p class="footer-note">
+          A stronger cleanup would also rework the mapping formula so the circular boundary is
+          represented explicitly instead of relying on rounding near 0 and 360.
+        </p>
+      </article>
+
+      <article class="panel full">
+        <h2>What to look for</h2>
+        <ul>
+          <li>Set <code>theta = 0</code>. The raw result becomes exactly <code>nSectors</code>.</li>
+          <li>The code then indexes one slot past the array.</li>
+          <li>This can corrupt routing state, distort route quality, or crash the server.</li>
+          <li>The problem is deterministic at the boundary even if the user only sees random failures later.</li>
+        </ul>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const nSectorsEl = document.getElementById("nSectors");
+    const thetaEl = document.getElementById("theta");
+    const thetaInputEl = document.getElementById("thetaInput");
+
+    const nSectorsValueEl = document.getElementById("nSectorsValue");
+    const thetaValueEl = document.getElementById("thetaValue");
+    const thetaStepStatEl = document.getElementById("thetaStepStat");
+    const rawStatEl = document.getElementById("rawStat");
+    const roundStatEl = document.getElementById("roundStat");
+    const safeStatEl = document.getElementById("safeStat");
+    const statusEl = document.getElementById("status");
+    const formulaTextEl = document.getElementById("formulaText");
+    const sectorStripEl = document.getElementById("sectorStrip");
+
+    function clamp(value, min, max) {
+      return Math.min(max, Math.max(min, value));
+    }
+
+    function formatNumber(value, digits) {
+      return Number(value).toFixed(digits);
+    }
+
+    function renderStrip(nSectors, roundIndex, safeIndex) {
+      sectorStripEl.innerHTML = "";
+
+      const displayCount = Math.min(nSectors, 36);
+      sectorStripEl.style.setProperty("--columns", String(displayCount + (roundIndex >= nSectors ? 1 : 0)));
+
+      const sampledIndexes = new Set();
+      for (let i = 0; i < displayCount; i += 1) {
+        const mappedIndex = Math.floor(i * nSectors / displayCount);
+        sampledIndexes.add(mappedIndex);
+      }
+
+      for (const index of sampledIndexes) {
+        const cell = document.createElement("div");
+        cell.className = "sector";
+        if (index === safeIndex) {
+          cell.classList.add("current");
+        }
+        cell.textContent = String(index);
+        sectorStripEl.appendChild(cell);
+      }
+
+      if (roundIndex >= nSectors) {
+        const overflow = document.createElement("div");
+        overflow.className = "sector overflow";
+        overflow.textContent = String(roundIndex) + " overflow";
+        sectorStripEl.appendChild(overflow);
+      }
+    }
+
+    function update() {
+      const nSectors = Number(nSectorsEl.value);
+      let theta = Number(thetaInputEl.value);
+      theta = clamp(theta, 0, 360);
+
+      thetaEl.value = String(theta);
+      thetaInputEl.value = String(theta);
+
+      const thetaStep = 360 / nSectors;
+      const invThetaStep = 1 / thetaStep;
+      const raw = (360 - theta) * invThetaStep;
+      const roundIndex = Math.round(raw);
+      const safeIndex = clamp(roundIndex, 0, nSectors - 1);
+      const overflow = roundIndex >= nSectors || roundIndex < 0;
+
+      nSectorsValueEl.textContent = String(nSectors);
+      thetaValueEl.textContent = formatNumber(theta, 2);
+      thetaStepStatEl.textContent = formatNumber(thetaStep, 6);
+      rawStatEl.textContent = formatNumber(raw, 6);
+      roundStatEl.textContent = String(roundIndex);
+      safeStatEl.textContent = String(safeIndex);
+
+      if (overflow) {
+        statusEl.className = "status danger";
+        statusEl.textContent =
+          "Overflow: the current formula produced index " + roundIndex +
+          " while the last valid slot is " + (nSectors - 1) + ".";
+      } else {
+        statusEl.className = "status safe";
+        statusEl.textContent =
+          "No overflow for this input, but the boundary case still exists. The implementation is unsafe as written.";
+      }
+
+      formulaTextEl.textContent =
+        "thetaStep = 360 / " + nSectors + " = " + formatNumber(thetaStep, 6) + "\n" +
+        "invThetaStep = 1 / thetaStep = " + formatNumber(invThetaStep, 6) + "\n" +
+        "raw = (360 - theta) * invThetaStep = (360 - " + formatNumber(theta, 4) + ") * " +
+        formatNumber(invThetaStep, 6) + " = " + formatNumber(raw, 6) + "\n" +
+        "round(raw) = " + roundIndex + "\n" +
+        "valid range = 0.." + (nSectors - 1) + "\n" +
+        "safe clamped value = " + safeIndex;
+
+      renderStrip(nSectors, roundIndex, safeIndex);
+    }
+
+    nSectorsEl.addEventListener("input", update);
+    thetaEl.addEventListener("input", () => {
+      thetaInputEl.value = thetaEl.value;
+      update();
+    });
+    thetaInputEl.addEventListener("input", update);
+
+    document.getElementById("dangerPreset").addEventListener("click", () => {
+      thetaInputEl.value = "0";
+      update();
+    });
+
+    document.getElementById("nearEdgePreset").addEventListener("click", () => {
+      const nSectors = Number(nSectorsEl.value);
+      const thetaStep = 360 / nSectors;
+      thetaInputEl.value = String(0.49 * thetaStep);
+      update();
+    });
+
+    document.getElementById("safePreset").addEventListener("click", () => {
+      thetaInputEl.value = "180";
+      update();
+    });
+
+    update();
+  </script>
+</body>
+</html>
