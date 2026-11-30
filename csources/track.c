@@ -15,12 +15,13 @@
 #include "inline.h"
 #include "track.h"
 
-#define TRACK_MIN_DIST 5.0  // minimum distance in meters
+#define TRACK_MIN_DIST           5.0  // minimum distance in meters
+#define MAX_SIZE_FILENAME_TRACK  256// max size of file for track
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static int dir = -1, interval = 10, state; /* 0 idle, 1 recording, 2 paused */
 static FILE *file;
-static char active[256];
+static char active[MAX_SIZE_FILENAME_TRACK];
 static size_t count;
 static unsigned segment;
 static double lastMono, lastFixMono, distance, sumSog, maxSog, lastLat, lastLon;
@@ -111,15 +112,12 @@ static void reset (void) {
  */
 static void add (time_t t, double lat, double lon, double sog, unsigned seg) {
    if (!count) firstTime = t;
-
    if (count && seg == segment) distance += orthoDist (lastLat, lastLon, lat, lon);
-
    if (isfinite (sog) && sog >= 0) {
       sumSog += sog;
       speedCount++;
       if (sog > maxSog) maxSog = sog;
    }
-
    lastLat = lat;
    lastLon = lon;
    lastTime = t;
@@ -204,7 +202,7 @@ bool trackInit (const char *directory, int seconds) {
    FILE *f = openFile (".active", O_RDONLY);
    if (f) {
       int saved;
-      char fileName[256];
+      char fileName[MAX_SIZE_FILENAME_TRACK];
       bool ok = fscanf (f, "%d %255s", &saved, fileName) == 2;
       fclose (f);
       if (ok && (saved == 1 || saved == 2) && reopen (fileName)) state = saved;
@@ -369,7 +367,7 @@ static void points (const char *fileName, size_t from, char *out, size_t len) {
 void trackRequest (const char *action, const char *fileName, const char *newFileName, size_t from, char *out, size_t len) {
    pthread_mutex_lock (&mutex);
    const char *err = NULL;
-   char generated[256];
+   char generated[MAX_SIZE_FILENAME_TRACK];
    if (dir < 0) {
       err = "Track unavailable";
       goto done;
