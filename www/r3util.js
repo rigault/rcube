@@ -1,4 +1,32 @@
 /**
+ * Automatically add authentication to Rcube API requests.
+ */
+const originalFetch = window.fetch.bind (window);
+
+window.fetch = function (url, options = {}) {
+   if (typeof url === "string" && url === apiUrl) {
+      const target = new URL (url, document.baseURI);
+
+      if (target.protocol === "https:" &&
+          target.hostname === "rcube.ddns.net" &&
+          userId !== "" && userId !== "anonymous") {
+
+         const headers = new Headers (options.headers);
+         headers.set ("Authorization",
+            `Basic ${btoa (`${userId}:${password}`)}`);
+
+         options = {
+            ...options,
+            headers,
+            redirect: "error"
+         };
+      }
+   }
+
+   return originalFetch (url, options);
+};
+
+/**
  * Set DMS Degree Minute Second Display style
  * update global DMSType variable
  */

@@ -749,12 +749,7 @@ function showLastPointInfo(lastPointInfo) {
 async function handleRequest (requestBody, showWarnings = true) {
    console.log ("handleRequest: " + requestBody);
    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
-   const token = btoa(`${userId}:${password}`);
-   const auth = `Basic ${token}`;
-   console.log ("token: " + token);
-   local = apiUrl.includes ("localhost");
-   if (auth && userId !== "" && !local) headers.Authorization = auth;     // else stay anonymous level 0
-   //alert ("UserId: " + userId + " password: " + password);
+
    try {
       const response = await fetch (apiUrl, {
          method: "POST",
@@ -762,8 +757,8 @@ async function handleRequest (requestBody, showWarnings = true) {
          body: requestBody,
          cache: "no-store"
       });
-      console.log (response);
 
+      console.log (response);
       const data = await response.json();
 
       if ("_Error" in data) {

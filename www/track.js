@@ -116,6 +116,11 @@ async function trackRefresh () {
 
 /** Start periodic polling once the map is ready. */
 function trackInit () {
+   if (!trackActivated) {
+      const button = document.getElementById ('trackMenu');
+      if (button) button.style.display = 'none';
+      return;
+   }
    if (trackTimer !== null) return;
    trackRefresh ();
    trackTimer = setInterval (trackRefresh, 5000);
@@ -188,6 +193,7 @@ function trackDashboardUpdate () {
 
 /** Open a live dashboard with direct recording and file controls. */
 async function trackManage () {
+   if (!trackActivated) return;
    while (trackBusy)
       await new Promise (resolve => setTimeout (resolve, 100));
 
