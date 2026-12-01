@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <signal.h>                        // for signal(SIGPIPE, SIG_IGN)
 #include <curl/curl.h>
+#include <sys/time.h>
 
 #include "glibwrapper.h"
 #include "r3types.h"
@@ -37,7 +38,7 @@
 
 #define MAX_PRINT              10000       // Max characters printed fir bifBuffer print 
 #define SYNOPSYS               "<port> | -<option> [<parameter file>]"
-#define MAX_SIZE_REQUEST       2048        // Max size from request client
+#define MAX_SIZE_REQUEST       16384       // Max size from request client
 #define MAX_SIZE_RESOURCE_NAME 256         // Max size polar or grib name
 #define PATTERN                "GFS"
 #define MAX_SIZE_FEED_BACK     1024
@@ -49,10 +50,35 @@
 char *bigBuffer = NULL;
 
 // level of authorization
-const int typeLevel [MAX_TYPE] = {0, 1, 0, 0, 0, 0, 0, 0, 0, ADMIN_LEVEL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};        
- 
+const int typeLevel [MAX_TYPE] = {
+   [REQ_TEST]         = 0,
+   [REQ_ROUTING]      = 1,
+   [REQ_COORD]        = 0,
+   [REQ_FORBID]       = 0,
+   [REQ_POLAR]        = 0,
+   [REQ_GRIB]         = 0,
+   [REQ_DIR]          = 0,
+   [REQ_PAR_RAW]      = ADMIN_LEVEL,
+   [REQ_PAR_JSON]     = 0,
+   [REQ_INIT]         = ADMIN_LEVEL,
+   [REQ_FEEDBACK]     = 0,
+   [REQ_DUMP_FILE]    = ADMIN_LEVEL,
+   [REQ_NEAREST_PORT] = 0,
+   [REQ_MARKS]        = 0,
+   [REQ_CHECK_GRIB]   = 0,
+   [REQ_GPX_ROUTE]    = 0,
+   [REQ_GRIB_DUMP]    = 0,
+   [REQ_ANGLE]        = 0,
+   [REQ_NMEA_GPS]     = 0,
+   [REQ_NMEA_AIS]     = 0,
+   [REQ_TRACK]       = 0
+};
+
 char parameterFileName [MAX_SIZE_FILE_NAME];
 
+static bool stopServer = false;
+static double lastFeedbackTime = -60.0; // protect for Mail
+                                        //
 struct uploadStatus {
    const char *data;
    size_t bytes_left;
@@ -172,6 +198,10 @@ static bool smtpSend (const char *toAddress, const char *object, const char *mes
    curl_easy_setopt (curl, CURLOPT_USE_SSL, CURLUSESSL_ALL);
    curl_easy_setopt (curl, CURLOPT_MAIL_FROM, par.smtpUserName);
 
+   // Timeouts
+   curl_easy_setopt (curl, CURLOPT_CONNECTTIMEOUT, 5L);
+   curl_easy_setopt (curl, CURLOPT_TIMEOUT, 15L);
+
    // recipent add
    recipients = curl_slist_append (recipients, toAddress);
    curl_easy_setopt (curl, CURLOPT_MAIL_RCPT, recipients);
@@ -245,30 +275,88 @@ static char* extractUserAgent (const char* saveBuffer) {
    return NULL;  // No user agent found
 }
 
-/*! extract level */
-static int extractLevel (const char* buffer) {
+/*! extract level 
+static int oldextractLevel (const char* buffer) {
    if (!par.authent) return ADMIN_LEVEL; // No autentication, get highest level
    const char* headerName = "X-User-Level:";
    const char* levelStart = strstr (buffer, headerName);
    if (levelStart) return atoi (levelStart + strlen (headerName));
    return 0;  // No X_User-Level found
+}*/
+
+static int extractLevel (const char *buffer) {
+   if (!par.authent) return ADMIN_LEVEL;
+
+   const char *headerName = "X-User-Level:";
+   const size_t len = strlen (headerName);
+
+   const char *p = strstr (buffer, "\r\n");
+   if (!p) return 0;
+   p += 2;
+
+   int level = 0;
+   bool found = false;
+
+   while (true) {
+      const char *end = strstr (p, "\r\n");
+      if (!end) return 0;
+      if (end == p) return level;
+
+      if ((size_t)(end - p) >= len && strncasecmp (p, headerName, len) == 0) {
+         if (found) return 0;
+         found = true;
+         const char *v = p + len;
+         while (v < end && (*v == ' ' || *v == '\t')) v++;
+         if (v == end || *v < '0' || *v > '9') return 0;
+         char *tail;
+         long n = strtol (v, &tail, 10);
+         while (tail < end && (*tail == ' ' || *tail == '\t')) tail++;
+         if (tail != end || n < 0 || n > ADMIN_LEVEL) return 0;
+         level = (int) n;
+      }
+      p = end + 2;
+   }
 }
 
 /*! compare level of authorization with request */
 static bool allowedLevel (ClientRequest *clientReq) {
-   if ((clientReq->type == REQ_KILL) && (clientReq->level == ADMIN_LEVEL)) {
+   if (clientReq->level < 0 || clientReq->level > ADMIN_LEVEL)
+      return false;
+
+   if (clientReq->type == REQ_KILL)
+      return clientReq->level == ADMIN_LEVEL;
+
+   if (clientReq->type < 0 || clientReq->type >= MAX_TYPE)
+      return false;
+
+   if (clientReq->type == REQ_ROUTING && strstr (clientReq->model, "GFS") != NULL) {
+      printf ("GFS allowed whatever the level for routing request\n");
       return true;
    }
-   if ((clientReq->type == 1) && (strstr (clientReq->model, "GFS") != NULL)) {
-      printf ("GFS allowed whatever the level for type 1 request\n");    
-      return true; // GFS allowed to anyone
+   return clientReq->level >= typeLevel [clientReq->type];
+}
+
+/*! Check directory access according to user level */
+static bool allowedDir (const char *dir, int level) {
+   if (dir == NULL) return false;
+   if (level == ADMIN_LEVEL) return true;
+
+   static const char * const dirs [] = {
+      "grib",
+      "currentgrib",
+      "pol",
+      "wavepol",
+      "track",
+      "par",
+      NULL
+   };
+
+   for (int i = 0; dirs [i] != NULL; i++) {
+      if (strcmp (dir, dirs [i]) == 0)
+         return true;
    }
-   if ((clientReq->level >= 0) && (clientReq->level <= ADMIN_LEVEL)) {
-      // printf ("Allowed associated to typeLevel: %d\n", typeLevel [clientReq->type]);    
-      return clientReq->level >= typeLevel [clientReq->type]; 
-   }
-   return false; // Level out of range
-} 
+   return false;
+}
 
 /*! log client Request 
     side effect: dataReq is modified */
@@ -457,6 +545,8 @@ static void sendBinaryResponse(int sock, const void *data, size_t len, const cha
 /*! launch action and returns outBuffer after execution */
 static bool launchAction (int serverPort, int sock, ClientRequest *clientReq, 
             const char *date, const char *clientIPAddress, const char *userAgent, char *outBuffer, size_t maxLen) {
+   char polarPath [MAX_SIZE_FILE_NAME];
+   char gribPath [MAX_SIZE_FILE_NAME];
    char tempFileName [MAX_SIZE_FILE_NAME];
    char checkMessage [MAX_SIZE_TEXT];
    char errMessage [MAX_SIZE_TEXT] = "";
@@ -464,13 +554,15 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
    char str [MAX_SIZE_NAME];
    char *strTemp = NULL;
    int  len;
+   double now;
    bool resp = true;
    bigBuffer [0] = '\0';
    // printf ("client.req = %d\n", clientReq->type);
    switch (clientReq->type) {
    case REQ_KILL:
       printf ("Killed on port: %d, At: %s, By: %s\n", serverPort, date, clientIPAddress);
-      snprintf (outBuffer, maxLen, "{\n \"killed_on_port\": %d,\n  \"date\": \"%s\",\n  \"by\": \"%s\"\n}\n", serverPort, date, clientIPAddress);
+      snprintf (outBuffer, maxLen, "{\n  \"killed_on_port\": %d,\n  \"date\": \"%s\",\n  \"by\": \"%s\"\n}\n", serverPort, date, clientIPAddress);
+      stopServer = true;
       break;
    case REQ_TEST:
       testToJson (serverPort, clientIPAddress, userAgent, clientReq->level, outBuffer, maxLen);
@@ -502,30 +594,43 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       forbidToJson (outBuffer, maxLen);
       break;
    case REQ_POLAR:
-      if (clientReq->polarName [0] != '\0') {
-         if (strstr (clientReq->polarName, "wavepol")) {
-            polToStrJson (false, clientReq->polarName, "wavePolarName", outBuffer, maxLen);
-         }
-         else {
-            polToStrJson (true, clientReq->polarName , "polarName", outBuffer, maxLen);
-         }
-         break;
+      if (clientReq->polarName [0] == '\0') polToStrJson (true, par.polarFileName, "polarName", outBuffer, maxLen);
+      else if (buildSafeRootName ("pol", clientReq->polarName, polarPath, sizeof polarPath)) {
+         polToStrJson (true, polarPath, "polarName", outBuffer, maxLen);
       }
-      polToStrJson (true, par.polarFileName, "polarName", outBuffer, maxLen);
+      else if (buildSafeRootName ("wavepol", clientReq->polarName, polarPath, sizeof polarPath)) {
+         polToStrJson (false, polarPath, "wavePolarName", outBuffer, maxLen);
+      }
+      else {
+         snprintf (outBuffer, maxLen, "{\"_Error\": \"Invalid Polar file\"}\n");
+      }
       break;
    case REQ_GRIB:
-      if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
+      if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') {
          printf ("model: %s\n", clientReq->model);
-         snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
+         snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/");
+
          if (!mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName)) {
-            snprintf (outBuffer, maxLen, "{\"_Error\": \"No grib with model: %s\"}\n", clientReq->model);
+            snprintf (outBuffer, maxLen, "{\"_Error\": \"No grib with requested model\"}\n");
             break;
          }
       }
-      if (clientReq->gribName [0] != '\0') gribToStrJson (clientReq->gribName, outBuffer, maxLen);
-      else snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
+      if (clientReq->gribName [0] == '\0') { 
+         snprintf (outBuffer, maxLen, "{\"_Error\": \"No Grib\"}\n");
+      }
+      else if (buildSafeRootName ("grib", clientReq->gribName, gribPath, sizeof gribPath) 
+           || buildSafeRootName ("currentgrib", clientReq->gribName, gribPath, sizeof gribPath)) {
+         gribToStrJson (gribPath, outBuffer, maxLen);
+      }
+      else {
+         snprintf (outBuffer, maxLen, "{\"_Error\": \"Invalid Grib file\"}\n");
+      }
       break;
    case REQ_DIR:
+      if (!allowedDir (clientReq->dirName, clientReq->level)) {
+         snprintf (outBuffer, maxLen, "{\n  \"_Error\": \"Directory not allowed\"\n}\n");
+         break;
+      }
       listDirToStrJson (par.workingDir, clientReq->dirName, clientReq->sortByName, NULL, NULL, outBuffer, maxLen);
       break;
    case REQ_PAR_RAW:
@@ -552,10 +657,21 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          snprintf (outBuffer, maxLen, "{\n  \"message\": \"Init done\",\n  \"serverPort\": %d\n}\n", serverPort);
       break;
    case REQ_FEEDBACK:
-         handleFeedbackRequest (par.feedbackFileName, date, clientIPAddress, clientReq->feedback);
-         smtpSend (par.smtpTo, "feedback", clientReq->feedback);
-         snprintf (outBuffer, maxLen, "{\"_Feedback\": \"%s\"}\n", "OK");
-      break;
+      now = monotonic (); // check deny of service attack
+      if (clientReq->feedback [0] == '\0') { 
+         snprintf (outBuffer, maxLen, "{\"_Error\": \"Empty feedback\"}\n");
+         break;
+      }
+      if (now - lastFeedbackTime < 60.0) {
+         snprintf (outBuffer, maxLen, "{\"_Error\": \"Please wait before sending another feedback\"}\n");
+         break;
+      }
+      lastFeedbackTime = now;
+      handleFeedbackRequest (par.feedbackFileName, date, clientIPAddress, clientReq->feedback);
+      if (!smtpSend (par.smtpTo, "feedback", clientReq->feedback))
+         fprintf (stderr, "Feedback: SMTP notification failed\n");
+      snprintf (outBuffer, maxLen, "{\"_Feedback\": \"%s\"}\n", "OK");
+   break;
    case REQ_DUMP_FILE:  // raw dump
       buildRootName (clientReq->fileName, tempFileName, sizeof tempFileName);
       strTemp = readTextFile (tempFileName, errMessage, sizeof errMessage);
@@ -617,13 +733,21 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
          break;
       }
-      updateWindGrib (clientReq, checkMessage, sizeof checkMessage);
+      if (!updateWindGrib (clientReq, checkMessage, sizeof checkMessage)) {
+           snprintf (outBuffer, maxLen, "{\"_Error\": \"Cannot load requested Grib\"}\n");
+           break;
+      }
       size_t dataLen = 0;
 
       if (clientReq->onlyUV) strlcpy (str, "uv", 3);
       else buildInitialOfShortNameList(&zone, str, sizeof str);
 
-      float *buf = buildUVGWarray(&zone, str, tGribData[WIND], &dataLen); // dataLen in number of float
+      float *buf = buildUVGWarray (&zone, str, tGribData[WIND], &dataLen);
+      if (buf == NULL || dataLen == 0) {
+         free (buf);
+         snprintf (outBuffer, maxLen, "{\"_Error\": \"Cannot build Grib array\"}\n");
+         break;
+      }
       sendBinaryResponse(sock, buf, dataLen * sizeof(float), str);
       printf("✅ Send Binary float array with: Len=%zu, Bytes=%zu, Shortnames=%s\n\n",
          dataLen, dataLen * sizeof(float), str);
@@ -659,17 +783,109 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
 static int sendAll (int fd, const void *buf, size_t len) {
    const unsigned char *p = buf;
    while (len > 0) {
-      const ssize_t n = send(fd, p, len, 0);
+      const ssize_t n = send (fd, p, len, 0);
       if (n < 0) {
          if (errno == EINTR) continue;
-         if (errno == EAGAIN || errno == EWOULDBLOCK) continue; // or poll/select
          return -1;
       }
-      p += (size_t)n;
-      len -= (size_t)n;
+      if (n == 0) return -1;
+      p += (size_t) n;
+      len -= (size_t) n;
    }
    return 0;
 }
+
+/*! Receive a complete HTTP request within buffer and time limits.
+ */
+static bool receiveHttpRequest (int fd, char *buffer, size_t maxLen) {
+   size_t used = 0;
+   size_t expected = 0;
+   bool headerComplete = false;
+   const double start = monotonic ();
+
+   if (maxLen < 2) return false;
+   buffer [0] = '\0';
+
+   while (used < maxLen - 1) {
+      if (monotonic () - start > 5.0) return false;
+
+      ssize_t n = recv (fd, buffer + used, maxLen - used - 1, 0);
+
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0) return false;
+
+      // Reject embedded null characters
+      if (memchr (buffer + used, '\0', (size_t) n)) return false;
+
+      used += (size_t) n;
+      buffer [used] = '\0';
+
+      if (!headerComplete) {
+         const char *body = strstr (buffer, "\r\n\r\n");
+         if (!body) continue;
+
+         body += 4;
+         headerComplete = true;
+
+         size_t contentLength = 0;
+         bool found = false;
+
+         const char *p = strstr (buffer, "\r\n");
+         if (!p) return false;
+         p += 2;
+
+         while (p < body - 2) {
+            const char *end = strstr (p, "\r\n");
+            if (!end) return false;
+
+            // Chunked encoding is not supported
+            if (strncasecmp (p, "Transfer-Encoding:", 18) == 0)
+               return false;
+
+            if (strncasecmp (p, "Content-Length:", 15) == 0) {
+               if (found) return false;
+               found = true;
+
+               const char *v = p + 15;
+               while (v < end && (*v == ' ' || *v == '\t')) v++;
+
+               if (v == end || *v < '0' || *v > '9')
+                  return false;
+
+               char *tail;
+               errno = 0;
+               unsigned long long value = strtoull (v, &tail, 10);
+
+               while (tail < end && (*tail == ' ' || *tail == '\t'))
+                  tail++;
+
+               if (errno || tail != end || value >= maxLen)
+                  return false;
+
+               contentLength = (size_t) value;
+            }
+            p = end + 2;
+         }
+
+         if (strncmp (buffer, "POST ", 5) == 0 && !found)
+            return false;
+
+         size_t headerLength = (size_t) (body - buffer);
+
+         if (contentLength > maxLen - 1 - headerLength)
+            return false;
+
+         expected = headerLength + contentLength;
+      }
+
+      if (headerComplete && used >= expected) {
+         if (used != expected) return false;
+         return true;
+      }
+   }
+   return false;
+}
+
 
 /*! Handle client connection and launch actions */
 static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *client_addr) {
@@ -678,12 +894,16 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
    char clientIPAddress [MAX_SIZE_LINE];
    bool resp = true;
 
-   // read HTTP request
-   const int bytes_read = recv (clientFd, buffer, sizeof buffer - 1, 0);
-   if (bytes_read <= 0) {
-     return false;
-   }
-   buffer [bytes_read] = '\0'; // terminate string
+   // Set socket timeouts
+   struct timeval recvTimeout = {1, 0};
+   struct timeval sendTimeout = {10, 0};
+
+   if (setsockopt (clientFd, SOL_SOCKET, SO_RCVTIMEO, &recvTimeout, sizeof recvTimeout) < 0)
+      return false;
+   if (setsockopt (clientFd, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, sizeof sendTimeout) < 0)
+      return false;
+   // Receive complete HTTP request
+   if (!receiveHttpRequest (clientFd, buffer, sizeof buffer)) return false;                             //
    // printf ("Client Request: %s\n", buffer);
    strlcpy (saveBuffer, buffer, sizeof buffer);
 
@@ -740,7 +960,7 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
    }
    else {
       clientReq.level = extractLevel (saveBuffer);
-      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS && clientReq.type != REQ_TRACK) { // avoid log polution
+      if ((clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS && clientReq.type != REQ_TRACK) || par.special == 2) { // avoid log polution
          printf ("🟠 POST Request:\n%s\n", postData);
          printf ("user level: %d\n", clientReq.level);
       }
@@ -770,7 +990,7 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
       if (sendAll (clientFd, bigBuffer, bigBufferLen) < 0) return false;
 
 
-      if (clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS && clientReq.type != REQ_TRACK) { // avoid log polution
+      if ((clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS && clientReq.type != REQ_TRACK) || par.special == 2) { // avoid log polution
          printf ("✅ Response sent to client. Date: %s, Size: %zu\n\n", date, headerLen + bigBufferLen);
          if (par.special) {
             printf ("%.*s\n", MAX_PRINT, bigBuffer);
@@ -842,7 +1062,10 @@ int main (int argc, char *argv[]) {
 
    // Define server parameters address port
    address.sin_family = AF_INET;
-   address.sin_addr.s_addr = INADDR_ANY;
+   // address.sin_addr.s_addr = INADDR_ANY; FORMER VERSION NOT SECURE ENOUGH
+   // Security: listen on loopback only. Remote clients must use the NGINX reverse proxy.
+   // Direct LAN access is intentionally disabled.
+   address.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
    address.sin_port = htons (serverPort);
 
    // Bind socket with port
@@ -871,8 +1094,9 @@ int main (int argc, char *argv[]) {
    nmeaInfo (str, sizeof str);
    printf ("%s\n", str);
    printf ("✅ Loaded in...: %.2lf seconds. Server listen on port: %d, Pid: %d\n", elapsed, serverPort, getpid ());
+   printf ("Security: server listening on 127.0.0.1 only.\nRemote access requires NGINX reverse proxy.\n");
 
-   while (clientReq.type != REQ_KILL) {
+   while (! stopServer) {
       if ((clientFd = accept (serverFd, (struct sockaddr *)&address, (socklen_t *)&addrlen)) < 0) {
          perror ("In main: Error accept");
          close (serverFd);

@@ -119,7 +119,7 @@ static bool twoMostRecentGfs(const char *directory, char *recentFile, size_t rec
             continue;
 
         struct stat st;
-        if (stat(path, &st) != 0 ||
+        if (lstat(path, &st) != 0 ||
             !S_ISREG(st.st_mode) || st.st_size <= 0)
             continue;
 
@@ -495,6 +495,56 @@ char *listDirToStrJson (char *root, const char *dir, bool sortByName, const char
    return out;
 }
 
+/*! Check geographical coordinates */
+static bool validCoordinates (double lat, double lon) {
+   return isfinite (lat) && isfinite (lon) && lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 360.0;
+}
+
+/*! Check client request parameters */
+static bool validateClientRequest (const ClientRequest *req) {
+   if (req->type != REQ_KILL && (req->type < 0 || req->type >= MAX_TYPE)) return false;
+
+   // Routing parameters
+   if (req->timeStep <= 0) return false;
+   if (req->cogStep <= 0 || req->cogStep > 360) return false;
+   if (req->rangeCog < 0 || req->rangeCog > 360) return false;
+   if (req->nSectors <= 0 || req->nSectors > MAX_N_SECTORS) return false;
+   if (req->penalty0 < 0 || req->penalty1 < 0 || req->penalty2 < 0) return false;
+
+   // Floating point parameters
+   const double values [] = {
+      req->staminaVR,
+      req->alphaVR,
+      req->motorSpeed,
+      req->threshold,
+      req->nightEfficiency,
+      req->dayEfficiency,
+      req->xWind,
+      req->maxWind,
+      req->constWindTws,
+      req->constWindTwd,
+      req->constWave,
+      req->constCurrentS,
+      req->constCurrentD
+   };
+
+   for (size_t i = 0; i < sizeof values / sizeof values [0]; i++) {
+      if (!isfinite (values [i])) return false;
+   }
+
+   // Boat coordinates
+   for (int i = 0; i < req->nBoats; i++) {
+      if (!validCoordinates (req->boats [i].lat, req->boats [i].lon)) return false;
+   }
+
+   // Waypoint coordinates
+   for (int i = 0; i < req->nWp; i++) {
+      if (!validCoordinates (req->wp [i].lat, req->wp [i].lon)) return false;
+   }
+
+   return true;
+}
+
 /*! decode request from client and fill ClientRequest structure 
    return true if correct false if impossible to decode */
 bool decodeFormReq (const char *req, ClientRequest *clientReq) {
@@ -674,7 +724,7 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else fprintf (stderr, "In decodeFormReq Unknown value: %s\n", parts [i]);
    }
    g_strfreev (parts);
-   return clientReq->type == REQ_KILL ||  (clientReq->type >= 0 && clientReq->type < MAX_TYPE);  
+   return validateClientRequest (clientReq);
 }
 
 /*! Generate Json array for polygon */
@@ -719,9 +769,12 @@ bool updateWindGrib (ClientRequest *clientReq, char *checkMessage, size_t maxLen
    char strGrib [MAX_SIZE_FILE_NAME];
    if (clientReq->gribName [0] == '\0') return false;
    // change grib if requested MAY TAKE TIME !!!!
-   buildRootName (clientReq->gribName, strGrib, sizeof strGrib);
+   if (!buildSafeRootName ("grib", clientReq->gribName, strGrib, sizeof strGrib)) {
+      snprintf (checkMessage, maxLen, "Invalid Wind Grib file");
+      return false;
+   }
    printf ("Grib Found: %s\n", strGrib);
-   if (strncmp (par.gribFileName, strGrib, strlen (strGrib)) != 0) {
+   if (strcmp (par.gribFileName, strGrib) != 0) {
       if (readGribAll (strGrib, &zone, WIND)) {
          strlcpy (par.gribFileName, strGrib, sizeof par.gribFileName);
          printf ("Grib loaded   : %s\n", strGrib);
@@ -750,10 +803,12 @@ bool updateCurrentGrib (ClientRequest *clientReq, char *checkMessage, size_t max
          return false;
       };
    }
-
-   buildRootName (clientReq->currentGribName, strGrib, sizeof strGrib);
+   if (!buildSafeRootName ("currentgrib", clientReq->currentGribName, strGrib, sizeof strGrib)) {
+      snprintf (checkMessage, maxLen, "Invalid Current Grib file");
+      return false;
+   }
    printf ("Current Grib Found: %s\n", strGrib);
-   if (strncmp (par.currentGribFileName, strGrib, strlen (strGrib)) != 0) {
+   if (strcmp (par.currentGribFileName, strGrib) != 0) {
       printf ("current readGrib: %s\n", strGrib);
       if (readGribAll (strGrib, &currentZone, CURRENT)) {
          strlcpy (par.currentGribFileName, strGrib, sizeof par.currentGribFileName);
@@ -935,9 +990,12 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    }
    // change polar if requested
    if (clientReq->polarName [0] != '\0') {
-      buildRootName (clientReq->polarName, strPolar, sizeof strPolar);
+      if (!buildSafeRootName ("pol", clientReq->polarName, strPolar, sizeof strPolar)) {
+         snprintf (checkMessage, maxLen, "Invalid Polar file");
+        return false;
+      }
       printf ("polar found: %s\n", strPolar);
-      if (strncmp (par.polarFileName, strPolar, strlen (strPolar)) != 0) {
+      if (strcmp (par.polarFileName, strPolar) != 0) {
          printf ("read polar: %s\n", strPolar);
          if (readPolar (strPolar, &polMat, &sailPolMat, checkMessage, maxLen)) {
             strlcpy (par.polarFileName, strPolar, sizeof par.polarFileName);
@@ -951,8 +1009,12 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    }
    if ((clientReq->wavePolName [0] != '\0') && (clientReq-> withWaves)) {
       buildRootName (clientReq->wavePolName, strPolar, sizeof strPolar);
+      if (!buildSafeRootName ("wavepol", clientReq->wavePolName, strPolar, sizeof strPolar)) {
+         snprintf (checkMessage, maxLen, "Invalid Wave Polar file");
+         return false;
+      }
       printf ("wave polar found: %s\n", strPolar);
-      if (strncmp (par.wavePolFileName, strPolar, strlen (strPolar)) != 0) {
+      if (strcmp (par.wavePolFileName, strPolar) != 0) {
          printf ("read wave polar: %s\n", strPolar);
          if (readPolar (strPolar, &wavePolMat, NULL, checkMessage, maxLen)) {
             strlcpy (par.wavePolFileName, strPolar, sizeof par.wavePolFileName);

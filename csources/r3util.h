@@ -49,6 +49,7 @@ extern char   *newFileNameSuffix (const char *fileName, const char *suffix, char
 extern double offsetLocalUTC (void);
 extern char   *formatThousandSep (char *buffer, size_t maxLen, int value);
 extern char   *buildRootName (const char *fileName, char *rootName, size_t maxLen);
+extern bool   buildSafeRootName (const char *allowedDir, const char *fileName, char *rootName, size_t maxLen);
 extern bool   isNumber (const char *name);
 extern double getCoord (const char *str, double min, double max);
 extern char   *latToStr (double lat, int type, char* str, size_t maxLen);
@@ -60,6 +61,7 @@ extern char   *gribDateTimeToStr (long date, long time, char *str, size_t len);
 extern char   *newDate (long intDate, double myTime, char *res, size_t maxLen);
 extern char   *newDateWeekDay (long intDate, double myTime, char *res, size_t maxLen);
 extern char   *newDateWeekDayVerbose (long intDate, double myTime, char *res, size_t maxLen);
+extern bool readSecret (const char *fileName, char *buf, size_t size);
 extern bool   readParam (const char *fileName, bool initDisp);
 extern bool   writeParam (const char *fileName, bool header, bool password, bool yaml);
 extern char   *readIsSea (const char *fileName);

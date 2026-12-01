@@ -196,10 +196,6 @@ void optionManage (char option) {
          printf ("fTwa = %.2lf\n",fTwa (cog, twa));
       }
       break;
-   case 'z': //
-      printf ("Password %s\n", par.mailPw);
-      // printf ("Password %s\n", dollarSubstitute (par.mailPw, buffer, strlen (par.mailPw)));
-      break;
    default:
       printf ("Option unknown: -%c\n", option);
       break;

@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #include <unistd.h>
+#include <limits.h>
 #include <time.h>
 #include <math.h>
 #include "glibwrapper.h"
@@ -342,6 +343,47 @@ char *buildRootName(const char *fileName, char *rootName, size_t maxLen) {
    return rootName;
 }
 
+/*!
+ * Build an absolute file name and ensure that the file
+ * belongs to the specified allowed directory.
+ * Only existing regular files are accepted.
+ */
+bool buildSafeRootName (const char *allowedDir, const char *fileName, char *rootName, size_t maxLen) {
+   char dirPath [MAX_SIZE_FILE_NAME];
+   char filePath [MAX_SIZE_FILE_NAME];
+   struct stat st;
+   bool ok = false;
+
+   if (!rootName || maxLen == 0) return false;
+   rootName [0] = '\0';
+
+   if (!allowedDir || !fileName || !fileName [0]) return false;
+
+   if (!buildRootName (allowedDir, dirPath, sizeof dirPath)) return false;
+
+   if (!buildRootName (fileName, filePath, sizeof filePath)) return false;
+
+   char *realDir = realpath (dirPath, NULL);
+   char *realFile = realpath (filePath, NULL);
+
+   if (realDir && realFile) {
+      size_t len = strlen (realDir);
+
+      if (strncmp (realFile, realDir, len) == 0
+          && realFile [len] == '/'
+          && stat (realFile, &st) == 0
+          && S_ISREG (st.st_mode)
+          && strlen (realFile) < maxLen) {
+
+         strlcpy (rootName, realFile, maxLen);
+         ok = true;
+      }
+   }
+   free (realDir);
+   free (realFile);
+   return ok;
+}
+
 /*! convert epoch time to string with or without seconds */
 char *epochToStr (time_t t, bool seconds, char *str, size_t maxLen) {
    struct tm *utc = gmtime (&t);
@@ -605,6 +647,30 @@ static void forbidZoneAdd (char *line, int n) {
    forbidZones [n].n = idx;
 }
 
+/*! Read a single-line secret from a text file.
+    Remove trailing CR and LF characters.
+    Return false on error or empty secret. */
+bool readSecret (const char *fileName, char *buf, size_t size) {
+   if (!buf || size < 2 || size > INT_MAX) return false;
+   buf [0] = '\0';
+   if (!fileName || !*fileName) return false;
+   FILE *f = fopen (fileName, "r");
+   if (!f) return false;
+   bool ok = fgets (buf, (int) size, f) != NULL;
+   if (ok) {
+      size_t len = strcspn (buf, "\r\n");
+      if (buf [len] == '\0' && len == size - 1) {
+         int c = fgetc (f);
+         if (c != EOF && c != '\n' && c != '\r') ok = false;
+      }
+      buf [len] = '\0';
+      ok = ok && len > 0 && !ferror (f);
+   }
+   fclose (f);
+   if (!ok) buf [0] = '\0';
+   return ok;
+}
+
 /*! read parameter file and build par struct */
 bool readParam (const char *fileName, bool initDisp) {
    bool inWp = false, inForbidZone = false, inCompetitor = false, inNmea = false, inShp = false;
@@ -849,7 +915,7 @@ bool readParam (const char *fileName, bool initDisp) {
       else if (sscanf (pLine, "SMTP_SERVER:%255s", par.smtpServer) > 0);
       else if (sscanf (pLine, "SMTP_USER_NAME:%255s", par.smtpUserName) > 0);
       else if (sscanf (pLine, "SMTP_TO:%255s", par.smtpTo) > 0);
-      else if (sscanf (pLine, "MAIL_PW:%255s", par.mailPw) > 0);
+      else if (sscanf (pLine, "MAIL_PW_FILE:%255[^\n]", par.mailPwFile) > 0) g_strstrip (par.mailPwFile);
       else if (sscanf (pLine, "IMAP_SERVER:%255s", par.imapServer) > 0);
       else if (sscanf (pLine, "IMAP_USER_NAME:%255s", par.imapUserName) > 0);
       else if (sscanf (pLine, "IMAP_MAIL_BOX:%255s", par.imapMailBox) > 0);
@@ -878,8 +944,10 @@ bool readParam (const char *fileName, bool initDisp) {
       else if (sscanf (pLine, "AIS_MAX_CPA_AGE:%d", &par.aisMaxCpaAge) == 1);
       else fprintf (stderr, "In readParam, Error Cannot interpret: %s\n", pLine);
    } // end while
-   if (par.mailPw [0] != '\0') {
-      par.storeMailPw = true;
+   if (par.mailPwFile [0] != '\0') {
+      if (!readSecret (par.mailPwFile, par.mailPw, sizeof (par.mailPw))) {
+         fprintf (stderr, "In readParam, Cannot read mail password file: %s\n", par.mailPwFile);
+      }
    }
    if (competitors.n > 0) {
       par.pOr.lat = competitors.t [0].lat;
@@ -900,8 +968,9 @@ static void fprintfNoZero (FILE *f, const char *fmt, int param) {
    fprintf (f, fmt, param);
 }
 
-/*! write parameter file from struct par 
-   header or not, password or not yaml style or not */
+/*! Write parameter file from struct par.
+    Header or not, password file reference or not,
+    YAML style or not. */
 bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    char strLat [MAX_SIZE_NAME] = "";
    char strLon [MAX_SIZE_NAME] = "";
@@ -1070,8 +1139,8 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
       fprintf (f, "AIS_TCPA_ALARM:   %d\n", par.aisTcpaAlarm);
       fprintf (f, "AIS_MAX_CPA_AGE:  %d\n", par.aisMaxCpaAge);
    }
-   if (password)
-      fprintf (f, "MAIL_PW:          %s\n", par.mailPw);
+   if (password && par.mailPwFile [0] != '\0')
+      fprintf (f, "MAIL_PW_FILE:     %s\n", par.mailPwFile);
    if (yaml) fprintf (f, "...\n");
 
    fclose (f);

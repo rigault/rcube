@@ -496,8 +496,8 @@ typedef struct {
    char imapServer [MAX_SIZE_NAME];          // IMAP server name
    char imapUserName [MAX_SIZE_NAME];        // IMAP user name
    char imapMailBox [MAX_SIZE_NAME];         // IMAP mail box
-   char mailPw [MAX_SIZE_NAME];              // password for smtp and imap
-   bool storeMailPw;                         // store Mail PW
+   char mailPw [MAX_SIZE_NAME];              // SMTP and IMAP password in memory
+   char mailPwFile [MAX_SIZE_FILE_NAME];     // password file path
    int  nForbidZone;                         // number of forbidden zones
    //char forbidZone [MAX_N_FORBID_ZONE][MAX_SIZE_LINE]; // array of forbid zones
    int techno;                               // additionnal info display for tech experts
