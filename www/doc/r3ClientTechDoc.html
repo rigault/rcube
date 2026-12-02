@@ -310,7 +310,7 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <p>The file <code>js/r3param.js</code> contains deployment-specific settings.</p>
 <table><caption>Client configuration</caption><thead><tr><th>Parameter</th><th>Meaning</th></tr></thead><tbody>
 <tr><td><code>apiUrl</code></td><td>RCube API URL.</td></tr>
-<tr><td><code>userId, password</code></td><td>Authentication settings.</td></tr>
+<tr><td><code>userId, password</code></td><td>Runtime credentials, initially empty; never embed privileged credentials.</td></tr>
 <tr><td><code>rCubeKey</code></td><td>Windy API key.</td></tr>
 <tr><td><code>DMSType</code></td><td>Coordinate display format.</td></tr>
 <tr><td><code>gpsActivated, aisActivated</code></td><td>Service activation flags.</td></tr>
@@ -327,7 +327,12 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <p>Graphical objects and routing results are not saved by this function. Map objects are recreated during initialization.</p>
 <h1 id="chap6">6. Server communication</h1>
 <p>The <code>REQ</code> constant in <code>r3.js</code> defines symbolic request types 0 to 20. <code>buildBodyRequest()</code> constructs routing requests from the boat, waypoints, selected polars and <code>routeParam</code>. Departure time is expressed as Unix time in seconds.</p>
-<p><code>handleRequest()</code> sends an HTTP POST request to <code>apiUrl</code> with content type <code>application/x-www-form-urlencoded</code>, parses the JSON response and reports server errors. Basic authentication is added for non-local requests when a user ID is configured. Other functions implement dedicated requests, including binary GRIB services.</p>
+<p><code>handleRequest()</code> sends an HTTP POST request to <code>apiUrl</code> with content type <code>application/x-www-form-urlencoded</code>, parses the JSON response and reports server errors. Authentication is handled centrally by the fetch wrapper in r3util.js, not by handleRequest(). Other functions implement dedicated requests, including binary GRIB services.</p>
+<h2>Authentication and security</h2>
+<p><code>promptForCreds()</code> sets runtime credentials. Anonymous mode uses the anonymous identity and does not add an explicit Basic header. The prompt itself does not validate credentials; NGINX performs authentication and the server enforces request permissions.</p>
+<p>The wrapper in <code>r3util.js</code> retains the original <code>window.fetch</code> and adds an Authorization header only when the URL is a string exactly equal to <code>apiUrl</code>, uses HTTPS, targets the configured RCube production hostname and the user is neither empty nor anonymous. Existing headers are preserved using <code>Headers</code>; authenticated requests use <code>redirect: "error"</code>. Basic credentials are Base64-encoded, not encrypted by that encoding; HTTPS is essential.</p>
+<p>This centralizes authentication for the existing API calls, including developer tools, without changing each caller. Requests using a Request object or a different URL representation do not receive the header from this wrapper. Local HTTP requests do not receive it. LOCAL map mode is independent of the server authentication mode.</p>
+<p>Administrative operations require server-side authorization even if their controls are visible in the browser. Do not store credentials in distributed JavaScript or application state. Browser-cached Basic credentials may still affect anonymous requests. The routing and developer parameter tools were tested after the change; the wrapper is not a general-purpose authentication mechanism for arbitrary URLs.</p>
 <p>See the <a href="r3ServerTechDoc.html">Server Technical Documentation</a> for the API specification.</p>
 <h1 id="chap7">7. Routing and weather tools</h1>
 <p>The client provides classical routing, Virtual Regatta routing, fixed-heading/TWA simulations, departure-time comparisons, competitor comparisons and route reports. Routing parameters include the weather model, polars, time step, waves, currents, forbidden zones and efficiency settings. <code>VR</code> and <code>alphaVR</code> are included in classical routing requests.</p>

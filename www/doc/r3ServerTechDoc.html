@@ -148,6 +148,14 @@ recommandé d'utiliser Nginx pour&nbsp;:</p>
 <p></p>
 <p>En annexe, on trouvera la description de l’acquisition GPS et AIS intégrée à r3server, pour une utilisation embarquée.</p>
 
+<p>Le serveur C écoute exclusivement sur l'interface de boucle locale (127.0.0.1), afin d'empêcher tout contournement de l'authentification réalisée par NGINX.</p>
+
+<p>Pour tester le serveur depuis une autre machine du LAN, utiliser :</p>
+
+<p><code>curl https://rcube.ddns.net/post-api/ -d "..." </code></p>
+
+<p>Depuis le serveur lui-même, l'accès direct via localhost:8080 reste possible.</p>
+
 <h1 id="chap2">2. Procédure d'installation côté serveur </h1>
 <p> De façon générale, l'installation du serveur suppose&nbsp;:</p>
 
@@ -620,7 +628,7 @@ Autre requête possible&nbsp;:
 
 <p>Exemple de Requête&nbsp;:</p>
 <pre>
-curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=1&amp;boat=banane,41.24,-16.78;
+curl https://rcube.ddns.net/post-api/ -u admin -d "type=1&amp;boat=banane,41.24,-16.78;
 &amp;waypoints=43.068888,-40.957031;43.707594,-56.953125
 &amp;model=ECMWF
 &amp;timeStep=7200
@@ -781,7 +789,7 @@ et courant, le nom du grib courant et le tableau des informations météorologiq
 <p>tws est la vitesse du vent en nœuds</p>
 
 <pre>
-curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=2&amp;boat=bidon, 41.24, -16.0&amp;=3"
+curl https://rcube.ddns.net/post-api/ -u admin -d "type=2&amp;boat=bidon, 41.24, -16.0&amp;=3"
 {
   "isSea": true,
   "isSeaTolerant": true,
@@ -889,10 +897,10 @@ ou
 
 </pre>
 <h4>Paramètres (RAW) type=7</h4>
-<p>Permet de dumper les paramètres courants du serveur au format brut (RAW).</p>
+<p>Permet de dumper les paramètres courants du serveur au format brut (RAW). Réservé au niveau administrateur ; le mot de passe mail ne doit pas être exporté.</p>
 <p>Voir section suivante pour comprendre les paramètres de configuration du serveur </p>
 <pre>
-curl https://rcube.ddns.net/post-api/ -u admin:admin -d "type=7"
+curl https://rcube.ddns.net/post-api/ -u admin -d "type=7"
 </pre>
 <p>Réponse du serveur&nbsp;:</p>
 <pre>
@@ -929,15 +937,15 @@ done
 </pre>
 
 <h4>Feedback  type=10</h4>
-<p>Utilisé pour permettre à l'utilisateur de donner un feedback.</p>
+<p>Utilisé pour permettre à l'utilisateur de donner un feedback. Limitation à un envoi par minute et par processus serveur.</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -d "type=10&amp;feedback=bug report..."
 </pre>
 
 <h4>Dump type=11</h4>
-<p>Utilisé pour télécharger un fichier texte. Mode "RAW".</p>
+<p>Utilisé pour télécharger un fichier texte. Mode "RAW", réservé au niveau administrateur. La lecture de fichiers arbitraires reste possible pour ce niveau.</p>
 <pre>
-curl https://rcube.ddns.net/post-api/ -d "type=11&amp;file=routing.log"
+curl https://rcube.ddns.net/post-api/ -u admin -d "type=11&amp;file=routing.log"
 </pre>
 
 <h4>Port le plus proche type=12</h4>
@@ -1155,6 +1163,10 @@ FORBID_ZONES:
 ...
 </samp></pre>
 
+   <h3>Authentification et secrets</h3>
+   <pre>AUTHENT: 1
+MAIL_PW_FILE: /chemin/prive/mail/password</pre>
+   <p>En hébergement derrière NGINX, AUTHENT doit être activé. Le mot de passe SMTP est lu par <code>readSecret()</code> depuis un fichier distinct, protégé en mode 600 (répertoire 700). Le paramètre <code>MAIL_PW_FILE</code> remplace le stockage du mot de passe en clair dans routing.yaml. Les exports publics et les dumps de paramètres ne doivent pas contenir le secret. Saildocs utilise également un fichier secret externe.</p>
    <h3>Paramètres Track</h3>
    <pre>TRACK_DIR: track/
 TRACK_INTERVAL: 10</pre>
@@ -1406,7 +1418,7 @@ wgrib2 -version
 <h2>Récupération des courants marins via Saildocs</h2>
 
 <p>
-Le script Python <code>gribget/sailsdoc.py</code> permet de récupérer
+Le script Python <code>gribget/saildocs.py</code> permet de récupérer
 les prévisions de courants marins du modèle <strong>RTOFS</strong>
 via le service <strong>Saildocs</strong>.
 </p>
@@ -1545,6 +1557,7 @@ server {
     }
     # Load Balancer + Auth "optionnelle"
     location /post-api/ {
+      if ($request_method != POST) { return 405; }
       # Auth Basic : si échec, on redirige en interne (niveau 0)
       auth_basic "Restricted";
       auth_basic_user_file /etc/nginx/.htpasswd;
@@ -1721,7 +1734,7 @@ crontab -l
  </pre>
 
   <h2>Commande de test</h2>
-  <pre><code>curl https://rcube.ddns.net/post-api/ -u alice:pistache \
+  <pre><code>curl https://rcube.ddns.net/post-api/ -u alice \
   -d "type=1&amp;boat=hoho, 47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isodesc=true&amp;isoc=false"
    </code></pre>
 
@@ -1733,13 +1746,26 @@ crontab -l
   </ul>
 
 
+  <h2>Durcissement du serveur C</h2>
+  <ul>
+    <li><code>extractLevel()</code> lit le niveau dans les en-têtes HTTP uniquement ; une valeur absente, invalide ou dupliquée est traitée au niveau 0. <code>allowedLevel()</code> contrôle les droits par type de requête (0, 1, 10). Le routage GFS conserve son accès anonyme.</li>
+    <li>Les requêtes RAW de paramètres (7), réinitialisation (9), dump de fichier (11) et arrêt du serveur sont réservées à l'administrateur. Le refus d'un arrêt ne doit pas provoquer la sortie de la boucle principale ; ce cas reste à tester explicitement.</li>
+    <li><code>allowedDir()</code> limite les listes de répertoires non administrateur aux ressources autorisées : grib, currentgrib, pol, wavepol et track et éventuellement par.</pi>
+    <li><code>buildSafeRootName()</code> dans r3util.c résout les chemins par <code>realpath()</code>, vérifie leur appartenance au répertoire autorisé et exige un fichier régulier. Ce contrôle s'applique aux chargements GRIB et polaires, y compris les requêtes de consultation. Les répertoires doivent rester non modifiables par les utilisateurs non autorisés.</li>
+    <li>La réception HTTP est bornée à 16 Ko ; contrôle de Content-Length, refus des longueurs dupliquées et de Transfer-Encoding, délais de réception et d'envoi.</li>
+    <li>Le décodage des requêtes contrôle les coordonnées (latitude -90 à 90, longitude -180 à 360), les valeurs flottantes finies et plusieurs bornes numériques.</li> 
+    <li>Le feedback est limité par processus ; cette limite n'est pas globale aux instances du load balancer.</li>
+    <li>Le mot de passe de messagerie SMTP n'est pas stocké dans le fichier de paramètres ni dans le code source. Il est lu au démarrage dans un fichier protégé (~/.config/mail/password, droits d'accès 600), dont le chemin est défini par le paramètre MAIL_PW_FILE. Ce fichier est mutualisé entre Rcube, Saildocs et d'autres application, afin de gérer de façon uniqque et centralisée ce mot de passe.</li>
+  </ul>
+  <p>En production, conserver les backends sur loopback, le port SSH non exposé à Internet, le pare-feu actif et les mises à jour de sécurité régulières. Le renouvellement HTTPS est contrôlable par <code>sudo certbot renew --dry-run</code>. Les détails d'administration et de sauvegarde sont conservés séparément dans une documentation privée.</p>
+
 <h1 id="chap12">12. Comportements bizarres</h1>
 
 Pour fonctionner sans NGINX (en local) et éviter les erreurs CORS&nbsp;:
 <ul>
-<li>Mettre dans <code>par/routing.yaml</code> AUTHENT = 0 (ou enlever la ligne AUTHENT).</li>
+<li>Mettre dans <code>par/routing.yaml</code> <code>AUTHENT: 0</code> uniquement pour un serveur local de confiance. Ne jamais utiliser ce réglage pour un backend de production : il désactive le contrôle des niveaux.</li>
 <li>Eviter d'envoyer dans le fetch l'authentication header. 
-Pour cela dans <code>r3param.js</code> mettre userID = &ldquo; &rdquo; et password = &ldquo; &rdquo;.</li> 
+Pour cela dans <code>r3param.js</code> mettre <code>userId = ""</code> et <code>password = ""</code>.</li> 
 </ul>
 
 <h1 id="Annexe1">Annexe 1, Acquisition GPS et AIS</h1>

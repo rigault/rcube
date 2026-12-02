@@ -2,7 +2,7 @@
 
 **Moteur de routage C · Acquisition GRIB · API HTTP · Client Web · GPS/AIS · Outils Python**
 
-*Version enrichie à partir des échanges de développement retrouvés jusqu'au 29 novembre 2026.*
+*Version enrichie à partir des échanges de développement retrouvés jusqu'au 2 décembre 2026.*
 
 ## 1. Acquisition et gestion des données GRIB
 
@@ -559,6 +559,19 @@ Les actions serveur et le tableau de bord ont été testés avec un GPS simulé.
 
 ---
 
+### 12.9 Durcissement de RCube (1–2 décembre 2026)
+
+- Serveur C : écoute loopback derrière Nginx, contrôle des niveaux d'accès et des en-têtes HTTP ; restriction des opérations administratives et des listes de répertoires.
+- Ressources : introduction de `buildSafeRootName()` dans `r3util.c`, confinement des chemins GRIB et polaires après canonicalisation, contrôle du type fichier régulier.
+- API : réception bornée à 16 Kio, contrôle de Content-Length et délais d'attente ; validation des coordonnées et de plusieurs paramètres numériques ; limitation des feedbacks à un par minute et par processus.
+- Client : suppression des identifiants en dur dans `r3param.js`, centralisation de Basic Auth dans le wrapper `fetch` de `r3util.js`, uniquement pour l'API HTTPS de production ; correction de `handleRequest()`.
+- Secrets : remplacement du mot de passe mail en configuration par `MAIL_PW_FILE` et `readSecret()` ; lecture d'un fichier privé par Saildocs et LBA.
+- Hébergement : API POST uniquement, protection du fichier htpasswd, réduction de l'exposition réseau, mises à jour système et sauvegardes ciblées. Les détails d'administration sont conservés dans le document d'audit privé.
+
+Les tests fonctionnels globaux ont réussi. Les cas HTTP malformés, limites numériques extrêmes, refus de `REQ_KILL`, liste finale des répertoires autorisés et activation conditionnelle de Track restent à vérifier dans le code ou par des tests ciblés.
+
+---
+
 ## 13. Synthèse des évolutions par composant
 
 | Composant | Évolutions |
@@ -568,7 +581,9 @@ Les actions serveur et le tableau de bord ont été testés avec un GPS simulé.
 | API `type=2` | Météo ponctuelle, séries temporelles, courants, VR |
 | API `type=4` | Tableau des meilleures VMG |
 | `findWindGrib` | Gestion de deux générations GFS et de leur mélange |
-| Serveur C | Nouveaux paramètres et JSON enrichi |
+| Serveur C | Nouveaux paramètres, JSON enrichi, contrôles HTTP et autorisations |
+| `r3util.c` / `common.c` | Confinement des chemins et validation des paramètres |
+| `r3util.js` / `r3param.js` | Authentification centralisée, retrait des identifiants en dur |
 | `simplemeteo.py` | Consultation météo ponctuelle |
 | `pointsmeteo.py` | Export CSV |
 | Client Web | Compare Wind, consultation météo ponctuelle |
@@ -576,7 +591,7 @@ Les actions serveur et le tableau de bord ont été testés avec un GPS simulé.
 | Polaires | Fusion `bestVmg` / `bestVmgBack` |
 | `engine` | Routage VMG et mixte |
 | iOS | Travaux de portage C/Swift/JavaScript |
-| Nginx | Accès aux fichiers, reverse proxy, séparation des services |
+| Nginx | Accès aux fichiers, reverse proxy, séparation des services, API POST uniquement |
 | `nmea.c` / `nmea.h` | Acquisition multithread GPS/AIS, décodage et gestion des cibles |
 | API `type=18` / `type=19` | Consultation GPS et AIS en JSON |
 | `aisgps.js` / `r3param.js` | Affichage GPS/AIS, interrogation périodique, popups et `aisDump()` |
@@ -638,6 +653,7 @@ Les actions serveur et le tableau de bord ont été testés avec un GPS simulé.
 | 25–27 novembre 2026 | Intégration GPS/AIS au serveur C et au client Web, simulation AIS et documentation |
 | 28 novembre 2026 | CPA/TCPA, alertes visuelles, symbole GPS orienté, tests de collision et correction OSM |
 | 29 novembre 2026 | Enregistrement GPS Track, API 20, tableau de bord et décision de filtrage à 5 m |
+| 1–2 décembre 2026 | Durcissement C/HTTP, authentification client, secrets, hébergement et maintenance |
 
 *Les périodes historiques 2025 sont conservées pour mémoire, sans les présenter comme des nouveautés 2026. Les développements non confirmés sont signalés comme études ou travaux à vérifier.*
 
@@ -645,4 +661,4 @@ Les actions serveur et le tableau de bord ont été testés avec un GPS simulé.
 
 **RCube — Documentation technique évolutive**
 
-*Dernière mise à jour : 29 novembre 2026.*
+*Dernière mise à jour : 2 décembre 2026.*
