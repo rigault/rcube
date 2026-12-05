@@ -749,3 +749,25 @@ select:focus option:checked {
       padding: 12px;
    }
 }
+
+/* GRIB synchronization */
+.grib-sync-table { 
+   width: 100%; 
+   border-collapse: collapse; 
+   font-size: 14px; 
+   text-align: left; 
+ }
+.grib-sync-table td, .grib-sync-table th { padding: 8px 5px; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
+.grib-sync-table .available { 
+  color: #a16207; 
+}
+.grib-sync-table .present, .grib-sync-table .downloaded, .grib-sync-table .local_newer { 
+  color: #287a4b; 
+}
+.grib-sync-table .error { 
+  color: #b91c1c; 
+}
+#gribSyncTotal { 
+  margin-top: 16px; 
+  font-weight: bold; 
+}

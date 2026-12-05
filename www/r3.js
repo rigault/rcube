@@ -103,7 +103,7 @@ const colorMap = ["red", "green", "blue", "orange", "black"];
 // equivalent server side: enum {REQ_TEST, REQ_ROUTING, ...}; // type of request
 const REQ = {TEST: 0, ROUTING: 1, COORD: 2, FORBID_ZONE: 3, POLAR: 4, 
              GRIB: 5, DIR: 6, PAR_RAW: 7, PAR_JSON: 8,
-             INIT: 9, FEEDBACK:10, DUMP_FILE:11, NEAREST_PORT:12, MARKS: 13, GRIB_CHECK: 14, GPX_ROUTE: 15, GRIB_DUMP: 16, TWA: 17, NMEA_GPS: 18, NMEA_AIS: 19, TRACK: 20}; 
+             INIT: 9, FEEDBACK:10, DUMP_FILE:11, NEAREST_PORT:12, MARKS: 13, GRIB_CHECK: 14, GPX_ROUTE: 15, GRIB_DUMP: 16, TWA: 17, NMEA_GPS: 18, NMEA_AIS: 19, TRACK: 20, SYNC_GRIB: 21}; 
 
 const MARKER = encodeURIComponent(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>
         <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
