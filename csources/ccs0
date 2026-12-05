@@ -10,9 +10,10 @@ gcc $CFLAGS -c readgriballwithouteccodes.c
 gcc $CFLAGS -c option.c
 gcc $CFLAGS -c nmea.c
 gcc $CFLAGS -c track.c
+gcc $CFLAGS -c gribsync.c
 gcc $CFLAGS -c r3server.c
 
-gcc $CFLAGS r3server.o r3util.o r3grib.o readgriballwithouteccodes.o polar.o engine.o option.o common.o nmea.o track.o -o r3server -lm -lcurl
+gcc $CFLAGS r3server.o r3util.o r3grib.o readgriballwithouteccodes.o polar.o engine.o option.o common.o nmea.o track.o gribsync.o -o r3server -lm -lcurl
 rm -f *.o
 mv r3server ../.
 

@@ -402,17 +402,17 @@ char *nearestPortToStrJson (double lat, double lon, char *out, size_t maxLen) {
 }
 
 /*!
- * Function: listDirToJson
+ * Function: listDirToStrJson
  * -----------------------
  * Lists the regular files in the directory constructed from root/dir,
- * applies a pattern filter ans a suffix filter if provided, sorts the list either by name or by
+ * applies a pattern filter and a suffix filter if provided, sorts the list either by name or by
  * modification date (most recent first), and generates a JSON string containing
  * an array of arrays in the format [filename, size, modification date].
  *
  * In case of an error (e.g., unable to open the directory), the error is printed
  * to the console and a corresponding JSON error response is returned.
  */
-char *listDirToStrJson (char *root, const char *dir, bool sortByName, const char *pattern, const char **filter, char *out, size_t maxLen) {
+char *listDirToStrJson (char *root, const char *dir, bool onlyFirst, bool sortByName, const char *pattern, const char **filter, char *out, size_t maxLen) {
    char line [MAX_SIZE_LINE];
    char fullPath [MAX_SIZE_LINE];
    char filePath [MAX_SIZE_LINE * 2];
@@ -484,9 +484,10 @@ char *listDirToStrJson (char *root, const char *dir, bool sortByName, const char
 
       char *escaped = jsonEscapeStrdup(arr[i].name);
       snprintf (line, sizeof line,"  [\"%s\", %lld, \"%s\"]%s\n",
-                escaped ? escaped : "", (long long)arr[i].size, time_str, (i + 1 < n) ? "," : "");
+                escaped ? escaped : "", (long long)arr[i].size, time_str, ((i + 1 < n) & !onlyFirst) ? "," : "");
       strlcat (out, line, maxLen);
-      free(escaped);  
+      free(escaped);
+      if (onlyFirst) break;
    }
    strlcat (out, "]\n", maxLen);
 
@@ -655,8 +656,8 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (sscanf (parts[i], "polar=%255s", clientReq->polarName) == 1);                    // polar name
       else if (sscanf (parts[i], "wavePolar=%255s", clientReq->wavePolName) == 1);              // wave polar name
       else if (g_str_has_prefix (parts[i], "action=")) {
-         if (strlen (parts[i]+7) >= sizeof clientReq->trackAction) { g_strfreev(parts); return false; }
-         strlcpy (clientReq->trackAction, parts[i]+7, sizeof clientReq->trackAction);
+         if (strlen (parts[i]+7) >= sizeof clientReq->action) { g_strfreev(parts); return false; }
+         strlcpy (clientReq->action, parts[i]+7, sizeof clientReq->action);
       }
       else if (g_str_has_prefix (parts[i], "newFile=")) {
          const char *value = parts[i] + strlen ("newFile=");
@@ -703,6 +704,8 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (g_str_has_prefix (parts[i], "withCurrent=false")) clientReq->withCurrent = false;// Default false
       else if (g_str_has_prefix (parts[i], "sortByName=true")) clientReq->sortByName = true;    // Default false
       else if (g_str_has_prefix (parts[i], "sortByName=false")) clientReq->sortByName = false;  // Default false
+      else if (g_str_has_prefix (parts[i], "onlyFirst=true")) clientReq->onlyFirst = true;      // Default false
+      else if (g_str_has_prefix (parts[i], "onlyFirst=false")) clientReq->onlyFirst = false;    // Default false/
       else if (g_str_has_prefix (parts[i], "VR=false"))  clientReq->VR = false;                 // Default false
       else if (g_str_has_prefix (parts[i], "VR=true"))   clientReq->VR = true;                  // Default false      
       else if (sscanf (parts[i], "alphaVR=%lf",          &clientReq->alphaVR) == 1);            // For VR: blending GFS coefficient       

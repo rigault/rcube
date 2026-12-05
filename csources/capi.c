@@ -208,7 +208,7 @@ bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t max
       else snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
       break;
    case REQ_DIR:
-      listDirToStrJson (par.workingDir, req.dirName, req.sortByName, NULL, filter, outBuffer, maxLen);
+      listDirToStrJson (par.workingDir, req.dirName, req.onlyFirst, req.sortByName, NULL, filter, outBuffer, maxLen);
       break;
    case REQ_PAR_RAW:
       // yaml style if model = 1

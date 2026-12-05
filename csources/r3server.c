@@ -35,6 +35,7 @@
 #include "common.h"
 #include "nmea.h"
 #include "track.h"
+#include "gribsync.h"
 
 #define MAX_PRINT              10000       // Max characters printed fir bifBuffer print 
 #define SYNOPSYS               "<port> | -<option> [<parameter file>]"
@@ -71,7 +72,8 @@ const int typeLevel [MAX_TYPE] = {
    [REQ_ANGLE]        = 0,
    [REQ_NMEA_GPS]     = 0,
    [REQ_NMEA_AIS]     = 0,
-   [REQ_TRACK]       = 0
+   [REQ_TRACK]       = 0,
+   [REQ_SYNC_GRIB]   = ADMIN_LEVEL
 };
 
 char parameterFileName [MAX_SIZE_FILE_NAME];
@@ -631,7 +633,7 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          snprintf (outBuffer, maxLen, "{\n  \"_Error\": \"Directory not allowed\"\n}\n");
          break;
       }
-      listDirToStrJson (par.workingDir, clientReq->dirName, clientReq->sortByName, NULL, NULL, outBuffer, maxLen);
+      listDirToStrJson (par.workingDir, clientReq->dirName, clientReq->onlyFirst, clientReq->sortByName, clientReq->model, NULL, outBuffer, maxLen);
       break;
    case REQ_PAR_RAW:
       // yaml style if model = 1
@@ -763,8 +765,12 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", checkMessage);
       }
       break;
+   case REQ_SYNC_GRIB:
+      // gribSyncRequest (clientReq->action, par.workingDir, par.syncGribScript, clientReq->model, outBuffer, maxLen);
+      gribSyncRequest (clientReq->action, clientReq->model, outBuffer, maxLen);
+      break;
    case REQ_TRACK:
-      trackRequest (clientReq->trackAction, clientReq->fileName, clientReq->newFileName, clientReq->trackFrom, outBuffer, maxLen);
+      trackRequest (clientReq->action, clientReq->fileName, clientReq->newFileName, clientReq->trackFrom, outBuffer, maxLen);
       break;
    case REQ_NMEA_GPS:
       gpsToJson(outBuffer, maxLen);

@@ -90,11 +90,11 @@ enum {TRIBORD, BABORD};                         // amure TRIBORD = STARBOARD, BA
 enum {RUNNING, STOPPED, NO_SOLUTION, EXIST_SOLUTION};                   // for chooseDeparture.ret values and allCompetitors check
 enum {ROUTING_STOPPED = -2, ROUTING_ERROR = -1, ROUTING_RUNNING = 0};   // for routingLaunch
 
-#define MAX_TYPE              21
+#define MAX_TYPE              22
 enum {REQ_KILL = -1793, REQ_TEST = 0, REQ_ROUTING = 1, REQ_COORD = 2, REQ_FORBID = 3, REQ_POLAR = 4, 
       REQ_GRIB = 5, REQ_DIR = 6, REQ_PAR_RAW = 7, REQ_PAR_JSON = 8, 
       REQ_INIT = 9, REQ_FEEDBACK = 10, REQ_DUMP_FILE = 11, REQ_NEAREST_PORT = 12, 
-      REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17, REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20}; // type of request
+      REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17, REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20, REQ_SYNC_GRIB = 21}; // type of request
 
 /*! Client Request description */
 typedef struct {
@@ -116,6 +116,7 @@ typedef struct {
    bool isoc;                                // true if isochrones requested
    bool isoDesc;                             // true if isochrone decriptor requested
    bool sortByName;                          // true if directory should be sorted by name, false if sorted by modif date
+   bool onlyFirst;                           // true if only first file in directory listed
    bool forbid;                              // true if forbid zone (polygons or Earth) are considered
    bool withWaves;                           // true if waves specified in wavePolName file are considered
    bool withCurrent;                         // true if current specified in currentGribName is considered
@@ -151,7 +152,7 @@ typedef struct {
       time_t duration;                       // max duration in seconds
       int fromTwa;                           // true if twa routing
    } cmd [MAX_N_CMD];
-   char trackAction[32];
+   char action[32];
    char newFileName[MAX_SIZE_RESOURCE_NAME];
    size_t trackFrom;
    char model      [MAX_SIZE_RESOURCE_NAME]; // grib model
@@ -505,8 +506,8 @@ typedef struct {
       char portName [MAX_SIZE_NAME];
       int speed;
       bool open;
-   } nmea [N_MAX_NMEA_PORTS];
-   char trackDir[MAX_SIZE_FILE_NAME];
+   } nmea [N_MAX_NMEA_PORTS];                // NMEA port Name, speed ...
+   char trackDir[MAX_SIZE_FILE_NAME];        // Name of directory for track files
    int trackInterval;
    int nNmea;                                // number of ports activated
    int withWaves;                            // true if waves are considered
