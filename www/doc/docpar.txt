@@ -91,7 +91,7 @@ SMTP_TO:          name of destination for r3server
 IMAP_SERVER:      IMAP server name. Example: imap.orange.fr
 IMAP_USER_NAME:   IMAP user name. Example: rene.rigault@wanadoo.fr
 IMAP_MAIL_BOX:    IMAP mail box. Example: inbox/meteoinfoforrr@orange.fr
-MAIL_PW:          Mail Password (be careful)
+MAIL_PW_FILE:     Path to the SMTP and IMAP password file. The file must contain the password on a single line. Recommended permissions: 600.
 WEBKIT:           WebKit name. Note that "xdg-open" is the prefered navigator.
 WEB:              Web Directory
 WINDY_API_KEY:    Windy API Key

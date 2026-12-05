@@ -33,7 +33,7 @@
    <a href="#chap11">11. Authentification</a>
    <a href="#chap12">12. Comportements bizarres</a>
    <a href="#Annexe1"> Annexe 1, Acquisition GPS et AIS</a>
-   <a href="#Annexe2"> Annexe 2, Composition de polaires</a>
+   <a href="#Annexe2"> Annexe 2, Conventions, nommage</a>
    <a href="#Annexe3"> Annexe 3, Transformations de Grib</a>
    <a href="#Annexe4"> Annexe 4, Exemple de session MAJ serveur</a>
    <p></p>
@@ -256,6 +256,7 @@ r3util.c
 readgriballeccodes.c
 readgriballwithouteccodes.c
 track.c
+gribsync.c
 
 common.h
 nmea.h
@@ -268,6 +269,7 @@ r3types.h
 r3util.h
 readgriball.h
 track.h
+gribsync.h
 
 </pre>
 Ainsi que les fichiers&nbsp;:
@@ -302,6 +304,7 @@ ou
 
       <p><code>saildocs.py</code> est un script utilisé pour récupérer pat mail les fichiers "courants" RTOFS.</p>
 
+      <p><code>r3gribsync.py</code> synchronise les GRIB depuis le serveur de référence via HTTPS (voir <a href="#gribSyncTool">outil de synchronisation</a>).</p>
       <h3>currentgrib</h3>
       
       <p>Ce répertoire contient les fichiers Grib pour les courants.</p>
@@ -435,6 +438,7 @@ ou
          </tr>
          <tr><td>19</td><td>NMEA AIS</td><td>Liste des cibles AIS. Pas de paramètre.</td></tr>
          <tr><td>20</td><td>Track (REQ_TRACK)</td><td>Enregistrement et gestion des traces GPS. Paramètre action obligatoire. Voir <a href="#trackAPI">description des actions</a>.</td></tr>
+         <tr><td>21</td><td>Grib Sync (REQ_SYNC_GRIB)</td><td>Synchronisation des GRIB. Accès administrateur. Voir <a href="#gribSyncAPI">description des actions</a>.</td></tr>
        </tbody>
    </table>
 
@@ -453,7 +457,7 @@ ou
       </thead>
       <tbody>
          <tr>
-           <td>type</td><td>Entier (0..20)</td><td>Type de la requête.</td><td>NA</td><td>Pas de défaut. Champ obligatoire.</td>
+           <td>type</td><td>Entier (0..21)</td><td>Type de la requête.</td><td>NA</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
             <td>boat</td><td>Liste de triplets name, lat, lon;</td><td>Liste les bateaux.</td><td>Pour requête 1, 2, 17</td><td>Pas de défaut. Champ obligatoire.</td>
@@ -474,7 +478,7 @@ ou
             <td>wavePolar</td><td>Chaîne de caractères</td><td>Nom de la polaire de vagues.</td><td>Pour requête 1, 4, 17.</td><td>Par défaut fourni par le serveur.</td>
          </tr>
          <tr>
-            <td>model</td><td>Chaîne de caractères</td><td>Model du grib</td><td>Pour requête 1, 2, 5, 17</td><td>GFS, ECMWF, ARPEGE, METEOCONSULT</td>
+            <td>model</td><td>Chaîne de caractères</td><td>Model du grib</td><td>Pour requêtes 1, 2, 5, 17 et 21</td><td>Pour 21 : GFS, ARPEGE, ECMWF, RTOFS ou vide (tous). Pour les autres : GFS, ECMWF, ARPEGE, METEOCONSULT</td>
          </tr>
          <tr>
             <td>grib</td><td>Chaîne de caractères</td><td>Nom du fichier grib.</td><td>Pour requête 1, 2, 5, 17.</td><td>Par défaut fourni par le serveur.</td>
@@ -488,7 +492,7 @@ ou
          <tr>
             <td>dir</td><td>Chaîne de caractères</td><td>Nom de répertoire (par exemple grib, pol, track ou vide).</td><td>Pour requête 6.</td><td>vide</td>
          </tr>
-         <tr><td>action</td><td>Chaîne de caractères</td><td>Action Track (voir ci-dessous).</td><td>Pour requête 20.</td><td>Obligatoire.</td></tr>
+         <tr><td>action</td><td>Chaîne de caractères</td><td>Action Track ou Grib Sync (voir ci-dessous).</td><td>Pour requêtes 20 et 21.</td><td>Obligatoire.</td></tr>
          <tr><td>newFile</td><td>Chaîne de caractères</td><td>Nouveau nom du fichier.</td><td>20, action=rename.</td><td>Obligatoire pour rename.</td></tr>
          <tr><td>from</td><td>Entier positif ou nul</td><td>Indice du premier point à lire (base 0).</td><td>20, action=points.</td><td>0</td>
          </tr>
@@ -589,6 +593,9 @@ ou
             <td>onlyUV</td><td>Booléen: true | false</td><td>Vrai si seulement vent (U, V) demandé</td><td>Pour requête 16</td><td>false</td>
          </tr>
          <tr>         
+         <tr>
+            <td>onlyFirst</td><td>Booléen: true | false</td><td>Vrai si seulement premier fichier demandé</td><td>Pour requête 6</td><td>false</td>
+         </tr>
            <td>cmd</td><td>Liste de triplets angle duration fromTwa</td><td>Commande routage selon TWA ou HDG</td><td>Pour requête 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>      
          <tr>         
@@ -868,6 +875,8 @@ curl https://rcube.ddns.net/post-api/ -d "type=5&amp;model=GFS"
 <li><code>grib</code> pour la liste des fichiers grib relatifs au vent,</li>
 <li><code>currentgrib</code> pour la liste des fichiers grib relatifs au courant.</li>
 </ul>
+<p>Le paramètre complémentaire <code>model</code>peut être utilisé pour filter les Grib d'un model. Exemple : <code>model=GFS</code></p>
+<p><code>onlyFirst=true</code> peut être utilisé pour n'avoir que le premier fichier de la liste.</p>
 <p>Le paramètre complémentaire <code>sortByName</code> permet d'obtenir la liste des fichiers triés par nom.</p>
 <p>Par défaut, les fichiers sont envoyés du plus récent au plus ancien selon leurs dates de modification.</p>
 
@@ -1136,6 +1145,40 @@ curl http://localhost:8080 -d "type=20&amp;action=delete&amp;file=voyage.csv"</p
 <p>Chaque point est écrit et synchronisé sur disque. Le fichier interne .active mémorise la trace et son état (enregistrement ou pause) pour permettre la récupération au redémarrage du serveur. Un nouveau segment est créé au prochain point après reprise, redémarrage, recul de l’heure GPS ou interruption supérieure à deux intervalles plus cinq secondes. Une trace arrêtée reste disponible sur disque.</p>
 <p>Les tests serveur avec simulateur GPS ont validé les actions, la lecture CSV, la segmentation et la récupération après redémarrage. Pas encore d’export GPX, de statistiques historiques dédiées ni d’indicateur de fraîcheur GPS dans status. L’API de modification et de suppression doit rester réservée à un réseau de confiance ou être protégée par un contrôle d’accès adapté.</p>
 
+<h4 id="gribSyncAPI">Grib Sync type=21 (REQ_SYNC_GRIB)</h4>
+<p>Cette API permet au serveur RCube local (par exemple à bord) de vérifier puis de récupérer les GRIB déjà acquis par le serveur de référence. Elle est réservée au niveau administrateur. Une seule opération peut être active par processus serveur.</p>
+<table><thead><tr><th>Action</th><th>Paramètres</th><th>Rôle</th></tr></thead><tbody>
+<tr><td>check</td><td>-</td><td>Lance une comparaison sans téléchargement.</td></tr>
+<tr><td>start</td><td>model</td><td>Lance la synchronisation.</td></tr>
+<tr><td>status</td><td>—</td><td>Consulte l'état et le résultat mémorisé.</td></tr>
+</tbody></table>
+<p>check traite GFS, ARPEGE, ECMWF et RTOFS</p>
+<pre>curl -s http://localhost:8080/ -d "type=21&amp;action=check"
+curl -s http://localhost:8080/ -d "type=21&amp;action=status"
+curl -s http://localhost:8080/ -d "type=21&amp;action=start&amp;model=GFS"
+</pre>
+<p>Exemple de réponse finale pour un téléchargement du model ECMWF: type=21&amp;action=start&amp;model=ECMWF
+<pre>
+{
+  "state": "done",
+  "operation": "start",
+  "exitCode": 0,
+  "result":  {
+  "results": [
+    {"model": "ECMWF", "status": "downloaded", "size": 25887740,  "file": "ECMWF_20261205_00Z_240.grb"}
+  ],
+  "downloadedBytes": 25887740,
+  "availableBytes": 0,
+  "errors": 0
+  }
+}
+</pre>
+<!-- <p>state vaut idle, running, done ou error ; operation vaut une chaîne vide à l'initialisation, check ou start ensuite. result vaut null avant le résultat ou si celui-ci est inexploitable. exitCode est le code de retour du processus (ou 1 en cas d'échec interne). Les tailles sont en octets. Les états par modèle sont available, present, local_newer, downloaded et error ; les champs file, size, local et error dépendent du résultat. Une erreur globale peut ne pas comporter de modèle. Les rejets de requête utilisent le champ _Error (module désactivé, occupé, action ou modèle inconnu, script illisible, etc.). status ne rafraîchit pas l'inventaire distant.</p>
+<h5>Implémentation serveur</h5>
+<p>common.c décode action et model ; r3server.c transmet ces paramètres, par.workingDir et par.syncGribScript à gribSyncRequest(). Le module gribsync.c crée un thread détaché, qui lance python3 par posix_spawnp(), sans Shell. Les arguments sont le chemin du script, le répertoire de travail, --json et éventuellement --check et --model. Un pipe créé avec pipe2(O_CLOEXEC) reçoit stdout grâce à posix_spawn_file_actions_adddup2() ; les autres descripteurs à partir de 3 sont fermés dans le processus fils. Le thread lit le pipe jusqu'à EOF puis récupère le code de retour avec waitpid().</p>
+<p>Le résultat (tampon de 32 Kio) est mémorisé avec l'état et le code de retour sous mutex. Le C contrôle les bornes et les accolades externes, sans analyser intégralement le JSON, puis l'insère dans sa réponse HTTP. stderr n'est pas capturé. gribSyncClose() demande l'arrêt du fils par SIGTERM et attend la fin du thread avec une variable de condition. Les appels pipe2 et addclosefrom_np sont spécifiques à l'environnement Linux/glibc.</p>-->
+<p>Un script de synchronisation en python peut également être exécuté indépendamment du serveur C. Voir <a href="#gribSyncTool">son fonctionnement</a>.</p>
+
 <h1 id="chap6">6. Fichier de configuration du serveur</h1>
 
    <p>Les fichiers suffixés par ".par" ou par ".yaml" sont situés dans le répertoire "par".</p>
@@ -1228,6 +1271,8 @@ TRACK_INTERVAL: 10</pre>
             <td>track.c</td><td>Enregistrement GPS, fichiers CSV, segments, récupération et actions Track.</td>
          </tr>
          <tr><td>track.h</td><td>Interface du module Track.</td></tr>
+         <tr><td>gribsync.c</td><td>Pilotage asynchrone du script de synchronisation GRIB et récupération du JSON.</td></tr>
+         <tr><td>gribsync.h</td><td>Interface du module Grib Sync.</td></tr>
          <tr>
             <td>option.c</td><td>Gère les différentes commandes du mode CLI</td>
          </tr>
@@ -1435,6 +1480,14 @@ par le serveur RCube et intégrées aux calculs de routage.
 Cette méthode évite le téléchargement direct des fichiers RTOFS
 complets, particulièrement volumineux.
 </p>
+
+<h2 id="gribSyncTool">Synchronisation des GRIB depuis le serveur de référence</h2>
+<p>Le script gribget/r3gribsync.py (Python 3, bibliothèque standard uniquement) récupère les inventaires JSON par POST HTTPS (type=6, dir=grib ou currentgrib) sur https://rcube.ddns.net/post-api/. Les fichiers sont téléchargés via /files/grib/ ou /files/currentgrib/. GFS, ARPEGE et ECMWF sont stockés dans grib/ ; RTOFS dans currentgrib/. AROME et METEOCONSULT ne sont pas traités.</p>
+<pre>./r3gribsync.py /home/rr/routing/ --check
+./r3gribsync.py /home/rr/routing/ --model GFS
+./r3gribsync.py /home/rr/routing/ --check --json</pre>
+<p>Pour chaque modèle, le script sélectionne le cycle le plus récent puis l'horizon le plus long à partir du nom du fichier. Il conserve un GRIB local valide plus récent ou un fichier valide de même nom et taille. Un verrou flock sur .gribsync.lock empêche les exécutions concurrentes. Le téléchargement est écrit dans un fichier temporaire .part, contrôlé en taille et structure GRIB1/2 (longueurs des messages, marqueurs GRIB et 7777), puis l'inventaire distant est revérifié avant publication atomique par os.replace(). Aucun ancien GRIB n'est supprimé. La validation structurelle n'est pas une validation météorologique complète ni une vérification cryptographique.</p>
+<p>Le mode --check ne télécharge pas de GRIB ; --json réserve stdout au résultat structuré. Le code de retour est 0 sans erreur, 1 sinon. Le script dépend de l'accès HTTPS aux inventaires et fichiers distants. La synchronisation ne remplace pas l'acquisition des prévisions sur le serveur de référence. Les tests locaux du script, de l'API et du client ont été réalisés le 4 décembre 2026.</p>
 
 <h1 id="chap9">9. Génération de grib</h1>
 
@@ -1822,35 +1875,9 @@ socat -d -d PTY,raw,echo=0,link=/tmp/ais-in PTY,raw,echo=0,link=/tmp/ais-out</pr
 <p>Vérifier les requêtes 18 et 19 avec curl, puis les symboles dans le navigateur. Arrêter la boucle pour observer le vieillissement des cibles. Restaurer le port physique après les tests. La simulation ne valide pas la réception radio réelle.</p>
 <p>Voir aussi la <a href="r3ClientTechDoc.html#chap9">documentation client GPS et AIS</a>. L’AIS est une aide à la veille, non un dispositif anticollision autonome.</p>
 
-<h1 id="Annexe2">Annexe 2, Composition de Polaires</h1>
 
-  <p>Note&nbsp;: <b>Ces scripts ne sont plus utiles car Rcube sais maintenant lire directement les fichiers ".json".</b></p>
-   
-  <p> Le script <code> transpolar </code> transforme le fichier Json fourni par le dashboard de Virtual Regatta en un fichier lisible par jq.</p>  
-   
-  <p> Le script <code> saillist</code> ou <code>list</code> liste les voiles décrites dans le fichier json en question.</p>  
-   
-  <p> Le script <code> jstocsv  </code> basé sur jq transforme la structure Json fournie par le dashboard Virtual Regatta (après transformation avec transpolar) 
-   en n fichiers CSV.</p>
-
-<h2>composepol</h2>
-
-<p> Le programme <code>composepol.c </code> lit n fichiers CSV et produit </p>
-   
-<ul>
-   <li>Le fichier polaire résultant (max des valeurs de toutes les polaires)&nbsp;: VRrespol.csv</li>
-   <li>Le fichier polaires de voiles donnant l'index de la voile utilisée&nbsp;: VRrespol.sailpol</li>
-</ul>
-
-<h3>Lancement de composepol</h3>
-<code>./composepol -c file1 file2 file3 ...</code>
-<p>L'ordre est important. Le fichier VRespol.sailpol contient une matrice dont chaque cellule a la valeur&nbsp;:</p>
-<ul>
-   <li>1 pour les valeurs extraites de file 1,</li>
-   <li>2 pour les valeurs extraites de file 2,</li>
-   <li>...</li>
-</ul>
-<p>La convention généralement adoptée est&nbsp;:</p>
+<h1 id="Annexe2">Annexe 2, Conventions, Nommage</h1>
+<p>La convention généralement adoptée pour le nom des voiles est&nbsp;:</p>
 <table>
    <caption>No, Acronymes et signification associée</caption>
    <thead><tr>
@@ -1883,24 +1910,6 @@ socat -d -d PTY,raw,echo=0,link=/tmp/ais-in PTY,raw,echo=0,link=/tmp/ais-out</pr
    </tr>
    </tbody>
 </table>
-
-<h3>Construction du code </h3>
-<p>Il nécessite&nbsp;:</p>
-<ul>
-   <li>r3types.h</li>
-   <li>r3util.c et r3util.h</li>
-   <li>polar.c et polar.h</li>
-</ul> 
-<p>Pour la construction du code, utiliser&nbsp;: <code>./ccc</code>.</p>
-
-<h2>Enchainement des opérations</h2>
-
-<code>allcompose</code> enchaine&nbsp;:
-<ul>
-<li>Translation du fichier passé en paramètre en fichier Json, </li>
-<li>Création de n fichiers CSV avec jq,</li>
-<li>Composition finale de ces n fichiers csv en <code>VRespol.csv</code> et <code>VRespol.sailpol</code></li>
-</ul>
 
 <h1 id="Annexe3">Annexe 3, Transformations de Grib</h1>
 

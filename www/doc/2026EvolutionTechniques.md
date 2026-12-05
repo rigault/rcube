@@ -2,7 +2,7 @@
 
 **Moteur de routage C · Acquisition GRIB · API HTTP · Client Web · GPS/AIS · Outils Python**
 
-*Version enrichie à partir des échanges de développement retrouvés jusqu'au 2 décembre 2026.*
+*Version enrichie à partir des échanges de développement retrouvés jusqu'au 4 décembre 2026.*
 
 ## 1. Acquisition et gestion des données GRIB
 
@@ -572,6 +572,37 @@ Les tests fonctionnels globaux ont réussi. Les cas HTTP malformés, limites num
 
 ---
 
+## 12 bis. Synchronisation des GRIB depuis le serveur de référence (4 décembre 2026)
+
+### Objectif et architecture
+
+Permettre au RCube local, notamment à bord, de récupérer les prévisions déjà acquises sur le serveur de référence plutôt que de reproduire les acquisitions auprès des fournisseurs. Séparation entre le pilotage C, la logique réseau et fichiers en Python et l'interface JavaScript. Le transfert s'effectue directement entre les deux serveurs par HTTPS, sans transit des GRIB par le navigateur.
+
+### Outil Python `r3gribsync.py`
+
+- Inventaire distant via API 6 (`grib`, `currentgrib`) et téléchargement via `/files/`.
+- Modèles GFS, ARPEGE, ECMWF et RTOFS ; choix du cycle le plus récent puis de l'horizon le plus long.
+- Conservation des fichiers locaux valides identiques (nom et taille) ou plus récents ; pas de purge des anciens fichiers.
+- Verrou `flock`, fichier temporaire `.part`, contrôle de taille et de structure GRIB, nouvelle vérification de l'inventaire distant et publication atomique.
+- Exécution autonome : répertoire de travail obligatoire, options `--check`, `--model` et `--json`. Bibliothèque standard Python 3 uniquement.
+
+### Serveur C
+
+- Nouveau module `gribsync.c` / `gribsync.h`, API `REQ_SYNC_GRIB = 21`, réservée au niveau administrateur.
+- Actions `check`, `start` et `status`. Sélection d'un modèle pour start.
+
+### Client Web
+
+- Nouveau `gribsync.js`, entrée Grib Sync conditionnée par `gribSyncActivated` dans `r3param.js`.
+- Vérification à l'ouverture, tableau SweetAlert2, sélection des mises à jour disponibles et volume total dynamique.
+- Synchronisation séquentielle des modèles sélectionnés, interrogation de status chaque seconde pendant le travail et bilan final. Pas d'interrogation périodique permanente.
+
+### Validation et limites
+
+Tests du script en ligne de commande, téléchargement initial, vérification des fichiers déjà présents, sélection GFS, API locale et interface Web. Correction de la transmission du paramètre model entre le C et Python. Le fonctionnement local a été confirmé par l'utilisateur. Restent à valider les conditions réelles à bord, notamment les interruptions de connexion. Pas de progression en pourcentage ni d'annulation via l'API ; contrôle GRIB structurel, sans validation météorologique complète.
+
+---
+
 ## 13. Synthèse des évolutions par composant
 
 | Composant | Évolutions |
@@ -598,6 +629,9 @@ Les tests fonctionnels globaux ont réussi. Les cas HTTP malformés, limites num
 | Simulation AIS | Ports virtuels `socat`, jeu de trames V2 et procédure de test |
 | `track.c` / `track.h` / API 20 | Enregistrement autonome, CSV, segments, récupération et gestion des traces |
 | `track.js` / `r3.css` | Tableau de bord Track et affichage incrémental des traces |
+| `r3gribsync.py` | Synchronisation HTTPS sélective des GRIB, contrôles et publication atomique |
+| `gribsync.c` / `gribsync.h` / API 21 | Pilotage asynchrone du script Python |
+| `gribsync.js` / `r3param.js` | Menu conditionnel, sélection des modèles et bilan |
 | Documentation technique | Mise à jour serveur/client et création de `Simulation_AIS.md` |
 
 ---
@@ -654,6 +688,7 @@ Les tests fonctionnels globaux ont réussi. Les cas HTTP malformés, limites num
 | 28 novembre 2026 | CPA/TCPA, alertes visuelles, symbole GPS orienté, tests de collision et correction OSM |
 | 29 novembre 2026 | Enregistrement GPS Track, API 20, tableau de bord et décision de filtrage à 5 m |
 | 1–2 décembre 2026 | Durcissement C/HTTP, authentification client, secrets, hébergement et maintenance |
+| 4 décembre 2026 | Synchronisation GRIB Python, API 21 et client Web sélectif |
 
 *Les périodes historiques 2025 sont conservées pour mémoire, sans les présenter comme des nouveautés 2026. Les développements non confirmés sont signalés comme études ou travaux à vérifier.*
 
@@ -661,4 +696,4 @@ Les tests fonctionnels globaux ont réussi. Les cas HTTP malformés, limites num
 
 **RCube — Documentation technique évolutive**
 
-*Dernière mise à jour : 2 décembre 2026.*
+*Dernière mise à jour : 4 décembre 2026.*

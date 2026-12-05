@@ -29,6 +29,7 @@
 <a href="#chap8">8. Developer tools</a>
 <a href="#chap9">9. GPS and AIS</a>
 <a href="#chap10">10. GPS track management</a>
+<a href="#chap11">11. GRIB synchronization</a>
 <a href="#Annex">Annex: GeoJSON files</a>
 
 <table>
@@ -289,6 +290,7 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <tr>
   <td>track.js</td><td>Server-side GPS track management, incremental map display and live dashboard.</td>
 </tr>
+<tr><td>gribsync.js</td><td>Selective GRIB synchronization, asynchronous requests and SweetAlert2 dialogs.</td></tr>
 <tr>
 <td>twa.js</td><td>Fixed-heading and TWA route simulation, display, tables and graphs.</td>
 </tr>
@@ -317,7 +319,8 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <tr><td><code>gpsTimer, aisTimer</code></td><td>Polling intervals in seconds; zero disables polling.</td></tr>
 <tr><td><code>clearAppState</code></td><td>Clear browser local storage at startup.</td></tr>
 <tr><td><code>marksFile</code></td><td>Virtual Regatta marks file.</td></tr>
-</tbody></table>
+</tbody><tr><td><code>gribSyncActivated</code></td><td>Enable the Grib Sync menu when true; otherwise hidden.</td></tr>
+</table>
 <p>JavaScript configuration is visible to browser users. Do not embed privileged credentials in distributed scripts. Use HTTPS for remote authentication and restrict public API keys where supported.</p>
 <h2>Startup sequence</h2>
 <ol><li>On <code>DOMContentLoaded</code>, restore state using <code>loadAppState()</code>, or clear local storage if requested.</li><li>Select the map mode using <code>chooseMapMode()</code>.</li><li>Save the state using <code>saveAppState()</code>.</li><li>Call <code>initMapAccordingToMode()</code>. The startup exception handler selects LOCAL mode if an exception is caught.</li></ol>
@@ -408,6 +411,18 @@ let aisTimer = 5;</pre>
 <p>The agreed server refinement uses a fixed <code>TRACK_MIN_DIST</code> of 5 metres and the existing <code>orthoDist()</code> function. Except for the first point of a segment, a point is retained only when both the configured sampling interval and the minimum displacement from the last recorded point are reached. GPS reception gaps must be detected separately from recording gaps. No new YAML parameter or client/API change is needed. The point count and displayed duration may remain unchanged while stationary; the mean SOG is a sample mean, not a time-weighted mean. GPS jitter can still produce points at berth. This refinement remains to be verified with stationary and moving GPS tests.</p>
 <h2>Validation and limitations</h2>
 <p>Server actions and the client dashboard have been tested with simulated GPS. Onboard and smartphone tests, and the new displacement filter, remain to be validated. GPX export and historical statistics are not implemented in this Track module.</p>
+
+<h1 id="chap11">11. GRIB synchronization</h1>
+<h2>Configuration and files</h2>
+<p>The Grib Sync entry in the Grib menu is intended for a local RCube server, for example on board. Set <code>const gribSyncActivated = true;</code> in <code>r3param.js</code> to enable it. The entry is hidden by default and shown by the DOMContentLoaded handler in <code>gribsync.js</code>. This flag controls the interface only, not server authorization.</p>
+<ul><li><code>r3.js</code>: defines <code>REQ.SYNC_GRIB = 21</code>.</li><li><code>index.html</code>: loads <code>js/gribsync.js</code> and defines <code>gribSyncMenu</code>, calling <code>gribSyncManage()</code>.</li><li><code>r3.css</code>: styles the synchronization table and status cells.</li></ul>
+<h2>Asynchronous requests</h2>
+<p><code>gribSyncRequest(action, model)</code> sends a form-encoded POST to <code>apiUrl</code> with a ten-second per-request timeout, checking HTTP and _Error responses. <code>gribSyncWait()</code> polls action=status every second while state=running. There is no permanent polling timer. See the <a href="r3ServerTechDoc.html#gribSyncAPI">server API specification</a>.</p>
+<h2>Selection and synchronization</h2>
+<p><code>gribSyncManage()</code> first checks status, waits for an existing operation if necessary, then launches action=check. A SweetAlert2 table displays model, file, size in decimal MB and status. Only available models are selectable and initially checked. The selected download size is updated when a checkbox changes; the Synchronize button is disabled if none is selected.</p>
+<p>On confirmation, selected models are processed sequentially with action=start and model=GFS, ARPEGE, ECMWF or RTOFS. Each operation is followed by status polling until completion. The final dialog combines the results and downloaded byte totals. A request failure interrupts the remaining sequence because server state may be unknown. <code>gribSyncBusy</code> prevents overlapping dialogs; server-side locking provides additional protection. Server-provided table values are inserted with textContent.</p>
+<p>Closing the selection dialog does not start a download. During an operation the progress dialog cannot be dismissed with Escape or an outside click. There is no percentage progress or cancellation command; closing the browser does not cancel the current server operation, but prevents the browser from launching subsequent selected models. A later check refreshes the inventory. The client does not download the GRIB data itself.</p>
+<p>The client and local API were tested on 4 December 2026. Onboard use over an intermittent connection remains to be tested.</p>
 
 <h1 id="Annex">Annex: GeoJSON files</h1>
 
