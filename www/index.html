@@ -46,6 +46,7 @@
    <script src="js/marks.js"></script>
    <script src="js/meters.js"></script>
    <script src="js/track.js"></script>
+   <script src="js/gribsync.js"></script>
    <script src="js/windUtil.js"></script>
    <script src="js/r3.js?v=0.2"></script>   
    <script src="js/twa.js"></script>
@@ -62,6 +63,7 @@
             <button class="menu-link" onclick="chooseGrib ('grib', gribLimits.name);">Grib  </button>
             <button class="menu-link" onclick="chooseGrib ('currentgrib', '');">Current</button>
             <button class="menu-link" onclick="gribCheck ();">Check</button>
+            <button class="menu-link" id="gribSyncMenu" style="display:none" onclick="gribSyncManage ();">Grib Sync</button>
 
          </div>
       </div>
