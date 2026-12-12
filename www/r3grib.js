@@ -185,20 +185,21 @@ async function gribMetaAndLoad(dir, model, gribName, load) {
          return null;
       }
 
+      // Metadata consultation only: do not modify global GRIB state
+      if (!load) return data;
+      
       if (dir === "grib") {
          if (typeof gribLimits !== "undefined") {
+            const result = await gribLoad(dir, model, gribName,
+               data.nTimeStamp, data.nLat, data.nLon, data.nShortName);
+      
+            if (!result) return null;
+      
             Object.assign(gribLimits, data);
-            if (load) {
-               try {
-                  const result = await gribLoad(dir, model, gribName, data.nTimeStamp, data.nLat, data.nLon, data.nShortName);
-                  dataGrib = result;
-                  drawWind();
-               } catch (err) {
-                  console.error("Error gribLoad:", err);
-                  await Swal.fire("Error gribload", err.message, "error");
-               }
-            }
-            if (window.map) { // Important for call from r3files.html
+            dataGrib = result;
+            drawWind();
+      
+            if (window.map) {
                const bounds = [
                   [gribLimits.bottomLat, gribLimits.leftLon],
                   [gribLimits.topLat, gribLimits.rightLon]

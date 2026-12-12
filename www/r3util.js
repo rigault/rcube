@@ -742,15 +742,16 @@ function helpInfoHtml(data, full) {
     ${data["Prog-version"]}<br>
     Conf File: ${data["Conf File"]}<br>
     GRIB Reader: ${data["Grib Reader"]}<br>
-    GRIB Wind Memory: ${data["Memory for Grib Wind"]}<br>
-    GRIB Current Memory: ${data["Memory for Grib Current"]}<br>
+    GRIB Wind Memory: ${data["Memory for Grib Wind"].toLocaleString("fr-FR")}<br>
+    GRIB old VR Wind Memory: ${data["Memory for GribVrOld"].toLocaleString("fr-FR")}<br>    
+    GRIB Current Memory: ${data["Memory for Grib Current"].toLocaleString("fr-FR")}<br>
     API server port: ${data["API server port"]}<br>
-    Memory usage in KB: ${data["Memory usage in KB"]}<br>
+    Memory usage in KB: ${data["Memory usage in KB"].toLocaleString("fr-FR")}<br>
     Authorization-Level: ${data["Authorization-Level"]}<br>
     Client IP address: ${data["Client IP Address"]}<br>
     User Agent: ${data["User Agent"]}<br>
     Compilation-date: ${data["Compilation-date"]}<br>
-    Client side Windy model: ${window.map && store ? store.get('product') : "NA"}
+    Client side Windy model: ${window.Map && store ? store.get('product') : "NA"}
   `;
 
   return full ? head + bodyFull : head; // court = seulement l'en-tête
@@ -791,12 +792,11 @@ async function helpInfo (full = false) {
    });
 }
 
-
 function getTIndex (index, boatName) {
    const theTime = getDateFromIndex (index, boatName);
-   const diffHours = (theTime.getTime() - gribLimits.epochStart * 1000) / 3600000;
+   const diffHours = (theTime.getTime() - gribLimits.epochGribStart * 1000) / 3600000;
    const {iTInf, iTSup} = findTimeAround (diffHours);
-   const iTime =  (gribLimits.timeStamps [iTSup] - diffHours) < (diffHours - gribLimits.timeStamps [iTInf]) ? iTSup : iTInf; 
+   const iTime = (gribLimits.timeStamps[iTSup] - diffHours) < (diffHours - gribLimits.timeStamps[iTInf]) ? iTSup : iTInf;
    return iTime;
 }
 

@@ -795,11 +795,11 @@ async function handleRequest (requestBody, showWarnings = true) {
  Check consistency between Grib metadatas and datas
  */
 function consistentDataGrib (gribLimits, dataGrib) {
-  if (!gribLimits || ! dataGrib || ! dataGrib.values) return false;
-  const { nTimeStamp, nLat, nLon } = gribLimits;
-  const len0 =  nTimeStamp * nLat * nLon * 4; // u v g w
-  const len1 = dataGrib.values.length;
-  return (len0 > 0) && (len0 === len1);
+   if (!gribLimits || !dataGrib || !dataGrib.values) return false;
+   const {nTimeStamp, nLat, nLon, nShortName} = gribLimits;
+   const len0 = nTimeStamp * nLat * nLon * nShortName;
+   const len1 = dataGrib.values.length;
+   return (len0 > 0) && (len0 === len1);
 }
 
 /**
