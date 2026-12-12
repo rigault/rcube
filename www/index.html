@@ -139,7 +139,7 @@
             <button class="menu-link" onclick="initServer();">ReInit</button>
             <button class="menu-link" onclick="dumpPorts(ports);">dump Ports</button>
             <a href="test.html" target="_blank">API Test</a>
-            <a href="doc/clihelp.md" target="_blank">CLI Help</a>
+            <a href="doc/clihelp.txt" target="_blank">CLI Help</a>
             <a href="doc/README.md" target="_blank">README</a>
             <a href="doc/r3ServerTechDoc.html" target="_blank">Server side Tech Doc</a>
             <a href="doc/r3ClientTechDoc.html" target="_blank">Client side Tech Doc</a>
@@ -267,18 +267,27 @@
    });
 
    function showNoaaMapGif() {
-      Swal.fire({
-         title: 'NOAA Map',
-         html: `
-            <img src="https://tgftp.nws.noaa.gov/fax/PYAA01.gif" alt="NOAA Map"
-               style="transform: rotate(90deg); max-width: 90vh; max-height: 90vh;">
-            `,
+   let angle = 0;
+   Swal.fire({
+      title: 'NOAA Map',
+      html: `
+         <img id="noaaMapGif"
+               src="https://tgftp.nws.noaa.gov/fax/PYAA01.gif" alt="NOAA Map"
+               style="max-width: 90vw; max-height: 75vh; transition: transform 0.3s;">
+         `,
          width: 'auto',
          showCloseButton: true,
-         showConfirmButton: false,
+         showConfirmButton: true,
+         confirmButtonText: '↻ Rotate 90°',
+   
+         preConfirm: () => {
+            angle = (angle + 90) % 360;
+            document.getElementById('noaaMapGif').style.transform =`rotate(${angle}deg)`;
+            return false;
+         }
       });
    }
-
+ 
    function openTide(what, lat, lon) {
       let {idPort, namePort} = findNearestPort (lat, lon, ports4tide);
       const shomUrl = (what === 0) ? `https://maree.shom.fr/harbor/${namePort}`: `http://maree.info/${idPort}`;
