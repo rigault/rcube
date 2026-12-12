@@ -409,16 +409,14 @@ static bool decodeNMEA (const char *line) {
    char lig [MAX_SIZE_NMEA];
    if (strncmp (line, "!AIVDM,", 7) == 0) return decodeAisFrame (line);
    if (! strcpymod (lig, line, sizeof lig)) return false;
-   /*if (sscanf (lig, "$GPGGA, %31[0-9.], %lf, %c, %lf, %c, %d, %d, %lf, %lf, %c", gpsRecord.time , &gpsRecord.lat, &gpsRecord.NS, \
+   if (sscanf (lig, "$GPGGA, %31[0-9.], %lf, %c, %lf, %c, %d, %d, %lf, %lf, %c", gpsRecord.time , &gpsRecord.lat, &gpsRecord.NS, \
          &gpsRecord.lon, &gpsRecord.EW, &gpsRecord.quality, &gpsRecord.numSV, &gpsRecord.hdop, &gpsRecord.alt, &gpsRecord.uAlt) >= 1) {
-      copyGpsData ();
+      my_gps_data.alt = gpsRecord.alt;
+      my_gps_data.uAlt = gpsRecord.uAlt;
+      my_gps_data.nSat = gpsRecord.numSV; 
+      // me do not store lat, lon time in order not to corrupt main GRMC info
       return true; 
    }
-   if (sscanf (lig, "$GPGLL, %lf, %c, %lf, %c, %31[0-9.], %c", &gpsRecord.lat, &gpsRecord.NS, &gpsRecord.lon, &gpsRecord.EW, \
-         gpsRecord.time, &gpsRecord.status ) >= 1) {
-      copyGpsData ();
-      return true; 
-   }*/
    if ((strncmp (lig, "$GPRMC,", 7) != 0) && (strncmp (lig, "$GNRMC,", 7) != 0)) return false;
    if (sscanf (lig + 7, "%31[0-9.],%c,%lf,%c,%lf,%c,%lf,%lf,%6[0-9]", gpsRecord.time, &gpsRecord.status, \
          &gpsRecord.lat, &gpsRecord.NS, &gpsRecord.lon, &gpsRecord.EW, &gpsRecord.sog, &gpsRecord.cog, gpsRecord.date) == 9) {
@@ -441,11 +439,8 @@ static unsigned int checksum (char *str) {
 /*! check read checksum at end of frame equals calculated checksumm  */
 static bool checksumOK (char *s) {
    char *ptCheck ;
-   if ((ptCheck = strrchr (s, '*')) == NULL)
-      return false;
-   else {
-      return (strtoul (ptCheck +1, NULL, 16) == checksum (s));
-   }
+   if ((ptCheck = strrchr (s, '*')) == NULL) return false;
+   else return (strtoul (ptCheck +1, NULL, 16) == checksum (s));
 }
 
 /*! Serial port configuration, Unix */
@@ -515,7 +510,6 @@ static AisCollision aisCollisionCheck (const MyGpsData *gps, const AisTarget *t,
       .risk = -1,
       .valid = false
    };
-
    double gpsAge = difftime (now, gps->lastUpdate);
    double aisAge = difftime (now, t->lastUpdate);
 
@@ -531,9 +525,7 @@ static AisCollision aisCollisionCheck (const MyGpsData *gps, const AisTarget *t,
 
    // Relative position: X east, Y north.
    double lat = (gps->lat + t->lat) / 2.0 * DEG_TO_RAD;
-
    double dx = EARTH_RADIUS * remainder (t->lon - gps->lon, 360.0) * DEG_TO_RAD * cos (lat);
-
    double dy = EARTH_RADIUS * (t->lat - gps->lat) * DEG_TO_RAD;
 
    r.distance = hypot (dx, dy);
@@ -547,7 +539,6 @@ static AisCollision aisCollisionCheck (const MyGpsData *gps, const AisTarget *t,
 
    double gx = gps->sog * sin (gps->cog * DEG_TO_RAD);
    double gy = gps->sog * cos (gps->cog * DEG_TO_RAD);
-
    double ax = t->sog * sin (t->cog * DEG_TO_RAD);
    double ay = t->sog * cos (t->cog * DEG_TO_RAD);
 
@@ -572,9 +563,7 @@ static AisCollision aisCollisionCheck (const MyGpsData *gps, const AisTarget *t,
    }
    else {
       double hours = -(dx * vx + dy * vy) / v2;
-
       r.tcpa = hours * 3600.0;
-
       r.cpa = hypot (
          dx + hours * vx,
          dy + hours * vy

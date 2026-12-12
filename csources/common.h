@@ -1,4 +1,3 @@
-extern const  char *getCurrentDate (void);
 extern void   buildInitialOfShortNameList(const Zone *zone, char *str, size_t len);
 extern bool   initContext (const char *parameterFileName, const char *pattern);
 extern void   forbidToJson (char *res, size_t maxLen);

@@ -44,7 +44,8 @@
 
 #define MILLION               1000000           // Million !
 #define NIL                   (-100000)         // for routing return when unreacheable
-#define MAX_SIZE_ISOC         500000            // Max number of point in an isochrone
+#define MAX_SIZE_ISOC         500000            // Max number of candidate points
+#define MAX_SIZE_ISOC_OPT     (2 * MAX_N_SECTORS) // Max size of stored isochrone                                            // 
 #define MAX_N_ISOC            (384 + 1) * 4     // Max Hours in 16 days * 4 times per hours Max (tSep = 15 mn) required for STATIC way
 #define MAX_N_POL_MAT_COLS    128               // Max number of column in polar
 #define MAX_N_POL_MAT_LINES   128               // Max number of lines in polar
@@ -94,7 +95,8 @@ enum {ROUTING_STOPPED = -2, ROUTING_ERROR = -1, ROUTING_RUNNING = 0};   // for r
 enum {REQ_KILL = -1793, REQ_TEST = 0, REQ_ROUTING = 1, REQ_COORD = 2, REQ_FORBID = 3, REQ_POLAR = 4, 
       REQ_GRIB = 5, REQ_DIR = 6, REQ_PAR_RAW = 7, REQ_PAR_JSON = 8, 
       REQ_INIT = 9, REQ_FEEDBACK = 10, REQ_DUMP_FILE = 11, REQ_NEAREST_PORT = 12, 
-      REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17, REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20, REQ_SYNC_GRIB = 21}; // type of request
+      REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17, 
+      REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20, REQ_SYNC_GRIB = 21}; // type of request
 
 /*! Client Request description */
 typedef struct {

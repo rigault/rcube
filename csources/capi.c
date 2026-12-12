@@ -82,24 +82,17 @@ bool computeRoutingJsonFromReq(const ClientRequest *reqIn, char *outBuffer, size
 
 /*! Provide system information */
 static void testToJson (char *out, size_t maxLen) {
-   char strWind [MAX_SIZE_LINE] = "";
-   char strCurrent [MAX_SIZE_LINE] = "";
-   char strConf [MAX_SIZE_LINE] = "";
-   formatThousandSep (strWind, sizeof strWind, (int) sizeof(FlowP) * (zone.nTimeStamp + 1) * zone.nbLat * zone.nbLon);
-   formatThousandSep (strCurrent, sizeof strCurrent, (int) sizeof(FlowP) * (currentZone.nTimeStamp + 1) * currentZone.nbLat * currentZone.nbLon);
-   if (fileExists (parameterFileName)) {
-      snprintf (strConf, sizeof strConf, "Exist: %s", parameterFileName);
-   }
-   else {
-      snprintf (strConf, sizeof strConf, "Unfound: %s", parameterFileName);
-   } 
+   const long windMem = sizeof(FlowP) * (zone.nTimeStamp + 1) * zone.nbLat * zone.nbLon;
+   const long currentMem = sizeof(FlowP) * (currentZone.nTimeStamp + 1) * currentZone.nbLat * currentZone.nbLon;
+   const char *strConf = fileExists (parameterFileName) ? "Exist" : "Unfound";
+
    snprintf (out, maxLen,
       "{\n  \"Prog-version\": \"%s, %s, %s\",\n"
-      "  \"Conf File\": \"%s\",\n"
-      "  \"Memory for Grib Wind\": \"%s\",\n"
-      "  \"Memory for Grib Current\": \"%s\",\n"
+      "  \"Conf File\": \"%s: %s\",\n"
+      "  \"Memory for Grib Wind\": %ld,\n"
+      "  \"Memory for Grib Current\": %ld,\n"
       "  \"Compilation-date\": \"%s\"\n}\n",
-      PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, strWind, strCurrent, __DATE__
+      PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, parameterFileName, windMem, currentMem, __DATE__
    );
 }
 
@@ -151,7 +144,8 @@ static bool gribDump (ClientRequest *req, char *outBuffer, size_t maxLen) {
  * Returns true if a JSON response (success or error) is written to outBuffer.
  */
 bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t maxLen) {
-   const char *date = getCurrentDate ();
+   char date[MAX_SIZE_DATE];
+   epochToStr (0, true, date, sizeof date);   
    char errMessage [MAX_SIZE_TEXT] = "";
    bool resp = true;
    bool yaml = true;

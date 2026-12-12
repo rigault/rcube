@@ -39,9 +39,8 @@ char gribVRoldFileName[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME] = "";
 #endif
 
 /*! return type of reader */
-char *gribReaderVersion (char *str, size_t maxLen) {
-   strlcpy  (str, "In house", maxLen);
-   return str;
+const char *gribReaderVersion (void) {
+   return "In house";
 }
 
 // ========================== Big-endian readers ===============================

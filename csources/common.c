@@ -19,7 +19,6 @@
 #include "polar.h"
 #include "readgriball.h"
 
-
 ClientRequest clientReq;
 // global filter for REQ_DIR request
 const char *filter[] = {".csv", ".pol", ".grb", ".grb2", ".log", ".txt", ".par", ".yaml", ".json", NULL}; 
@@ -38,23 +37,23 @@ typedef struct {
     int step;
 } GfsFile;
 
-/*! date for logging */
-const char* getCurrentDate (void) {
-   static char dateBuffer [100];
-   const time_t now = time (NULL);
-   struct tm *tm_info = gmtime(&now);
-   strftime (dateBuffer, sizeof dateBuffer, "%Y-%m-%d %H:%M:%S UTC", tm_info);
-   return dateBuffer;
-}
-
-/*! build list of short names. Only initials. Result can be uv, uvg, uvw, uvwg. 
+/*! build list of short names. Only initials. Result can be uv, uvg, uvw, uvgw. 
    uv mandatory. Response is false if not u and v */
-void buildInitialOfShortNameList(const Zone *zone, char *str, size_t len) {
+void buildInitialOfShortNameList (const Zone *zone, char *str, size_t len) {
    int i = 0;
-   str [0] = '\0';
+
+   if (len == 0) return;
+   str[0] = '\0';
    if (len < 5) return;
+
+   if (uvPresentGrib (zone)) {
+      str[i++] = 'u';
+      str[i++] = 'v';
+   }
+   if (isPresentGrib (zone, "gust")) str[i++] = 'g';
    if (isPresentGrib (zone, "swh"))  str[i++] = 'w';
-   str [i] = '\0';
+
+   str[i] = '\0';
 }
 
 
@@ -68,8 +67,7 @@ static bool decodeGfsName(const char *name, time_t *cycle, int *step) {
         || name[n] != '\0')
         return false;
 
-    if (year < 2000 || month < 1 || month > 12 ||
-        day < 1 || day > 31 ||
+    if (year < 2000 || month < 1 || month > 12 || day < 1 || day > 31 ||
         (hour != 0 && hour != 6 && hour != 12 && hour != 18) ||
         forecast < 0 || forecast > 384)
         return false;
@@ -212,16 +210,13 @@ static bool ensureVrGribsLoaded(char *checkMessage, size_t maxLen) {
         snprintf(checkMessage, maxLen, "VR: GRIB directory path too long");
         return false;
     }
-
     if (!twoMostRecentGfs(directory, recentFile, sizeof recentFile, oldFile, sizeof oldFile)) {
         snprintf(checkMessage, maxLen, "VR: cannot find two consecutive GFS cycles");
         return false;
     }
-
     // Load the recent GFS into WIND if necessary
     if (tGribData[WIND] == NULL ||
         strcmp(par.gribFileName, recentFile) != 0) {
-
         if (!readGribAll(recentFile, &zone, WIND)) {
            snprintf(checkMessage, maxLen, "VR: cannot load recent GFS: %.160s", recentFile);
            return false;
@@ -229,7 +224,6 @@ static bool ensureVrGribsLoaded(char *checkMessage, size_t maxLen) {
         strlcpy(par.gribFileName, recentFile, sizeof par.gribFileName);
         printf("VR recent GFS loaded: %s\n", recentFile);
     }
-
     // Load the previous GFS into WIND_VR_OLD if necessary
     if (tGribData[WIND_VR_OLD] == NULL || strcmp(gribVRoldFileName, oldFile) != 0) {
         if (!readGribVRold(oldFile, &zoneVRold)) {
@@ -476,15 +470,11 @@ char *listDirToStrJson (char *root, const char *dir, bool onlyFirst, bool sortBy
    /* JSON */
    snprintf (out, maxLen, "[\n");
    for (size_t i = 0; i < n; i++) {
-      /* locale date "YYYY-MM-DD HH:MM:SS" */
-      struct tm tm_buf, *tm_info;
-      tm_info = localtime_r(&arr[i].mtime, &tm_buf);
-      char time_str[20] = "1970-01-01 00:00:00";
-      if (tm_info) strftime(time_str, sizeof time_str, "%Y-%m-%d %H:%M:%S", tm_info);
-
+      char strTime[MAX_SIZE_DATE] = "1970-01-01 00:00:00";
+      epochToStr (arr[i].mtime, true, strTime, sizeof strTime);
       char *escaped = jsonEscapeStrdup(arr[i].name);
       snprintf (line, sizeof line,"  [\"%s\", %lld, \"%s\"]%s\n",
-                escaped ? escaped : "", (long long)arr[i].size, time_str, ((i + 1 < n) & !onlyFirst) ? "," : "");
+                escaped ? escaped : "", (long long)arr[i].size, strTime, ((i + 1 < n) & !onlyFirst) ? "," : "");
       strlcat (out, line, maxLen);
       free(escaped);
       if (onlyFirst) break;
@@ -507,8 +497,8 @@ static bool validateClientRequest (const ClientRequest *req) {
 
    // Routing parameters
    if (req->timeStep <= 0) return false;
-   if (req->cogStep <= 0 || req->cogStep > 360) return false;
-   if (req->rangeCog < 0 || req->rangeCog > 360) return false;
+   if (req->cogStep <= 0 || req->cogStep > 30) return false;
+   if (req->rangeCog < 0 || req->rangeCog > 180) return false;
    if (req->nSectors <= 0 || req->nSectors > MAX_N_SECTORS) return false;
    if (req->penalty0 < 0 || req->penalty1 < 0 || req->penalty2 < 0) return false;
 
@@ -852,7 +842,7 @@ void infoCoordToJson (double lat, double lon, ClientRequest *clientReq, char *re
       snprintf (res, maxLen, "{\"_Error\": \"VR: Invalid alphaVR: %f\"}\n", par.alphaVR);
       return;
    }
-   if (par.VR && strstr (gribReaderVersion (str, sizeof str), "ECCODES") == NULL) {   
+   if (par.VR && strstr (gribReaderVersion (), "ECCODES") == NULL) {   
       snprintf(res, maxLen, "{\"_Error\": \"VR: ECCODES required\"}\n");
       return;
    }
@@ -976,7 +966,6 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    par.staminaVR = clientReq->staminaVR;   
    par.VR = clientReq->VR;
    par.alphaVR = clientReq->alphaVR;
-   char str [MAX_SIZE_NAME];
 
    if (par.VR && (par.withCurrent || par.withWaves)) { 
        snprintf (checkMessage, maxLen, "VR: Error incompatibe parameter with VR mode");
@@ -987,7 +976,7 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
        snprintf (checkMessage, maxLen, "VR: Invalid alphaVR: %f", par.alphaVR);
        return false;
    }
-   if (par.VR && strstr (gribReaderVersion (str, sizeof str), "ECCODES") == NULL) {   
+   if (par.VR && strstr (gribReaderVersion (), "ECCODES") == NULL) {   
        snprintf (checkMessage, maxLen, "VR: ECCODES required");
        return false;
    }
@@ -1224,7 +1213,7 @@ static char *oldIsochronesToStrCatJson (char *res, size_t maxLen) {
    char *savePt = res + strlen (res);
    strlcat (res, ",\n\"_isoc\": [\n", maxLen);
    Pp *newIsoc = NULL; // array of points
-   if ((newIsoc = malloc (MAX_SIZE_ISOC * sizeof(Pp))) == NULL) {
+   if ((newIsoc = malloc (MAX_SIZE_ISOC_OPT * sizeof(Pp))) == NULL) {
       fprintf (stderr, "In isochronesToStrJson: error in memory newIsoc allocation\n");
       return NULL;
    }
@@ -1233,7 +1222,7 @@ static char *oldIsochronesToStrCatJson (char *res, size_t maxLen) {
       strlcat (res, "  [\n", maxLen);
       index = (isoDesc [i].size <= 1) ?  0 : isoDesc [i].first;
       for (int j = 0; j < isoDesc [i].size; j++) {
-         newIsoc [j] = isocArray [i * MAX_SIZE_ISOC + index];
+         newIsoc [j] = isocArray [i * MAX_SIZE_ISOC_OPT + index];
          index += 1;
          if (index == isoDesc [i].size) index = 0;
       }
@@ -1268,7 +1257,7 @@ static char *isochronesToStrCatJson(char *res, size_t maxLen) {
     const size_t limit = maxLen > 2 ? maxLen - 2 : 0;
 
     if (pos >= limit) return NULL;
-    Pp *newIsoc = malloc(MAX_SIZE_ISOC * sizeof(Pp));
+    Pp *newIsoc = malloc(MAX_SIZE_ISOC_OPT * sizeof(Pp));
     if (newIsoc == NULL) { 
         fprintf(stderr,"isochronesToStrCatJson: allocation failed\n");
         return NULL;
@@ -1288,12 +1277,12 @@ static char *isochronesToStrCatJson(char *res, size_t maxLen) {
     for (int i = 0; i < nIsoc; i++) {
         APPEND_JSON("  [\n");
         const int max = isoDesc[i].size;
-        if (max < 0 || max > MAX_SIZE_ISOC) goto too_big;
+        if (max < 0 || max > MAX_SIZE_ISOC_OPT) goto too_big;
         int index = (max <= 1) ? 0 : isoDesc[i].first;
         if (index < 0 || (max > 0 && index >= max)) goto too_big;
 
         for (int j = 0; j < max; j++) {
-            newIsoc[j] = isocArray[(size_t)i * MAX_SIZE_ISOC + index];
+            newIsoc[j] = isocArray[(size_t)i * MAX_SIZE_ISOC_OPT + index];
             index++;
             if (index == max) index = 0;
         }
@@ -1351,7 +1340,6 @@ static char *isoDescToStrCatJson (char *res, size_t maxLen) {
  */
 char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t maxLen) {
    char str [MAX_SIZE_MESS] = "";
-   char strSail [MAX_SIZE_NAME] = ""; 
    char boatKey [MAX_SIZE_LINE] = "";
    double twa = 0.0, cog = 0.0, twd = 0.0;
    int nSeg = -1; // for checkRoute
@@ -1437,7 +1425,6 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       twa = fTwa (route->t[i].lCap, route->t[i].twd);
       cog = norm360(route->t [i].oCap);
       twd = norm360(route->t[i].twd);
-      fSailName (route->t[i].sail, strSail, sizeof strSail);
       if ((route->t[i].toIndexWp < -1) || (route->t[i].toIndexWp >= route->nWayPoints)) {
          printf ("In routeToJson, Error: toIndexWp outside range; %d\n", route->t[i].toIndexWp);
       } 
@@ -1456,7 +1443,7 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
          cog, twa,
          route->t[i].g, route->t[i].w ,
          strStamina, 
-         strSail, (route->t[i].motor) ? "true" : "false",
+         fSailName(route->t[i].sail), (route->t[i].motor) ? "true" : "false",
          route->t[i].id, route->t[i].father,
          route->t[i].fromVMG ? "true" : "false",
          (i < route-> n - 1) ? "," :""

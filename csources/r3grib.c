@@ -32,6 +32,7 @@ float *buildUVGWarray(const Zone *zone, const char *initialOfNames, const FlowP 
    size_t nPoints = zone->nTimeStamp * zone->nbLat * zone->nbLon;
    *outNValues = 0;
    if (! strchr(initialOfNames, 'u') || ! strchr(initialOfNames, 'v')) { // u, v should be present
+   fprintf (stderr, "In buildUVGWarray: missing u or v in \"%s\"\n", initialOfNames);
       return NULL; 
    }
    bool hasG = (strchr(initialOfNames, 'g') != NULL);
@@ -43,7 +44,10 @@ float *buildUVGWarray(const Zone *zone, const char *initialOfNames, const FlowP 
    size_t nValues = nPoints * nComp;
 
    float *arr = malloc(nValues * sizeof(float));
-   if (!arr) return NULL;
+   if (!arr) {
+      perror ("In buildUVGWarray: malloc");
+      return NULL;
+   }
    
    size_t idx = 0;
    long iGrib;
@@ -129,7 +133,6 @@ static bool timeIntersectGrib (const Zone *zone1, const Zone *zone2) {
 	const time_t timeMin2 = gribDateTimeToEpoch (zone2->dataDate [0], zone2->dataTime [0]);
 	const time_t timeMax1 = timeMin1 + 3600 * (zone1-> timeStamp [zone1 -> nTimeStamp -1]);
 	const time_t timeMax2 = timeMin2 + 3600 * (zone2-> timeStamp [zone2 -> nTimeStamp -1]);
-	
 	return (timeMin2 < timeMax1) && (timeMax2 > timeMin1);
 }
 
@@ -659,13 +662,12 @@ char *gribToStr (const Zone *zone, char *str, size_t maxLen) {
 char *gribToStrJson (const char *fileName, char *out, size_t maxLen) {
    char gribName [MAX_SIZE_FILE_NAME];
    char str [MAX_SIZE_TEXT] = "";
+   char strTime [MAX_SIZE_DATE];
    char infoStr [MAX_SIZE_LINE] = "";
    struct stat st;
    char str0 [MAX_SIZE_NAME] = "";
    char str1 [MAX_SIZE_NAME] = "";
    char centreName [MAX_SIZE_NAME] = "";
-   struct tm tm_buf, *tm_info;
-   char strTime [20] = "1970-01-01 00:00:00";
    Zone gZone;
 
    buildRootName (fileName, gribName, sizeof (gribName));
@@ -698,18 +700,21 @@ char *gribToStrJson (const char *fileName, char *out, size_t maxLen) {
    }
    newDate (gZone.dataDate [0], gZone.dataTime [0]/100.0, str0, sizeof (str0));
    newDate (gZone.dataDate [0], gZone.dataTime [0]/100.0 + gZone.timeStamp [gZone.nTimeStamp -1], str1, sizeof (str1));
-
+   const long epochGribStart = gribDateTimeToEpoch(gZone.dataDate[0], gZone.dataTime[0]);
+   const long epochGribEnd = epochGribStart + gZone.timeStamp [gZone.nTimeStamp -1] * 3600; 
    snprintf (out, maxLen, 
       "{\n  \"centreID\": %ld, \"centreName\": \"%s\", \"edNumber\": %ld, \n"
       "  \"runStart\": \"%s\", \"runEnd\": \"%s\", \n"
-      "  \"epochStart\": %ld,\n"
+      "  \"epochGribStart\": %ld,\n"
+      "  \"epochGribEnd\": %ld,\n"
       "  \"topLat\": %.6f, \"leftLon\": %.6f, \"bottomLat\": %.6f, \"rightLon\": %.6f, \n"
       "  \"latStep\": %.4f, \"lonStep\": %.4f, \n"
       "  \"nLat\": %ld, \"nLon\": %ld, \"nValues\": %ld, \"nTimeStamp\": %zu,\n"
       "  \"timeStamps\": [",
       gZone.centreId, centreName, gZone.editionNumber,
       str0, str1,
-      gribDateTimeToEpoch(gZone.dataDate[0], gZone.dataTime[0]),
+      epochGribStart,
+      epochGribEnd,
       gZone.latMax, gZone.lonLeft, gZone.latMin, gZone.lonRight,
       gZone.latStep, gZone.lonStep,
       gZone.nbLat, gZone.nbLon, gZone.numberOfValues, gZone.nTimeStamp
@@ -730,9 +735,7 @@ char *gribToStrJson (const char *fileName, char *out, size_t maxLen) {
    }
    strlcat (out, "],\n", maxLen);
 
-   tm_info = localtime_r (&st.st_mtime, &tm_buf);
-   if (tm_info) strftime(strTime, sizeof strTime, "%Y-%m-%d %H:%M:%S", tm_info);
-   
+   epochToStr (st.st_mtime, true, strTime, sizeof strTime);
    char *gribBaseName = g_path_get_basename (fileName);
    snprintf (str, sizeof (str),  "  \"name\": \"%s\", \"fileSize\": %ld, \"fileTime\": \"%s\",\n", 
             gribBaseName, st.st_size, strTime);

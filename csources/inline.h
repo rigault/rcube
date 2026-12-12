@@ -41,13 +41,6 @@ static inline double norm180(double a) {
   return remainder(a, 360.0);   // (-180, 180]
 }
 
-/*! if antemeridian -180 < lon < 360. Normal case : -180 < lon <= 180 */
-static inline double lonNormalize (double lon, bool anteMeridian) {
-   norm180 (lon);
-   if (anteMeridian && lon < 0) lon += 360;
-   return lon;
-}
-
 /*! true if P (lat, lon) is within the zone */
 static inline bool isInZone (double lat, double lon, Zone *zone) {
    return (lat >= zone->latMin) && (lat <= zone->latMax) && (lon >= zone->lonLeft) && (lon <= zone->lonRight);

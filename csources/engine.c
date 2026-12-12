@@ -32,7 +32,7 @@
 
 
 /*! global variables */
-Pp      *isocArray = NULL;                      // list of isochrones Two dimensions array : maxNIsoc  * MAX_SIZE_ISOC
+Pp      *isocArray = NULL;                      // list of isochrones Two dimensions array : maxNIsoc  * MAX_SIZE_ISOC_OPT
 IsoDesc *isoDesc = NULL;                        // Isochrone meta data. Array one dimension.
 int     maxNIsoc = 0;                           // Max number of isochrones based on based on Grib zone time stamp and isochrone time step
 int     nIsoc = 0;                              // total number of isochrones 
@@ -144,7 +144,7 @@ static inline int findFirst (int nIsoc) {
    double dSquare, dSquareMax = 0.0;
    const int size = isoDesc[nIsoc].size;
    if (size <= 1) return 0;
-   const int baseIndex = nIsoc * MAX_SIZE_ISOC;
+   const int baseIndex = nIsoc * MAX_SIZE_ISOC_OPT;
 
    for (int i = 0; i < size; i++) {
       next = (i >= size -1) ? 0 : i + 1;
@@ -484,7 +484,7 @@ static int buildNextIsochrone(const Pp *pOr, const Pp *pDest, const Pp *isoList,
 
 /*! find father of point in previous isochrone */
 static int findFather (int ptId, int i, int lIsoc) {
-    const Pp *iso = &isocArray [i * MAX_SIZE_ISOC];  // Access isoc i
+    const Pp *iso = &isocArray [i * MAX_SIZE_ISOC_OPT];  // Access isoc i
 
     for (int k = 0; k < lIsoc; k++) {
         if (iso[k].id == ptId) return k;
@@ -533,7 +533,7 @@ bool dumpIsocToFile (const char *fileName) {
    fprintf (f, "  n;  WP;    Lat;    Lon;     Id; Father;  Amure;   Sail;  Motor;     dd;    VMC\n");
    for (int i = 0; i < nIsoc; i++) {
       for (int k = 0; k < isoDesc [i].size; k++) {
-         pt = isocArray [i * MAX_SIZE_ISOC + k];
+         pt = isocArray [i * MAX_SIZE_ISOC_OPT + k];
          fprintf (f, "%03d; %03d; %06.2f; %06.2f; %6d; %6d; %6d; %6d; %6d; %6.2lf; %6.2lf\n",\
             i, pt.toIndexWp, pt.lat, pt.lon, pt.id, pt.father, pt.amure, pt.sail, pt.motor, pt.dd, pt.vmc);
       }
@@ -749,7 +749,7 @@ bool storeRoute (SailRoute *route, const Pp *pOr, const Pp *pDest) {
          fprintf (stdout, "In storeRoute: ERROR findFather at isoc: %d\n", i);
          return false;
       }
-      pt = isocArray [i * MAX_SIZE_ISOC + iFather];
+      pt = isocArray [i * MAX_SIZE_ISOC_OPT + iFather];
       if ((pt.toIndexWp < -1) || pt.toIndexWp > route->nWayPoints) {
          fprintf (stdout, "In storeRoute: ERROR isoc: %d pt.toIndexWp: %d\n", i, pt.toIndexWp);
       }
@@ -777,23 +777,18 @@ bool storeRoute (SailRoute *route, const Pp *pOr, const Pp *pDest) {
    return true;
 }
 
-/*! produce string that says if Motor, Tribord, Babord */
-static char *motorTribordBabord (bool motor, int amure, char* str, size_t maxLen) {
-   if (motor) strlcpy (str, "Mot", maxLen);
-   else
-      if (amure == TRIBORD)
-         strlcpy (str, "Tri", maxLen);
-      else
-         strlcpy (str, "Bab", maxLen);
-   return str;
+/*! Return string indicating motor or tack */
+static const char *motorTribordBabord (bool motor, int amure) {
+   if (motor) return "Mot";
+   return (amure == TRIBORD) ? "Tri" : "Bab";
 }
 
 /*! copy route in a string
    true if enough space, false if truncated */
 bool routeToStr (const SailRoute *route, char *str, size_t maxLen, char *footer, size_t maxLenFooter) {
    char line [MAX_SIZE_LINE], strDate [MAX_SIZE_DATE];
-   char strLat [MAX_SIZE_NAME], strLon [MAX_SIZE_NAME], strSail [MAX_SIZE_NAME];
-   char shortStr [SMALL_SIZE], strDur [MAX_SIZE_LINE];
+   char strLat [MAX_SIZE_NAME], strLon [MAX_SIZE_NAME];
+   char strDur [MAX_SIZE_LINE];
    double awa, aws;
    double maxAws = 0.0;
    double twa = fTwa (route->t[0].lCap, route->t[0].twd);
@@ -803,8 +798,6 @@ bool routeToStr (const SailRoute *route, char *str, size_t maxLen, char *footer,
       return false;
    }
 
-   fSailName (route->t[0].sail, strSail, sizeof (strSail));
-
    strlcpy (str, "  No;  WP; Lat;        Lon;         Date-Time;            Sail;  M/T/B;   HDG;\
     Dist;     SOG;   Twd;   Twa;     Tws;    Gust;   Awa;     Aws;   Waves; Stamina\n", MAX_SIZE_LINE);
    snprintf (line, sizeof line, \
@@ -813,8 +806,8 @@ bool routeToStr (const SailRoute *route, char *str, size_t maxLen, char *footer,
       latToStr (route->t[0].lat, par.dispDms, strLat, sizeof (strLat)),\
       lonToStr (route->t[0].lon, par.dispDms, strLon, sizeof (strLon)),\
       newDate (route->dataDate, route->dataTime/100.0 + par.startTimeInHours + route->t[0].time, strDate, sizeof (strDate)),\
-      strSail, \
-      motorTribordBabord (route->t[0].motor, route->t[0].amure, shortStr, SMALL_SIZE),\
+      fSailName (route->t[0].sail), \
+      motorTribordBabord (route->t[0].motor, route->t[0].amure),\
       ((int) (route->t[0].oCap + 360) % 360), route->t[0].od, route->t[0].sog,\
       (int) (route->t[0].twd + 360) % 360,\
       twa, route->t[0].tws,\
@@ -835,8 +828,8 @@ bool routeToStr (const SailRoute *route, char *str, size_t maxLen, char *footer,
             latToStr (route->t[i].lat, par.dispDms, strLat, sizeof (strLat)),\
             lonToStr (route->t[i].lon, par.dispDms, strLon, sizeof (strLon)),\
             newDate (route->dataDate, route->dataTime/100.0 + par.startTimeInHours + route->t[i].time, strDate, sizeof (strDate)), \
-            fSailName (route->t[i].sail, strSail, sizeof (strSail)), \
-            motorTribordBabord (route->t[i].motor, route->t[i].amure, shortStr, SMALL_SIZE), \
+            fSailName (route->t[i].sail), \
+            motorTribordBabord (route->t[i].motor, route->t[i].amure), \
             ((int) (route->t[i].oCap  + 360) % 360), route->t[i].od, route->t[i].sog,\
             (int) (route->t[i].twd + 360) % 360,\
             fTwa (route->t[i].lCap, route->t[i].twd), route->t[i].tws,\
@@ -1105,8 +1098,8 @@ static int fClosest (const Pp *isoc, int n, const Pp *pDest, Pp *closest) {
 static void replicate(int n) {
     if (n <= 0) return;
     const int len = isoDesc[n - 1].size;
-    Pp *src = &isocArray[(n - 1) * MAX_SIZE_ISOC];
-    Pp *dst = &isocArray[n * MAX_SIZE_ISOC];
+    Pp *src = &isocArray[(n - 1) * MAX_SIZE_ISOC_OPT];
+    Pp *dst = &isocArray[n * MAX_SIZE_ISOC_OPT];
 
     memcpy(dst, src, len * sizeof(Pp));  // copy isochrone n - 1 to isochrone n
 
@@ -1153,12 +1146,20 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
       return -1;
    } 
 
-   Pp *tempIsocArray = (Pp*) realloc (isocArray, maxNIsoc * MAX_SIZE_ISOC * sizeof(Pp));
+   const size_t allocSize = (size_t) maxNIsoc * MAX_SIZE_ISOC_OPT * sizeof (Pp);
+   printf ("maxNIsoc      : %d\n", maxNIsoc);
+   printf ("MAX_SIZE_ISOC_OPT : %d\n", MAX_SIZE_ISOC_OPT);
+   printf ("sizeof (Pp)   : %zu\n", sizeof (Pp));
+   printf ("dt            : %.2lf\n", dt);
+   printf ("Allocation    : %.3lf GB\n", allocSize / 1e9);
+   Pp *tempIsocArray = realloc (isocArray, allocSize);
    if (tempIsocArray == NULL) {
+      perror ("In routing: realloc error for isocArray");
       fprintf (stderr, "in routing: realloc error for isocArray\n");
       free (tempList);
       return -1;
    }
+
    isocArray = tempIsocArray;
    
    IsoDesc *tempIsoDesc = (IsoDesc *) realloc (isoDesc, maxNIsoc * sizeof (IsoDesc));
@@ -1198,7 +1199,7 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
       return nIsoc + 1;
    }
    isoDesc [nIsoc].size = buildNextIsochrone (pOr, pDest, tempList, 1, t, dt, 
-                          &isocArray [nIsoc * MAX_SIZE_ISOC], &isoDesc [nIsoc].bestVmc, &isoDesc [nIsoc].biggestOrthoVmc);
+                          &isocArray [nIsoc * MAX_SIZE_ISOC_OPT], &isoDesc [nIsoc].bestVmc, &isoDesc [nIsoc].biggestOrthoVmc);
 
    if (isoDesc [nIsoc].size == -1) {
       free (tempList);
@@ -1208,13 +1209,13 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
    // printf ("%-20s%d, %d\n", "Isochrone no, len: ", 0, isoDesc [0].size);
    // keep track of closest point in isochrone
    isoDesc [nIsoc].first = 0;
-   isoDesc [nIsoc].closest = fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC], isoDesc[nIsoc].size, pDest, &lastClosest); 
+   isoDesc [nIsoc].closest = fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC_OPT], isoDesc[nIsoc].size, pDest, &lastClosest); 
    isoDesc [nIsoc].toIndexWp = toIndexWp; 
    isoDesc [nIsoc].focalLat = pOr->lat;
    isoDesc [nIsoc].focalLon = pOr->lon;
    if (isoDesc [nIsoc].size == 0) { // no wind at the beginning. 
       isoDesc [nIsoc].size = 1;
-      isocArray [nIsoc * MAX_SIZE_ISOC + 0] = *pOr;
+      isocArray [nIsoc * MAX_SIZE_ISOC_OPT + 0] = *pOr;
    }
    
    nIsoc += 1;
@@ -1226,16 +1227,16 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
       }
       t += dt;
       // printf ("nIsoc = %d\n", nIsoc);
-      // if (simpleGoal (pDest, &isocArray [(nIsoc - 1) * MAX_SIZE_ISOC], isoDesc[nIsoc - 1].size, t, dt, &timeLastStep, &motor, &amure)) {
-      if (goal (pDest, &isocArray [(nIsoc - 1) * MAX_SIZE_ISOC], isoDesc[nIsoc - 1].size, t, dt, &timeLastStep, &motor, &amure)) {
+      // if (simpleGoal (pDest, &isocArray [(nIsoc - 1) * MAX_SIZE_ISOC_OPT], isoDesc[nIsoc - 1].size, t, dt, &timeLastStep, &motor, &amure)) {
+      if (goal (pDest, &isocArray [(nIsoc - 1) * MAX_SIZE_ISOC_OPT], isoDesc[nIsoc - 1].size, t, dt, &timeLastStep, &motor, &amure)) {
 
-         isoDesc [nIsoc].size = optimize (pOr, pDest, nIsoc, par.opt, tempList, lTempList, &isocArray [nIsoc * MAX_SIZE_ISOC]);
+         isoDesc [nIsoc].size = optimize (pOr, pDest, nIsoc, par.opt, tempList, lTempList, &isocArray [nIsoc * MAX_SIZE_ISOC_OPT]);
          if (isoDesc [nIsoc].size == 0) { // no Wind ... we copy
             fprintf (stderr, "In routing, goal reached but no wind at isoc: %d\n", nIsoc);
             replicate (nIsoc);
          }
          isoDesc [nIsoc].first = findFirst (nIsoc);
-         isoDesc [nIsoc].closest = fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC], isoDesc[nIsoc].size, pDest, &lastClosest); 
+         isoDesc [nIsoc].closest = fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC_OPT], isoDesc[nIsoc].size, pDest, &lastClosest); 
          isoDesc [nIsoc].toIndexWp = toIndexWp; 
          *lastStepDuration = timeLastStep;
          fprintf (stdout, "In routing, Destination reached to WP %d for %s\n", toIndexWp, competitors.t [competitors.runIndex].name);
@@ -1243,20 +1244,20 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
          free (tempList);
          return nIsoc + 1;
       }
-      lTempList = buildNextIsochrone (pOr, pDest, &isocArray [(nIsoc -1) * MAX_SIZE_ISOC], 
+      lTempList = buildNextIsochrone (pOr, pDest, &isocArray [(nIsoc -1) * MAX_SIZE_ISOC_OPT], 
                                       isoDesc [nIsoc - 1].size, t, dt, tempList, &isoDesc [nIsoc].bestVmc,  &isoDesc [nIsoc].biggestOrthoVmc);
       if (lTempList == -1) {
          free (tempList);
          fprintf (stderr, "In routing: buildNextIsochrone return: -1 value. See MAX_SIZE_ISOC\n");
          return -1;
       }
-      isoDesc [nIsoc].size = optimize (pOr, pDest, nIsoc, par.opt, tempList, lTempList, &isocArray [nIsoc * MAX_SIZE_ISOC]);
+      isoDesc [nIsoc].size = optimize (pOr, pDest, nIsoc, par.opt, tempList, lTempList, &isocArray [nIsoc * MAX_SIZE_ISOC_OPT]);
       if (isoDesc [nIsoc].size == 0) { // no Wind ... we copy
          fprintf (stderr, "In routing, no wind at isoc: %d\n", nIsoc);
          replicate (nIsoc);
       }
       isoDesc [nIsoc].first = findFirst (nIsoc);; 
-      isoDesc [nIsoc].closest = fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC], isoDesc[nIsoc].size, pDest, &lastClosest); 
+      isoDesc [nIsoc].closest = fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC_OPT], isoDesc[nIsoc].size, pDest, &lastClosest); 
       isoDesc [nIsoc].toIndexWp = toIndexWp; 
       // printf ("Isoc: %d Biglist length: %d optimized size: %d\n", nIsoc, lTempList, isoDesc [nIsoc].size);
       nIsoc += 1;
@@ -1307,7 +1308,7 @@ static void checkArrival (SailRoute *route, Pp *pDest) {
    const int lastI = route->nIsoc - 1; // last isochrone
    if (lastI < 1) return;
    const int size = isoDesc[lastI].size;
-   if (size < 1 || size > MAX_SIZE_ISOC) return; 
+   if (size < 1 || size > MAX_SIZE_ISOC_OPT) return; 
 
    int index;
    if (route->destinationReached) index = findFather (pDest->father, lastI, size);
@@ -1318,9 +1319,9 @@ static void checkArrival (SailRoute *route, Pp *pDest) {
    int next = index + 1;
    if (next >= size) next = 0;
 
-   Pp pCurr = isocArray [lastI * MAX_SIZE_ISOC + index];
-   Pp pPrev = isocArray [lastI * MAX_SIZE_ISOC + prev];
-   Pp pNext = isocArray [lastI * MAX_SIZE_ISOC + next];
+   Pp pCurr = isocArray [lastI * MAX_SIZE_ISOC_OPT + index];
+   Pp pPrev = isocArray [lastI * MAX_SIZE_ISOC_OPT + prev];
+   Pp pNext = isocArray [lastI * MAX_SIZE_ISOC_OPT + next];
 
    const double dSeg0 = orthoDist (pPrev.lat, pPrev.lon, pCurr.lat, pCurr.lon);
    const double dSeg1 = orthoDist (pNext.lat, pNext.lon, pCurr.lat, pCurr.lon);
@@ -1374,17 +1375,17 @@ void *routingLaunch (void) {
             ret = routing (&par.pOr, &pNext, i, wayPointStartTime, par.tStep, &lastStepDuration);
          }
          else {
-            ret = routing (&isocArray [(nIsoc-1) * MAX_SIZE_ISOC + 0], &pNext, i, wayPointStartTime, par.tStep, &lastStepDuration);
+            ret = routing (&isocArray [(nIsoc-1) * MAX_SIZE_ISOC_OPT + 0], &pNext, i, wayPointStartTime, par.tStep, &lastStepDuration);
          }
          fprintf (stdout, "After Waypoint; %d, ret: %d, pNext ID: %d, Father: %d\n", i, ret, pNext.id, pNext.father);
          route.lastStepWpDuration [i] = lastStepDuration;
          if (ret > 0) {
             wayPointStartTime = par.startTimeInHours + (nIsoc * par.tStep) + lastStepDuration;
-            isocArray [nIsoc * MAX_SIZE_ISOC + 0].lat = pNext.lat;
-            isocArray [nIsoc * MAX_SIZE_ISOC + 0].lon = pNext.lon;
-            isocArray [nIsoc * MAX_SIZE_ISOC + 0].father = pNext.father;
-            isocArray [nIsoc * MAX_SIZE_ISOC + 0].amure = pNext.amure;
-            isocArray [nIsoc * MAX_SIZE_ISOC + 0].id = pId++;
+            isocArray [nIsoc * MAX_SIZE_ISOC_OPT + 0].lat = pNext.lat;
+            isocArray [nIsoc * MAX_SIZE_ISOC_OPT + 0].lon = pNext.lon;
+            isocArray [nIsoc * MAX_SIZE_ISOC_OPT + 0].father = pNext.father;
+            isocArray [nIsoc * MAX_SIZE_ISOC_OPT + 0].amure = pNext.amure;
+            isocArray [nIsoc * MAX_SIZE_ISOC_OPT + 0].id = pId++;
             isoDesc [nIsoc].size = 1;
             isoDesc [nIsoc].toIndexWp = (i < (wayPoints.n - 1)) ? i + 1 : -1;
             isoDesc [nIsoc].first = isoDesc [nIsoc].closest = 0;
@@ -1396,7 +1397,7 @@ void *routingLaunch (void) {
          else break;
       }
       if (ret > 0) {
-         ret = routing (&isocArray [(nIsoc-1) * MAX_SIZE_ISOC + 0], &par.pDest, -1, wayPointStartTime, par.tStep, &lastStepDuration);
+         ret = routing (&isocArray [(nIsoc-1) * MAX_SIZE_ISOC_OPT + 0], &par.pDest, -1, wayPointStartTime, par.tStep, &lastStepDuration);
       } 
    }
    fprintf (stdout, "After Routing, ret: %d, pDest ID: %d, Father: %d\n", ret, par.pDest.id, par.pDest.father);
@@ -1541,8 +1542,7 @@ void logReport (int n) {
    if (! existFile)
       fprintf (f, "logDate; isocStep; nOcc; Reach; nWP; pOr lat; pOr lon; pDest lat; pDest lon; Start; Arrival; toDest; HDG; polar; grib\n");
    
-   newDate (zone.dataDate [0], zone.dataTime [0]/100.0 + par.startTimeInHours, 
-      startDate, sizeof (startDate));
+   newDate (zone.dataDate [0], zone.dataTime [0]/100.0 + par.startTimeInHours,  startDate, sizeof (startDate));
 
    newDate (zone.dataDate [0], zone.dataTime [0]/100.0 + par.startTimeInHours + route.duration, 
       arrivalDate, sizeof (arrivalDate));
@@ -1696,7 +1696,6 @@ void routeAtAngle (ClientRequest *clientReq, char *out, size_t maxLen) {
 
   int sail = 0, formerSail = 0;
 
-  char strSail[MAX_SIZE_NAME] = "";
   char str[MAX_SIZE_TEXT];
   char temp[MAX_SIZE_LINE];
   char list[MAX_SIZE_LINE] = "[";
@@ -1780,7 +1779,6 @@ void routeAtAngle (ClientRequest *clientReq, char *out, size_t maxLen) {
         break;
       }
 
-      fSailName(sail, strSail, sizeof strSail);
       if ((sail != formerSail) && (t > departureTime)) nSailChange++;
 
       dist = orthoDist(formerLat, formerLon, lat, lon);
@@ -1791,7 +1789,7 @@ void routeAtAngle (ClientRequest *clientReq, char *out, size_t maxLen) {
 
       snprintf(str, sizeof str,
         "    [%d, %.4lf, %.4lf, %.0lf, %.4lf, %.0lf, %.0lf, %.4lf, %.4lf, %.4lf, %.4lf, %.4lf, %.4lf, \"%s\"],\n",
-        i, lat, lon, tElapsedSec, dist, hdg, twa, twd, tws, g, w, uCurr, vCurr, strSail);
+        i, lat, lon, tElapsedSec, dist, hdg, twa, twd, tws, g, w, uCurr, vCurr, fSailName(sail));
 
       strlcat(out, str, maxLen);
 

@@ -24,10 +24,8 @@ static bool strtodNew(const char *str, double *v){
       const char c = str[i];
       mutableStr[i] = (c == ',') ? '.' : c;  // copy also '\0'
    }
-
    char *endptr = NULL;
    *v = strtod(mutableStr, &endptr);
-
    bool ok = (endptr != mutableStr); // at least one character
    free(mutableStr);
    return ok;
@@ -75,7 +73,6 @@ static bool polarCheck (PolMat *mat, char *report, size_t maxLen) {
          }
       }
    }
-
    for (int c = 1; c < mat->nCol; c += 1) {
       maxInCol = -1.0;
       rowMax = -1;
@@ -164,7 +161,6 @@ static bool readPolarCsv (const char *fileName, PolMat *mat, char *errMessage, s
 */
 void bestVmg(double tws, PolMat *mat, bool downwind, double *vmgAngle, double *vmgSpeed) {
     int sail;
-
     *vmgAngle = 0.0;
     *vmgSpeed = 0.0;
 
@@ -173,23 +169,16 @@ void bestVmg(double tws, PolMat *mat, bool downwind, double *vmgAngle, double *v
     // Restrict search to the angular range covered by the polar
     const double minTwa = mat->t[1][0];
     const double maxTwa = mat->t[mat->nLine - 1][0];
-
     const int start = (int)ceil(fmax(downwind ? 90.0 : 0.0, minTwa));
-
     const int end = (int)floor(fmin(downwind ? 180.0 : 90.0, maxTwa));
 
     // Search optimum VMG at 1 degree resolution
     for (int angle = start; angle <= end; angle++) {
-
         const double speed = findPolar((double)angle, tws, mat, NULL, &sail);
-
         if (speed <= 0.0) continue;
-
         double vmg = speed * cos(DEG_TO_RAD * angle);
-
         if (downwind)
             vmg = -vmg;
-
         if (vmg > *vmgSpeed) {
             *vmgSpeed = vmg;
             *vmgAngle = (double)angle;
@@ -421,21 +410,17 @@ char *polToStrJson(bool report, const char *fileName, const char *objName, char 
 
     buildRootName(fileName, polarName, sizeof polarName);
     out[0] = '\0';
-
-    if (!readPolar(polarName, &mat, &sailMat,
-                   errMessage, sizeof errMessage)) {
+    if (!readPolar(polarName, &mat, &sailMat, errMessage, sizeof errMessage)) {
         fprintf(stderr, "%s", errMessage);
         snprintf(out, maxLen, "{\"_Error\": \"%s\"}\n", errMessage);
         return out;
     }
-
     if ((mat.nLine < 2) || (mat.nCol < 2)) {
         fprintf(stderr, "In polToStrJson Error: no value in: %s\n",
                 polarName);
         snprintf(out, maxLen, "{\"_Error\": \"No value in polar\"}\n");
         return out;
     }
-
     snprintf(out, maxLen,
         "{\n"
         "  \"header\": %s,\n"
@@ -453,30 +438,23 @@ char *polToStrJson(bool report, const char *fileName, const char *objName, char 
     // Generate two-dimensional array with polar values
     for (int i = 0; i < mat.nLine; i++) {
         strlcat(out, "    [", maxLen);
-
         for (int j = 0; j < mat.nCol - 1; j++) {
             printFloat(str, sizeof str, mat.t[i][j]);
             strlcat(out, str, maxLen);
             strlcat(out, ", ", maxLen);
         }
-
         printFloat(str, sizeof str, mat.t[i][mat.nCol - 1]);
         strlcat(out, str, maxLen);
-
-        snprintf(str, sizeof str, "]%s\n",
-                 (i < mat.nLine - 1) ? "," : "");
+        snprintf(str, sizeof str, "]%s\n", (i < mat.nLine - 1) ? "," : "");
         strlcat(out, str, maxLen);
     }
-
     strlcat(out, "  ]", maxLen);
-
     // Generate best upwind and downwind VMG for each TWS
     strlcat(out, ",\n  \"comment\": \"[tws, upAngle, upSpeed, downAngle, downSpeed]\"", maxLen);
     strlcat(out, ",\n  \"bestVmg\": [\n", maxLen);    
 
     for (int j = 1; j < mat.nCol; j++) {
         const double tws = mat.t[0][j];
-
         double upAngle, upSpeed;
         double downAngle, downSpeed;
 
@@ -492,27 +470,20 @@ char *polToStrJson(bool report, const char *fileName, const char *objName, char 
 
         strlcat(out, str, maxLen);
     }
-
     strlcat(out, "  ]", maxLen);
-
     // If several sails, generate two-dimensional array with sail numbers
     if (mat.nSail > 1) {
         strlcat(out, ",\n  \"arraySail\": [\n", maxLen);
 
         for (int i = 0; i < mat.nLine; i++) {
             strlcat(out, "    [", maxLen);
-
             for (int j = 0; j < mat.nCol - 1; j++) {
                 snprintf(str, sizeof str, "%.0f, ", sailMat.t[i][j]);
                 strlcat(out, str, maxLen);
             }
-
-            snprintf(str, sizeof str, "%.0f]%s\n",
-                     sailMat.t[i][mat.nCol - 1],
-                     (i < mat.nLine - 1) ? "," : "");
+            snprintf(str, sizeof str, "%.0f]%s\n", sailMat.t[i][mat.nCol - 1], (i < mat.nLine - 1) ? "," : "");
             strlcat(out, str, maxLen);
         }
-
         strlcat(out, "  ],\n", maxLen);
 
         // Generate sail names legend
@@ -520,27 +491,19 @@ char *polToStrJson(bool report, const char *fileName, const char *objName, char 
         strlcat(out, "\"NA\",", maxLen);
 
         for (size_t i = 0; i < mat.nSail; i++) {
-            snprintf(str, sizeof str, "\"%s\"%s",
-                     mat.tSail[i].name,
-                     (i < mat.nSail - 1) ? ", " : "");
+            snprintf(str, sizeof str, "\"%s\"%s", mat.tSail[i].name, (i < mat.nSail - 1) ? ", " : "");
             strlcat(out, str, maxLen);
         }
-
         strlcat(out, "  ]", maxLen);
     }
-
     // Generate report
     if (report) {
         strlcat(out, ",\n  \"report\": \"", maxLen);
-
         polarCheck(&mat, str, sizeof str);
         strlcat(out, str, maxLen);
-
         strlcat(out, "\"", maxLen);
     }
-
     strlcat(out, "\n}\n", maxLen);
-
     return out;
 }
 

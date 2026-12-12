@@ -20,9 +20,8 @@ FlowP *tGribData [N_GRIB_DATA] = {NULL};   // wind, current, previous Wind for V
 char gribVRoldFileName[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME] = "";
 
 /*! return version of ECCODE API */
-char *gribReaderVersion (char *str, size_t maxLen) {
-   snprintf  (str, maxLen, "ECCODES %s", ECCODES_VERSION_STR);
-   return str;
+const char *gribReaderVersion (void) {
+   return "ECCODES " ECCODES_VERSION_STR;
 }
 
 /*! return indice of lat in gribData wind or current  */
@@ -229,8 +228,6 @@ static bool readGribAllInto (const char *fileName, Zone *zone, int iFlow, int iD
       fprintf (stderr, "In readGribAll, Error calloc tGribData [iDest]\n");
       return false;
    }
-   // printf ("In readGribAll.: %s allocated\n", 
-      // formatThousandSep (str, sizeof (str), sizeof(FlowP) * (zone->nTimeStamp + 1) * zone->nbLat * zone->nbLon));
    
    // Message handle. Required in all the ecCodes calls acting on a message.
    codes_handle* h = NULL;

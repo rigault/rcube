@@ -479,40 +479,29 @@ static int memoryUsage (void) {
 
 /*! Provide system information */
 static char *testToJson (int serverPort, const char *clientIP, const char *userAgent, int level, char *out, size_t maxLen) {
-   char strWind    [MAX_SIZE_LINE] = "";
-   char strWindOld [MAX_SIZE_LINE] = "";
-   char strCurrent [MAX_SIZE_LINE] = "";
-   char strMem     [MAX_SIZE_LINE] = "";   
-   char strConf    [MAX_SIZE_LINE] = "";
-   char str        [MAX_SIZE_TEXT_FILE] = "";
+   const long windMem = sizeof(FlowP) * (zone.nTimeStamp + 1) * zone.nbLat * zone.nbLon;
+   const long oldWindMem = sizeof(FlowP) * (zoneVRold.nTimeStamp + 1) * zoneVRold.nbLat * zoneVRold.nbLon;
+   const long currentMem = sizeof(FlowP) * (currentZone.nTimeStamp + 1) * currentZone.nbLat * currentZone.nbLon;
+   const char *strConf = fileExists (parameterFileName) ? "Exist" : "Unfound";
 
-   formatThousandSep (strWind, sizeof strWind, sizeof(FlowP) * (zone.nTimeStamp + 1) * zone.nbLat * zone.nbLon);
-   formatThousandSep (strWindOld, sizeof strWindOld, sizeof(FlowP) * (zoneVRold.nTimeStamp + 1) * zoneVRold.nbLat * zoneVRold.nbLon);
-   formatThousandSep (strCurrent, sizeof strCurrent, sizeof(FlowP) * (currentZone.nTimeStamp + 1) * currentZone.nbLat * currentZone.nbLon);
-   formatThousandSep (strMem, sizeof strMem, memoryUsage ()); // KB ! 
-
-   if (fileExists (parameterFileName)) {
-      snprintf (strConf, sizeof strConf, "Exist: %s", parameterFileName);
-   }
-   else {
-      snprintf (strConf, sizeof strConf, "Unfound: %s", parameterFileName);
-   }
    snprintf (out, maxLen,
       "{\n  \"Prog-version\": \"%s, %s, %s\",\n"
-      "  \"Conf File\": \"%s\",\n"
+      "  \"Conf File\": \"%s: %s\",\n"
       "  \"API server port\": %d,\n"
       "  \"Grib Reader\": \"%s\",\n"
-      "  \"Memory for Grib Wind\": \"%s\",\n"
-      "  \"Memory for GribVrOld\": \"%s\",\n"
-      "  \"Memory for Grib Current\": \"%s\",\n"
+      "  \"Memory for Grib Wind\": %ld,\n"
+      "  \"Memory for GribVrOld\": %ld,\n"
+      "  \"Memory for Grib Current\": %ld,\n"
       "  \"Compilation-date\": \"%s\",\n"
       "  \"PID\": %d,\n"
-      "  \"Memory usage in KB\": \"%s\",\n"
+      "  \"Memory usage in KB\": %d,\n"
       "  \"Client IP Address\": \"%s\",\n"
       "  \"User Agent\": \"%s\",\n"
       "  \"Authorization-Level\": %d\n}\n",
-      PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, serverPort, gribReaderVersion (str, sizeof str), 
-      strWind, strWindOld, strCurrent, __DATE__, getpid (), strMem, clientIP, userAgent, level
+      PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, parameterFileName, serverPort, 
+      gribReaderVersion (), 
+      windMem, oldWindMem, currentMem, __DATE__, getpid (), 
+      memoryUsage(), clientIP, userAgent, level
    );
    return out;
 }
@@ -766,7 +755,6 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       }
       break;
    case REQ_SYNC_GRIB:
-      // gribSyncRequest (clientReq->action, par.workingDir, par.syncGribScript, clientReq->model, outBuffer, maxLen);
       gribSyncRequest (clientReq->action, clientReq->model, outBuffer, maxLen);
       break;
    case REQ_TRACK:
@@ -957,7 +945,8 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
 
    // data for log
    const double start = monotonic (); 
-   const char *date = getCurrentDate ();
+   char date[MAX_SIZE_DATE];
+   epochToStr (0, true, date, sizeof date);
 
    if (! decodeFormReq (postData, &clientReq)) {
       const char *errorResponse = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n\r\nError 400\n";

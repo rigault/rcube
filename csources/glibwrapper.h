@@ -28,9 +28,7 @@ static inline void g_strfreev(char **strv) {
 }
 
 /*! Clone of GLib g_strsplit */
-static inline char **g_strsplit(const char *string,
-                                const char *delimiter,
-                                int max_tokens) {
+static inline char **g_strsplit(const char *string, const char *delimiter, int max_tokens) {
    if (!string) return NULL;
    size_t dlen = (delimiter && *delimiter) ? strlen(delimiter) : 0;
 
@@ -99,13 +97,12 @@ oom:
    return NULL;
 }
 
-
 /*! GLib LIKE ' ', '\t', '\n', '\v', '\f', '\r' */
 static inline bool g_ascii_isspace (unsigned char c) {
    return c == ' ' || (c >= '\t' && c <= '\r'); // \t..\r include \t \n \v \f \r */
 }
 
-/*! Équivalent to GLIB g_strstrip: trim in  place, return  s */
+/*! Équivalent to GLIB g_strstrip: trim in place, return s */
 static inline char *g_strstrip (char *s) {
    if (!s) return NULL;
 
@@ -133,7 +130,7 @@ static inline void g_strdelimit (char *s, const char *delims, char repl) {
 }
 
 /*! equivalent to GLIB */
-static inline char *g_strdup(const char *s) {
+static inline char *g_strdup (const char *s) {
    return s ? strdup(s) : NULL;
 }
 

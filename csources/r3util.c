@@ -66,6 +66,13 @@ Zone zone;                             // wind
 Zone currentZone;                      // current
 Zone zoneVRold;                        // previous wind (for Virtual Regatta)
 
+/*! return seconds with decimals */
+double monotonic (void) {
+   struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC, &ts);
+   return (double) ts.tv_sec + (double) ts.tv_nsec * 1e-9;
+}
+
 /*! Check if a file exists and is non-empty */
 bool fileExists (const char *filename) {
    struct stat buffer;
@@ -88,7 +95,6 @@ void normalizeSpaces(char *s) {
    char *src = s;
    char *dst = s;
    bool inSpace = false;
-
    while (*src) {
       if (*src == ' ') {
          if (!inSpace) {
@@ -111,69 +117,9 @@ void printFloat(char *buf, size_t len, double v) {
    else snprintf(buf, len, "%.4f", v);
 }
 
-/*! translate time now in dataDate, datatime grib 
- *  Minutes are allways 00. Hours are 00, 06, 12 or 18
- */
-static void gribDateTimeNowUtc(long *dataDate, long *dataTime) {
-   time_t now = time(NULL);
-   struct tm t;
-   gmtime_r(&now, &t);               // UTC
-   int hour = t.tm_hour;             // 0..23
-   t.tm_hour = (hour / 6) * 6;       // floor to 00,06,12,18
-   t.tm_min  = 0; // HH = 00
-   t.tm_sec  = 0; // Sec = 0
-
-   // Recompose Grib dates
-   *dataDate = (long)((t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + (t.tm_mday));
-   *dataTime = (long)(t.tm_hour * 100);   // minutes = 00
-}
-
-/*! reinit zone describing geographic meta data */
-void initZone (Zone *zone) {
-   //char buffer [1000000];
-   const int tInterval = 3;
-   const int nbDays = 16;
-   //gribToStr (zone, buffer, MAX_SIZE_BUFFER);
-   //printf ("%s\n", buffer);
-   memset(zone, 0, sizeof(*zone));
-   zone->editionNumber = 2;
-   zone->centreId = 7;     // GFS NOAA
-   zone->stepUnits = 1;    // hours
-   zone->wellDefined = true;
-   zone->allTimeStepOK = true;
-   zone->latMin = -85.0;
-   zone->latMax = 85.0;
-   zone->lonRight = -179.0;
-   zone->lonLeft = 180.0;
-   zone->latStep = 1.00;
-   zone->lonStep = 1.0;
-   
-   zone->nbLat = zone->latMax - zone->latMin + 1;
-   zone->nbLon = zone->lonLeft - zone->lonRight + 1;
-   zone->nDataDate = 1;
-   zone->nDataTime = 1;
-   gribDateTimeNowUtc(&zone->dataDate[0], &zone->dataTime[0]);
-
-   zone->nShortName = 2;
-   strncpy(zone->shortName[0], "10u", 4);
-   strncpy(zone->shortName[1], "10v", 4);
-   zone->nTimeStamp = (int ) (24 * nbDays / tInterval);
-   zone->intervalBegin = tInterval;
-   zone->intervalEnd = tInterval;
-   for (size_t i = 0; i < zone->nTimeStamp; i += 1) {
-      zone->timeStamp [i] = tInterval * i;
-   }
-   zone->nMessage = zone->nShortName * zone->nTimeStamp;
-   zone->numberOfValues = zone->nbLat * zone->nbLon;
-   //gribToStr (zone, buffer, MAX_SIZE_BUFFER);
-   //printf ("%s\n", buffer);
-}
-
-/*! return the name of the sail */
-char *fSailName (int val, char *str, size_t maxLen) {
-   if (val > 0 && val <= (int) polMat.nSail) strlcpy (str, polMat.tSail[val-1].name, maxLen);
-   else strlcpy (str, "--", maxLen);
-   return str;
+/*! Return the name of the sail */
+const char *fSailName (int val) {
+   return (val > 0 && val <= (int) polMat.nSail) ? polMat.tSail[val - 1].name : "--";
 }
 
 /*! replace former suffix (after last dot) by suffix 
@@ -189,7 +135,6 @@ char *newFileNameSuffix (const char *fileName, const char *suffix, char *newFile
    strlcpy (newFileName, fileName, baseLen + 1);
    strlcat (newFileName, ".", maxLen);
    strlcat (newFileName, suffix, maxLen);
-
    return newFileName;
 }
 
@@ -244,7 +189,6 @@ bool mostRecentFile (const char *directory, const char *pattern0, const char *pa
       fprintf (stderr, "In mostRecentFile, Error opening: %s\n", directory);
       return false;
    }
-
    struct dirent *entry;
    struct stat statbuf;
    time_t latestTime = 0;
@@ -384,102 +328,45 @@ bool buildSafeRootName (const char *allowedDir, const char *fileName, char *root
    return ok;
 }
 
-/*! convert epoch time to string with or without seconds */
+/*! Format epoch time according to format, in UTC */
+static char *formatEpoch (time_t t, const char *format, char *str, size_t maxLen) {
+   struct tm utc;
+   if (!str || maxLen == 0) return NULL;
+   str[0] = '\0';
+   if (!gmtime_r (&t, &utc)) return NULL;
+   if (!strftime (str, maxLen, format, &utc)) {
+      str[0] = '\0';
+      return NULL;
+   }
+   return str;
+}
+
+/*! Convert epoch time to UTC string. If t == 0, use current time */
 char *epochToStr (time_t t, bool seconds, char *str, size_t maxLen) {
-   struct tm *utc = gmtime (&t);
-   if (!utc) return NULL;
-   if (seconds) {
-      snprintf (str, maxLen, "%04d-%02d-%02d %02d:%02d:%02d", 
-         utc->tm_year + 1900, utc->tm_mon + 1, utc->tm_mday,
-         utc->tm_hour, utc->tm_min, utc->tm_sec);
-   }
-   else {
-      snprintf (str, maxLen, "%04d-%02d-%02d %02d:%02d", 
-         utc->tm_year + 1900, utc->tm_mon + 1, utc->tm_mday,
-         utc->tm_hour, utc->tm_min);
-   }
-   return str;
+   if (t == 0) t = time (NULL);
+   return formatEpoch (t, seconds ? "%Y-%m-%d %H:%M:%S UTC" : "%Y-%m-%d %H:%M UTC", str, maxLen);
 }
 
-/*! return offset Local UTC in seconds */
+/*! Return local UTC offset in seconds */
 double offsetLocalUTC (void) {
-   time_t now;
-   time (&now);                           
-   struct tm localTm = *localtime (&now);
-   struct tm utcTm = *gmtime (&now);
-   time_t localTime = mktime (&localTm);
-   time_t utcTime = mktime (&utcTm);
-   double offsetSeconds = difftime (localTime, utcTime);
-   if (localTm.tm_isdst > 0) offsetSeconds += 3600.0;  // add one hour if summer time
-   return offsetSeconds;
+   const time_t now = time (NULL);
+   struct tm local;
+   if (!localtime_r (&now, &local)) return NAN;
+   return local.tm_gmtoff;
 }
 
-/*! return str representing grib date */
-char *gribDateTimeToStr (long date, long time, char *str, size_t maxLen) {
-   const int year = date / 10000;
-   const int mon = (date % 10000) / 100;
-   const int day = date % 100;
-   const int hour = time / 100;
-   const int min = time % 100;
-   snprintf (str, maxLen, "%04d/%02d/%02d %02d:%02d", year, mon, day, hour, min);
-   return str;
-}
-
-/*! return tm struct equivalent to date hours found in grib (UTC time) 
-struct tm gribDateToTm (long intDate, double nHours) {
-   struct tm tm0 = {0};
-   tm0.tm_year = (intDate / 10000) - 1900;
-   tm0.tm_mon = ((intDate % 10000) / 100) - 1;
-   tm0.tm_mday = intDate % 100;
-   tm0.tm_isdst = -1;                     
-   const int totalMinutes = (int)(nHours * 60);
-   tm0.tm_min += totalMinutes;            // adjust tm0 struct (manage day, mon year overflow)
-   mktime (&tm0);  
-   return tm0;
-}*/
-struct tm gribDateToTm(long intDate, double nHours) {
-   struct tm tm0 = {0};
-
-   tm0.tm_year = (int)(intDate / 10000) - 1900;
-   tm0.tm_mon  = (int)((intDate % 10000) / 100) - 1;
-   tm0.tm_mday = (int)(intDate % 100);
-
-   int totalMinutes = (int)lround(nHours * 60.0);
-   int days         = totalMinutes / (24 * 60);
-   int minutesDay   = totalMinutes % (24 * 60);
-
-   tm0.tm_mday += days;
-   tm0.tm_hour  = minutesDay / 60;
-   tm0.tm_min   = minutesDay % 60;
-   tm0.tm_isdst = 0;  // UTC → no DST
-
-   // Normalize pure UTC pur
-   time_t t = timegm(&tm0);
-   struct tm out;
-   gmtime_r(&t, &out);
-   return out;
-}
-
-/*! return date and time using ISO notation after adding myTime (hours) to the Date */
-char *newDate (long intDate, double nHours, char *res, size_t maxLen) {
-   struct tm tm0 = gribDateToTm (intDate, nHours);
-   snprintf (res, maxLen, "%4d-%02d-%02d %02d:%02d", tm0.tm_year + 1900, tm0.tm_mon + 1, tm0.tm_mday,\
-      tm0.tm_hour, tm0.tm_min);
-   return res;
-}
-
-/*! return date and time using week day after adding myTime (hours) to the Date */
-char *newDateWeekDay (long intDate, double nHours, char *res, size_t maxLen) {
-   struct tm tm0 = gribDateToTm (intDate, nHours);
-   strftime (res, maxLen, "%a %H:%M", &tm0);
-   return res;
-}
-
-/*! return date and time using week day after adding myTime (hours) to the Date */
-char *newDateWeekDayVerbose (long intDate, double nHours, char *res, size_t maxLen) {
-   struct tm tm0 = gribDateToTm (intDate, nHours);
-   strftime (res, maxLen, "%A, %b %d at %H:%M UTC", &tm0);
-   return res;
+/*! Return current UTC GRIB date time and latest 6-hour cycle 
+ *  Minutes are allways 00. Hours are 00, 06, 12 or 18 
+ */
+ static void gribDateTimeNowUtc (long *dataDate, long *dataTime) {
+   const time_t now = time (NULL);
+   struct tm utc;
+   if (!gmtime_r (&now, &utc)) {
+      *dataDate = *dataTime = 0;
+      return;
+   }
+   *dataDate = (utc.tm_year + 1900L) * 10000 + (utc.tm_mon + 1) * 100 + utc.tm_mday;
+   *dataTime = (utc.tm_hour / 6) * 600; // to 00, 06, 12 18
 }
 
 /*! convert long date/time from GRIB to time_t (UTC, via timegm) */
@@ -490,29 +377,95 @@ time_t gribDateTimeToEpoch(long date, long hhmm) {
    tm_utc.tm_mday = (int)(date % 100);                   // DD
    tm_utc.tm_hour = (int)(hhmm / 100);                   // HH
    tm_utc.tm_min  = (int)(hhmm % 100);                   // MM
-
    return timegm(&tm_utc);
 }
 
-/*! calculate difference in hours between departure time in UTC and time 0 */
-double getDepartureTimeInHour (struct tm *startUtc) {
-   const time_t t0 = gribDateTimeToEpoch(zone.dataDate[0], zone.dataTime[0]);
-   if (t0 == (time_t)-1) return NAN;
-   const time_t tStart = timegm(startUtc);   // interprétation en UTC
-   if (tStart == (time_t)-1) return NAN;
-   return difftime(tStart, t0) / 3600.0;
+/*! Return string representing GRIB date */
+char *gribDateTimeToStr (long date, long time, char *str, size_t maxLen) {
+   return formatEpoch (gribDateTimeToEpoch (date, time), "%Y-%m-%d %H:%M", str, maxLen);
 }
 
-/*! convert hours in string with days, hours, minutes */
+/*! Convert GRIB date plus decimal hours to UTC epoch */
+static time_t gribHoursToEpoch (long date, double nHours) {
+   return gribDateTimeToEpoch (date, 0) + lround (nHours * 60.0) * 60;
+}
+
+/*! Return date and time in ISO notation */
+char *newDate (long date, double nHours, char *res, size_t maxLen) {
+   return formatEpoch (gribHoursToEpoch (date, nHours), "%Y-%m-%d %H:%M", res, maxLen);
+}
+
+/*! Return date and time using short weekday */
+char *newDateWeekDay (long date, double nHours, char *res, size_t maxLen) {
+   return formatEpoch (gribHoursToEpoch (date, nHours), "%a %H:%M", res, maxLen);
+}
+
+/*! Return date and time using verbose weekday */
+char *newDateWeekDayVerbose (long date, double nHours, char *res, size_t maxLen) {
+   return formatEpoch (gribHoursToEpoch (date, nHours), "%A, %b %d at %H:%M UTC", res, maxLen);
+}
+
+/*! Calculate departure time in hours relative to GRIB start */
+double getDepartureTimeInHour (const struct tm *startUtc) {
+   struct tm utc = *startUtc;
+   const time_t t0 = gribDateTimeToEpoch (zone.dataDate[0], zone.dataTime[0]);
+   const time_t tStart = timegm (&utc);
+   if (t0 == (time_t) -1 || tStart == (time_t) -1) return NAN;
+   return difftime (tStart, t0) / 3600.0;
+}
+
+/*! Convert duration in hours to days, hours and minutes */
 char *durationToStr (double duration, char *res, size_t maxLen) {
-   const int nDays = duration / 24;
-   const int nHours = fmod (duration, 24.0);
-   const int nMin = 60 * fmod (duration, 1.0);
-   if (nDays == 0) snprintf (res, maxLen, "%02d:%02d", nHours, nMin); 
-   else snprintf (res, maxLen, "%d Days %02d:%02d", nDays, nHours, nMin);
-   // printf ("Duration: %.2lf hours, equivalent to %d days, %02d:%02d\n", duration, nDays, nHours, nMin);
+   const long totalMin = lround (duration * 60.0);
+   const long days = totalMin / 1440;
+   const long hours = (totalMin / 60) % 24;
+   const long minutes = totalMin % 60;
+
+   if (days == 0) snprintf (res, maxLen, "%02ld:%02ld", hours, minutes);
+   else snprintf (res, maxLen, "%ld Days %02ld:%02ld", days, hours, minutes);
    return res;
-} 
+}
+
+/*! reinit zone describing geographic meta data */
+void initZone (Zone *zone) {
+   //char buffer [1000000];
+   const int tInterval = 3;
+   const int nbDays = 16;
+   //gribToStr (zone, buffer, MAX_SIZE_BUFFER);
+   //printf ("%s\n", buffer);
+   memset(zone, 0, sizeof(*zone));
+   zone->editionNumber = 2;
+   zone->centreId = 7;     // GFS NOAA
+   zone->stepUnits = 1;    // hours
+   zone->wellDefined = true;
+   zone->allTimeStepOK = true;
+   zone->latMin = -85.0;
+   zone->latMax = 85.0;
+   zone->lonRight = -179.0;
+   zone->lonLeft = 180.0;
+   zone->latStep = 1.00;
+   zone->lonStep = 1.0;
+   
+   zone->nbLat = zone->latMax - zone->latMin + 1;
+   zone->nbLon = zone->lonLeft - zone->lonRight + 1;
+   zone->nDataDate = 1;
+   zone->nDataTime = 1;
+   gribDateTimeNowUtc(&zone->dataDate[0], &zone->dataTime[0]);
+
+   zone->nShortName = 2;
+   strncpy(zone->shortName[0], "10u", 4);
+   strncpy(zone->shortName[1], "10v", 4);
+   zone->nTimeStamp = (int ) (24 * nbDays / tInterval);
+   zone->intervalBegin = tInterval;
+   zone->intervalEnd = tInterval;
+   for (size_t i = 0; i < zone->nTimeStamp; i += 1) {
+      zone->timeStamp [i] = tInterval * i;
+   }
+   zone->nMessage = zone->nShortName * zone->nTimeStamp;
+   zone->numberOfValues = zone->nbLat * zone->nbLon;
+   //gribToStr (zone, buffer, MAX_SIZE_BUFFER);
+   //printf ("%s\n", buffer);
+}
 
 /*! convert lat to str according to type */
 char *latToStr (double lat, int type, char* str, size_t maxLen) {
@@ -1038,7 +991,7 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    fprintfNoNull (f, "CURRENT_GRIB:     %s\n", par.currentGribFileName);
    fprintfNoNull (f, "CGRIB:            %s\n", par.gribFileName);
    fprintf (f, "MOST_RECENT_GRIB: %d\n", par.mostRecentGrib);
-   fprintf (f, "GRIB_RESOLUTION:  %.2lf\n", par.gribResolution);
+   fprintfNoZero (f, "GRIB_RESOLUTION:  %.2lf\n", par.gribResolution);
    fprintfNoZero (f, "GRIB_TIME_STEP:   %d\n", par.gribTimeStep);
    fprintfNoZero (f, "GRIB_TIME_MAX:    %d\n", par.gribTimeMax);
    fprintf (f, "VR_STAMINA:       %.2lf\n", par.staminaVR);      
@@ -1190,8 +1143,8 @@ double fTimeToRecupOnePoint (double tws) {
 char *paramToStrJson (Par *par, char *out, size_t maxLen) {
    if (!par || !out || maxLen == 0) return NULL;
 
-   char *fileName         = g_path_get_basename (par->gribFileName);
-   char *fileNameCurrent  = g_path_get_basename (par->currentGribFileName);
+   char *gribFileName     = g_path_get_basename (par->gribFileName);
+   char *currentFileName = g_path_get_basename (par->currentGribFileName);
    char *polarFileName    = g_path_get_basename (par->polarFileName);
    char *wavePolarFileName= g_path_get_basename (par->wavePolFileName);
    char *isSeaFileName    = g_path_get_basename (par->isSeaFileName);
@@ -1207,16 +1160,15 @@ char *paramToStrJson (Par *par, char *out, size_t maxLen) {
       "  \"issea\": \"%s\"\n"
       "}\n",
       par->workingDir,
-      fileName,
+      gribFileName,
       zone.latMin, zone.lonLeft, zone.latMax, zone.lonRight,
-      fileNameCurrent,
-      polarFileName,
-        wavePolarFileName,
+      currentFileName,
+      polarFileName, wavePolarFileName,
       isSeaFileName
    );
 
-   free(fileName);
-   free(fileNameCurrent);
+   free(gribFileName);
+   free(currentFileName);
    free(polarFileName);
    free(wavePolarFileName);
    free(isSeaFileName);
@@ -1260,13 +1212,6 @@ int nearestPort (double lat, double lon, const char *fileName, char *res, size_t
    }
    fclose (f);
    return bestId;
-}
-
-/*! return seconds with decimals */
-double monotonic (void) {
-   struct timespec ts;
-   clock_gettime(CLOCK_MONOTONIC, &ts);
-   return (double) ts.tv_sec + (double) ts.tv_nsec * 1e-9;
 }
 
 /*! read all text file in buffer. Allocate memory */

@@ -17,8 +17,9 @@
 #include "common.h"
 #include "r3util.h"
 
-#define RESULT_SIZE 32768
-#define SERVER  "https://rcube.ddns.net/files"
+#define RESULT_SIZE   32768
+#define SERVER_FILES  "https://rcube.ddns.net/files"
+#define SERVER_API    "https://rcube.ddns.net/post-api/"
 
 static char result[RESULT_SIZE] = "null";
 static const char *MODELS[] = {"GFS", "ARPEGE", "ECMWF", "RTOFS"};
@@ -88,10 +89,10 @@ bool getRemoteDir(const char *dir, bool onlyFirst, bool sortByName, const char *
         return false;
     }
     // CURL request Configuration
-    curl_easy_setopt(curl, CURLOPT_URL, "https://rcube.ddns.net/post-api/");
+    curl_easy_setopt(curl, CURLOPT_URL, SERVER_API);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, postFields);
     
-    // Redirection de la sortie vers notre fonction writeCallback
+    // Redirect output to writeCallback
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&ctx);
 
@@ -107,44 +108,54 @@ bool getRemoteDir(const char *dir, bool onlyFirst, bool sortByName, const char *
 
 /*! Check local and remote grib/currentgrib directories with last file of each model */
 void checkGet (char *res, size_t maxLen) {
-   char outLocal [MAX_SIZE_TEXT_FILE], outRemote [MAX_SIZE_TEXT_FILE];
-   char locFileName [MAX_SIZE_FILE_NAME], remoteFileName [MAX_SIZE_FILE_NAME];
-   curl_global_init(CURL_GLOBAL_DEFAULT);
+   char outRemote [MAX_SIZE_TEXT_FILE];
+   char locFileName [MAX_SIZE_DIR_NAME * 2 + MAX_SIZE_FILE_NAME];
+   char remoteFileName [MAX_SIZE_FILE_NAME];
    char dir [MAX_SIZE_DIR_NAME];
-   char str [MAX_SIZE_LINE] = "";
-   bool isPresent = false;
-   size_t fileSize = 0, total = 0;
+   char str [MAX_SIZE_LINE];
+   size_t fileSize, total = 0;
    int nErr = 0;
+
+   curl_global_init (CURL_GLOBAL_DEFAULT);
    strlcpy (res, " {\n  \"results\": [\n", maxLen);
 
-   for (size_t i = 0; i < N_MODELS ; i+=1) {      
-      strlcpy (dir, g_str_has_prefix (MODELS [i], "RTOFS") ? "currentgrib" : "grib", sizeof dir);
-      listDirToStrJson (par.workingDir, dir, true, false, MODELS[i], NULL, outLocal, sizeof outLocal);
-      if (! getNameSize (outLocal, MODELS[i], locFileName, sizeof locFileName, &fileSize)) {
-          fprintf(stderr, "In CheckGet: Fail to decode local name and size\n");
-          nErr += 1;
-          break;
-      }
-      if (getRemoteDir(dir, true, false, MODELS[i], outRemote, sizeof outRemote)) {
-         if (! getNameSize (outRemote, MODELS[i], remoteFileName, sizeof remoteFileName, &fileSize)) {
-            fprintf(stderr, "In CheckGet: Fail to decode remote name and size \n");
-            nErr += 1;
-            break;
-         }
-         isPresent = (strcmp (locFileName, remoteFileName) == 0);
-         if (isPresent) total += fileSize;
-         snprintf (str, sizeof str, "    { \"model\": \"%s\", \"status\": \"%s\", \"size\": %zu, \"file\": \"%s\" }%s\n",
-             MODELS[i], (isPresent) ? "present" : "available", fileSize, remoteFileName, (i < N_MODELS -1) ? "," : "");
-      } else {
-         fprintf(stderr, "In CheckGet: Fail to get remote directory\n");
+   for (size_t i = 0; i < N_MODELS; i += 1) {
+      const char *status = "error";
+      fileSize = 0;
+      remoteFileName[0] = '\0';
+
+      strlcpy (dir, g_str_has_prefix (MODELS[i], "RTOFS") ? "currentgrib" : "grib", sizeof dir);
+
+      if (!getRemoteDir (dir, true, false, MODELS[i], outRemote, sizeof outRemote)) {
+         fprintf (stderr, "In checkGet: Fail to get remote directory for %s\n", MODELS[i]);
          nErr += 1;
       }
+      else if (!getNameSize (outRemote, MODELS[i], remoteFileName,
+         sizeof remoteFileName, &fileSize)) {
+         fprintf (stderr, "In checkGet: Fail to decode remote name and size for %s\n", MODELS[i]);
+         nErr += 1;
+         fileSize = 0;
+         remoteFileName[0] = '\0';
+      }
+      else {
+         snprintf (locFileName, sizeof locFileName, "%s/%s/%s", par.workingDir, dir, remoteFileName);
+         const bool isPresent = fileExists (locFileName);
+         status = isPresent ? "present" : "available";
+         if (!isPresent) total += fileSize;
+      }
+      snprintf (str, sizeof str,
+         "    { \"model\": \"%s\", \"status\": \"%s\", \"size\": %zu, \"file\": \"%s\" }%s\n",
+         MODELS[i], status, fileSize, remoteFileName,
+         (i < N_MODELS - 1) ? "," : "");
       strlcat (res, str, maxLen);
    }
    strlcat (res, "  ],\n", maxLen);
-   snprintf (str, sizeof str, "  \"downloadedBytes\": 0,\n  \"availableBytes\": %zu,\n  \"errors\": %d\n  }", total, nErr);
+   snprintf (str, sizeof str,
+      "  \"downloadedBytes\": 0,\n"
+      "  \"availableBytes\": %zu,\n"
+      "  \"errors\": %d\n  }", total, nErr);
    strlcat (res, str, maxLen);
-   curl_global_cleanup();
+   curl_global_cleanup ();
 }
 
 /*! Download a file using cURL and return its size in bytes */
@@ -207,7 +218,7 @@ bool downLoad (const char *model, char *res, size_t maxLen) {
       snprintf (res, maxLen,"{ \"Error\":  \"model: %s\" }", model);
       return false;
    }
-   snprintf (fileUrl, sizeof (fileUrl), "%s/%s/%s", SERVER, dir, remoteFileName);
+   snprintf (fileUrl, sizeof (fileUrl), "%s/%s/%s", SERVER_FILES, dir, remoteFileName);
    printf ("FileUrl: %s\n", fileUrl);
    snprintf (outputFile, sizeof (outputFile), "%s/%s/%s", par.workingDir, dir, remoteFileName);
    if (!downloadFile (fileUrl, outputFile, &fileSize)) {
