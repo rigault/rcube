@@ -1,10 +1,8 @@
 ---
 DESC: Routing parameters. See also docpar.txt for doc.
-WD: /home/rr/routing/
+WD: /home/rr/rcube/
 POLAR: pol/first260.pol
-#POLAR: pol/imoca_60_foils.new.json
-#POLAR: pol/Ultim_BP_XI.json
-MARKS: /home/rr/rcube/VR/rorcMarques.csv
+# MARKS: /home/rr/rcube/VR/rorcMarques.csv
 POR: [48.11, -7.03]
 PDEST: [37.44, -62.23]
 WAVE_POL: wavepol/polwave.csv
@@ -12,8 +10,7 @@ ISSEA: geo/issea.txt
 LOG: routing.log
 FEEDBACK: feedback.log
 TIDES: geo/portprinc.csv
-WEB: /home/rr/rcube/www
-CLI_HELP: helpdir/clihelp.txt
+WEB:/home/rr/rcube/www/
 MOST_RECENT_GRIB: 1
 START_TIME: 70.40
 VR_STAMINA: 100.00
@@ -28,11 +25,9 @@ DAY_EFFICIENCY: 1.00
 NIGHT_EFFICIENCY: 1.00
 X_WIND: 1.00
 MAX_WIND: 100.00
-OPT: 1
-J_FACTOR: 0
-K_FACTOR: 3
+ALGO: 1
 N_SECTORS: 720
-FORBID_ZONE_FILE: /home/rr/rcube/VR/restrictedRORC.json
+# FORBID_ZONE_FILE: /home/rr/rcube/VR/restrictedRORC.json
 SPECIAL: 1
 NMEA:
   - [/dev/ttyACM0, 13]  # B9600, GPS
@@ -40,4 +35,3 @@ NMEA:
   - [/tmp/ais-out, 15]
 TRACK_DIR: track
 TRACK_INTERVAL: 2
-
