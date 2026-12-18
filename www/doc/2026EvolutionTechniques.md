@@ -2,7 +2,7 @@
 
 **Moteur de routage C · Acquisition GRIB · API HTTP · Client Web · GPS/AIS · Outils Python**
 
-*Version enrichie à partir des échanges de développement retrouvés jusqu'au 4 décembre 2026.*
+*Version enrichie à partir des échanges de développement retrouvés jusqu'au 18 décembre 2026.*
 
 ## 1. Acquisition et gestion des données GRIB
 
@@ -258,33 +258,214 @@ Fusion des fonctions `bestVmg` et `bestVmgBack`.
 
 ### 7.2 Extension de l'API `type=4`
 
-Introduction d'un tableau de meilleures VMG dans la réponse de consultation des polaires.
+Introduction d'un tableau de meilleures VMG dans la réponse de consultation des polaires. La requête renvoie également le champ `cogRangeReco` depuis la mise à jour de décembre (voir section 8.7).
 
-Objectif : mettre les résultats de calcul de VMG à disposition du moteur et du client.
+Objectif : mettre les résultats et recommandations à disposition du client et documenter les caractéristiques de la polaire.
 
 ---
 
-## 8. Nouvelles stratégies de routage
+## 8. Refonte et validation du moteur de routage (15–18 décembre 2026)
 
-### 8.1 Routage VMG
+### 8.1. Objectifs et bilan général
 
-Introduction dans `engine` d'une stratégie de recherche de route fondée sur la meilleure VMG, en complément du calcul de direction directe.
+Les travaux de ces derniers jours ont porté sur la convergence du routage, la qualité des routes calculées, le coût de calcul et la lisibilité du moteur. Ils ont conduit à séparer clairement trois opérations : génération des candidats à partir de chaque point de l'isochrone précédente, classification spatiale, puis sélection des meilleurs candidats à conserver.
 
-### 8.2 Routage mixte
+La méthode reste celle des isochrones discrètes, avec élagage des états. Il s'agit d'une recherche approchée de la route de temps minimal, et non d'une preuve d'optimalité globale. Les essais théoriques, synthétiques et sur GRIB réels sont néanmoins suffisamment encourageants pour stabiliser la version courante.
 
-Ajout d'une stratégie combinant le fonctionnement normal et la recherche de meilleure VMG.
+### 8.2. Convergence, classification et critères de sélection
 
-| Option | Stratégie |
+- Suppression du réglage historique par `jFactor` et `kFactor`, dans le moteur, le fichier de paramètres, l'API et le client Web. Suppression des descripteurs `isoDesc` et de la requête `isodesc` ; le nombre de points est géré par `isocSize`.
+- Conservation systématique du candidat de distance minimale à la destination (ou au waypoint courant) lors de chaque optimisation : il est ajouté en fin d'isochrone s'il n'est pas déjà retenu. Cette mesure améliore la robustesse de la progression vers le but, sans garantir une décroissance monotone de la distance dans toutes les situations météo.
+- Distinction entre deux critères de classement : les algorithmes impairs maximisent la distance radiale à l'origine de l'étape (en pratique son carré) ; les algorithmes pairs maximisent la projection longitudinale de cette distance suivant l'axe origine–destination (VMC cumulée, exprimée en milles marins, non une vitesse instantanée).
+- Introduction des bandes parallèles, inspirées de la méthode des isochrones modifiée de Hagiwara (1989), en complément des secteurs angulaires. La classification change, mais pas le principe ni la fonction de sélection. Les bandes sont orientées suivant l'axe origine–destination ; elles ont une largeur constante pour une étape, contrairement aux secteurs angulaires qui s'élargissent avec la distance à l'origine.
+- Pour chaque secteur ou bande, conservation du meilleur candidat tribord et du meilleur candidat bâbord lorsqu'ils existent. L'amure précédente influe sur le coût du prochain mouvement ; supprimer l'une des deux familles pourrait donc éliminer une route intéressante, notamment lorsque les pénalités de virement ou d'empannage sont non nulles. Le choix de voile antérieur est également conservé dans le point, mais n'est pas une dimension supplémentaire de classement.
+
+Dans le moteur, avec D la distance origine–destination, r la distance origine–candidat et α l'écart de relèvement entre le candidat et l'axe de l'étape :
+
+- Critère radial : r².
+- Critère VMC : r × cos(α).
+- Classification en bandes : coordonnée latérale r × sin(α), largeur max(0,01 NM ; 2D / nSectors), indice arrondi puis borné aux bandes extrêmes.
+- Classification angulaire : secteurs d'ouverture 360° / nSectors centrés autour de l'origine de l'étape.
+
+### 8.3. Algorithmes retenus
+
+| Algo | Génération des caps | Classification | Critère de sélection |
+|---:|---|---|---|
+| 1 | Balayage régulier des caps | Secteurs angulaires | Radial |
+| 2 | Balayage régulier des caps | Secteurs angulaires | VMC |
+| 3 | Meilleures VMG au près/portant sur les deux amures + cap direct | Secteurs angulaires | Radial |
+| 4 | Meilleures VMG au près/portant sur les deux amures + cap direct | Secteurs angulaires | VMC |
+| 7 | Balayage régulier des caps | Bandes parallèles | Radial |
+| 8 | Balayage régulier des caps | Bandes parallèles | VMC |
+
+Le balayage régulier est réalisé autour du cap direct du point parent vers le but : de −`cogRange` à +`cogRange`, au pas `cogStep`. Pour les algorithmes 3 et 4, au plus cinq caps sont générés **par point parent**, avec élimination des quasi-doublons à moins de 0,5°. Le balayage régulier reste utilisé lorsque le moteur est déclenché. Les algorithmes hybrides 5 et 6, testés mais jugés peu intéressants au regard de leur coût, ont été supprimés ; leurs identifiants ne sont pas réattribués. L'API rejette les algorithmes non pris en charge.
+
+### 8.4. Manœuvres et arrivée
+
+Factorisation du calcul des pénalités de manœuvre : changement d'amure (virement ou empannage selon le TWA de la nouvelle allure), changement de voile ; pas de pénalité de manœuvre sous moteur dans ce modèle. Pour les pas réguliers, la pénalité est retranchée du temps de déplacement propulsé. Elle est désormais aussi incluse dans l'estimation de la durée du dernier pas, pour rejoindre une destination ou un waypoint.
+
+Le moteur examine la possibilité de rejoindre directement le but depuis les points réels de l'isochrone et choisit le dernier segment le plus rapide parmi ceux qui tiennent dans le pas imparti. La correction concerne la durée de ce segment, sans extrapolation de l'enveloppe d'isochrone. Limite actuelle : le courant n'est pas intégré dans `simpleGoalP()` pour le dernier pas.
+
+Contrôle de cohérence à la réception de la requête : les pénalités sont positives ou nulles, et pour le routage le pas doit vérifier strictement
+
+```
+timeStep > max(penalty0, penalty1) + penalty2
+```
+
+Toutes ces valeurs sont en secondes. Le moteur exige également un pas d'au moins 900 s (15 min). Le client affiche l'erreur retournée par le serveur. Ce contrôle évite un déplacement propulsé de durée nulle ou négative.
+
+### 8.5. Mémoire, simplification du C et affichage Web
+
+- Réduction initiale de la structure `Pp` à 48 octets (puis passage à 56 octets en fin de journée, voir section 8.9), en conservant les coordonnées, la distance à la destination, le score, les identifiants du point et de son père, la classe spatiale, la voile, le waypoint, l'amure et l'indicateur moteur. Les mesures de distance et de score restent en double précision.
+- Passage de `MAX_N_SECTORS` à 7200 ; un isochrone optimisé contient au maximum 2 × nSectors + 1 points (deux amures et le candidat le plus proche). La taille maximale allouée par isochrone est 14401 points. Ce plafond n'est pas une recommandation pour tous les routages.
+- Suppression de `findFirst()` et des anciens descripteurs d'affichage ; simplification de `forwardSectorOptimize()` : la table alternée de structures `Sector` est remplacée par une simple table d'occupation et les scores des points retenus. Simplification de la génération des caps, des signatures de fonctions internes et du score radial.
+- Arrêt de l'évolution de la version GTK4 (figée séparément) : suppression des paramètres d'affichage exclusivement GTK4 dans `Par` et dans la lecture/écriture des paramètres. Le formatage des coordonnées textuelles est conservé. Maintien de `capi.c` et de la possibilité d'un portage iOS.
+- Le serveur prépare les isochrones pour l'affichage dans `common.c` : la première conserve l'ordre de génération ; pour les suivantes, sélection d'un seul meilleur point par classe spatiale, toutes amures confondues, uniquement pour le JSON. Pour les secteurs angulaires, le premier point est choisi après le plus grand écart entre voisins ; pour les bandes parallèles, l'ordre des indices est conservé. En l'absence de waypoint intermédiaire, les points situés derrière l'origine peuvent être écartés du JSON des isochrones suivantes. Aucun de ces filtres ne modifie les isochrones internes ni la route calculée.
+- Les points JSON suivent le format `[lat, lon, id, father, k, amure]` (k : ordre d'affichage, amure 0 : tribord, 1 : bâbord). Le client trace les points dans l'ordre reçu ; l'affichage n'est pas une enveloppe géométrique continue garantie. Les irrégularités visibles, surtout avec une sélection VMG à peu de caps, ne suffisent pas à diagnostiquer une erreur de routage.
+- Peu de modifications sont nécessaires côté JavaScript : suppression des réglages et rapports descripteurs obsolètes, actualisation de l'onglet *Technical*, ajout du bouton *Recommended parameters*, alignement des champs. Le diagnostic d'arrivée `lastPointInfo` est conservé, indépendamment des descripteurs supprimés.
+
+### 8.6. Campagnes de validation
+
+La comparaison a porté sur des vents constants, des polaires et des champs GRIB synthétiques permettant de tester des situations contrôlées, puis des GRIB GFS réels. Les campagnes F0 à F9 ont exploré notamment la direction du vent, la distance, le pas temporel, la largeur de recherche et le nombre de classes spatiales. Les durées et temps de calcul, l'atteinte de la destination, les distances résiduelles et les changements d'amure ont été comparés. Les tests G1/G2 complètent l'étude sur une polaire multivoiles Class40 et un GRIB réel.
+
+**Illustration : campagne G1**, GRIB `GFS_20261217_12Z_384.grb2`, pas de 30 min, cogRange 140°, 3600 classes. Valeurs mesurées le 17 décembre 2026 :
+
+| Algo | Durée de navigation (s) | Temps de calcul (s) |
+|---:|---:|---:|
+| 1 | 200 601 | 27,96 |
+| 2 | 200 667 | 28,56 |
+| 7 | 200 523 | 9,15 |
+| 8 | 200 547 | 8,99 |
+
+Les quatre routes atteignent la destination. Dans ce cas précis, les bandes parallèles réduisent le temps de calcul d'environ un facteur 3 pour des durées de navigation très voisines. Elles ne sont pas systématiquement meilleures : le classement des solutions dépend du cas et de la résolution.
+
+**Convergence et coût de l'algo 8**, même campagne, pas de 30 min :
+
+| nSectors | Durée (s) | Temps de calcul (s) |
+|---:|---:|---:|
+| 1800 | 200 811 | 4,32 |
+| 3600 | 200 547 | 8,99 |
+| 7200 | 200 474 | 18,70 |
+
+Le passage de 3600 à 7200 améliore ici la durée de navigation de 73 s pour un temps de calcul environ doublé. Dans G2, le pas de 3 h donne parfois une durée encore inférieure (199 544 s à 3600 bandes), mais cela ne démontre pas une meilleure solution : la discrétisation temporelle plus grossière modifie l'échantillonnage et les trajectoires. Il faut privilégier la cohérence du modèle et la convergence, et non la plus petite durée isolée.
+
+Une première phase de nettoyage du 18 décembre a été testée en environnement synthétique : 36 routages sur les six modes, avec mêmes durées et identifiants des points sélectionnés que la version précédente ; 200 cas de sélection sectorielle donnent également les mêmes résultats. Taille de `Pp` vérifiée à 48 octets à ce stade. Ces tests de non-régression utilisent des interfaces météo simulées. Les évolutions et validations ultérieures de la soirée sont décrites en section 8.9.
+
+### 8.7. Recommandations provisoires de paramétrage
+
+| Paramètre | Recommandation |
 |---|---|
-| Normale | Routage classique |
-| `opt=3` | Routage basé sur la meilleure VMG |
-| `opt=5` | Routage mixte normal / meilleure VMG |
+| `algo` | 8 en première intention ; comparer avec 2 ou 7 si nécessaire |
+| `timeStep` | 1800 s (30 min) comme référence ; 900 s sur des cas exigeant une vérification plus fine |
+| `nSectors` | 3600 comme compromis de référence ; 1800 pour les essais rapides, 7200 pour des vérifications ciblées |
+| `cogStep` | 1° |
+| `cogRange` | Demi-ouverture recommandée calculée à partir de la polaire |
 
-### 8.3 Adaptation du client Web
+L'analyse des VMG fournit une heuristique de choix de `cogRange`. Pour chaque TWS de la polaire strictement positif, on retient les angles de meilleure VMG au près et au portant valides (VMG positive). On note A le maximum de l'angle au près et de l'écart à 180° de l'angle au portant, sur toutes les colonnes exploitables. La recommandation vaut 2A + 5°, arrondie au multiple de 5° supérieur et plafonnée à 180°. Ce calcul n'est pas une garantie de couvrir tous les détours nécessaires.
 
-- Ajout des nouvelles options dans le lancement de route.
-- Transmission de l'option sélectionnée au serveur.
-- Prise en compte des résultats par l'interface.
+L'API `type=4` renvoie `cogRangeReco` en degrés (ou `null` en l'absence de VMG exploitable), en complément de `bestVmg`. Valeurs vérifiées : 120° pour `first260.pol`, 135° pour `class40-2021.json`. Le bouton *Recommended parameters* utilise la polaire sélectionnée via la variable globale `polarName`, propose `algo=8`, `nSectors=3600`, `cogStep=1°` et la demi-ouverture calculée ; en cas d'échec, il annonce et utilise un repli à 140°. Le bouton ne change pas le pas temporel, à choisir séparément dans la boîte de lancement.
+
+Les algorithmes 1 et 2 restent des références utiles ; 7 et 8 constituent une autre classification à comparer, 8 étant notre choix de départ. Les algorithmes 3 et 4 restent intéressants comme références économiques de recherche au près ou au portant, mais leur ensemble restreint de caps peut manquer des trajectoires utiles en météo variable, avec contraintes, courants ou manœuvres. Les hybrides 5 et 6 n'ont pas apporté de gain suffisamment régulier dans les campagnes pour justifier leur coût et leur complexité.
+
+La confiance acquise est empirique : la route dépend de la polaire, des données météo, des contraintes et des discrétisations spatiale, angulaire et temporelle. Il convient de conserver les campagnes reproductibles comme tests de non-régression. Les contraintes côtières, les cas de manœuvres pénalisées, les waypoints multiples et le courant du dernier pas méritent des validations ciblées.
+
+### 8.8. Références bibliographiques
+
+Les références suivantes situent RCube dans les méthodes de routage par isochrones. Les choix propres à RCube (score, deux amures, conservation du plus proche, recommandation empirique) ne sont pas présentés comme des résultats démontrés par ces publications.
+
+1. James, R. W. (1957). [Application of Wave Forecasts to Marine Navigation.](https://trid.trb.org/View/388400) U.S. Navy Hydrographic Office. Méthode historique de recherche de routes à temps de parcours minimal à partir des prévisions.
+2. Hagiwara, H. (1989). [Weather Routing of (Sail-Assisted) Motor Vessels.](https://repository.tudelft.nl/file/File_6395e12e-fc79-40cc-a626-d0f2c8fb6405) Thèse de doctorat, TU Delft. Méthode des isochrones modifiée et partition du domaine de recherche.
+3. Guillou, G., Lemarchand, L. et Babau, J.-P. (2019). [Sailboat Routing with Multiple Objectives for Sailing Races.](https://onepetro.org/SNAMECSYS/proceedings-abstract/CSYS19/CSYS19/D023S003R003/3501) 23rd Chesapeake Sailing Yacht Symposium, SNAME-CSYS-2019-011. Application au voilier et limites de l’optimalité des isochrones.
+4. Zis, T. P. V., Psaraftis, H. N. et Ding, L. (2020). [Ship Weather Routing: A Taxonomy and Survey.](https://doi.org/10.1016/j.oceaneng.2020.107697) Ocean Engineering, 213, 107697. Panorama des méthodes de routage et intérêt de benchmarks reproductibles.
+5. Chen, Y., Tian, W. et Mao, W. (2024). [Strategies to Improve the Isochrone Algorithm for Ship Voyage Optimisation.](https://doi.org/10.1080/17445302.2024.2329011) Ships and Offshore Structures, 19(12), 2137–2149. Discussion des bandes parallèles de Hagiwara et de stratégies d’amélioration de la convergence.
+
+### 8.9. Consolidation finale du moteur et du serveur (soirée du 18 décembre 2026)
+
+#### Simplification des structures et du périmètre C
+
+Une dernière revue des champs de structures a distingué les paramètres effectivement exploités de ceux qui n'étaient plus que lus et réécrits dans le fichier de configuration. Après la décision de figer GTK4, les vestiges inutiles ont été supprimés dans les structures et dans les fonctions associées.
+
+Le serveur n'a plus à calculer simultanément pour plusieurs compétiteurs : le client JavaScript organise les routages de plusieurs bateaux en émettant une requête indépendante pour chacun. Le serveur traite donc un bateau par requête.
+
+- Suppression de `Competitor`, `CompetitorsList`, de la variable globale `competitors`, de `MAX_N_COMPETITORS` et de `route.competitorIndex`.
+- Remplacement du tableau de bateaux de `ClientRequest` par un bateau unique et un indicateur de présence. Le nom du bateau courant est conservé dans `par.boatName`.
+- Le format HTTP existant `boat=nom,latitude,longitude;` et le nom du bateau dans la réponse JSON sont conservés. Une requête contenant plusieurs bateaux est refusée explicitement ; le client effectue autant de requêtes que nécessaire.
+- Dans `Par`, renommage de `opt` en `algo`, cohérent avec le paramètre de l'API. Le mot-clé YAML `ALGO` remplace `OPT`. Le champ historique `opt` dans le JSON de résultat est conservé pour la compatibilité client.
+- Dans le fichier YAML, `BOAT_NAME` et `POR` remplacent la liste `COMPETITORS`. La version de transition livrée sait lire les anciennes listes en ne retenant que le premier bateau ; ne plus utiliser ce format dans les nouvelles configurations. La requête de consultation des paramètres bruts (7) reflète la configuration simplifiée.
+- Suppression des champs inutilisés dans `WayPointList`, `SailPoint` et `SailRoute` (distances et statistiques intermédiaires, noms de fichiers dupliqués, etc.).
+- Maintien de `capi.c` et de ses points d'entrée publics, en prévision du portage iOS. Une recompilation des consommateurs C/Swift reste nécessaire à la suite des modifications de structures.
+
+Mesures effectuées sur les versions intermédiaires puis finales, sur une architecture 64 bits :
+
+| Structure | Avant nettoyage (octets) | Après nettoyage, identifiants 32 bits | Après passage à 64 bits |
+|---|---:|---:|---:|
+| `Par` | 24 776 | 9 064 | 9 080 |
+| `ClientRequest` | 4 512 | 3 792 | 3 792 |
+| `WayPointList` | 504 | 168 | 168 |
+| `SailPoint` | 144 | 120 | 128 |
+| `SailRoute` | 1 304 | 728 | 728 |
+| `Pp` | 48 | 48 | 56 |
+
+La structure `Par` passe de 90 à 61 champs lors du nettoyage. Ces tailles mesurées dépendent de l'ABI ; elles ne définissent pas un format binaire de communication.
+
+Corrections connexes : protection de l'accès au dernier waypoint dans la requête 17 lorsqu'aucun waypoint n'est fourni, respect des longueurs de lecture des paramètres SMTP et harmonisation du prototype de `fPointLoss()`.
+
+#### Analyse statique et documentation des paramètres
+
+Revue ciblée avec `cppcheck` (catégories warning, performance, portability, style et unusedFunction), en distinguant les problèmes fonctionnels des simples suggestions de style. Suppression de fonctions mortes, notamment `logReport()`, et simplification des liaisons externes : `storeRoute()`, `getRemoteDir()`, `checkGet()`, `downLoad()`, `checkGribInfoToStr()` et `readSecret()` deviennent privées à leur module (`static`). Les déclarations externes correspondantes sont retirées des en-têtes. Certains points d'entrée ou fonctions inutilisés dans le programme serveur sont conservés volontairement pour mémoire ou pour le futur portage.
+
+`par.logFileName` est conservé car il est utilisé par `logRequest()`. De même, `DMS_DISP` reste utile au formatage des coordonnées dans le C.
+
+Le fichier `docpar.txt` est mis à jour en confrontant sa liste aux clés effectivement lues et écrites dans `readParam()` et `writeParam()`. Il passe de 102 à 60 paramètres documentés (50 retraits et 8 ajouts : `BOAT_NAME`, `ALGO`, `MARKS` et les cinq paramètres AIS). Les unités, les valeurs booléennes, la demi-ouverture `RANGE_COG`, les six algorithmes valides et la condition sur le pas de temps et les pénalités sont clarifiés. Attention : `T_STEP` est exprimé en heures dans le YAML, contrairement au paramètre HTTP `timeStep`, exprimé en secondes.
+
+#### Identifiants des points en 64 bits
+
+Le compteur `pId` était un entier signé de 32 bits incrémenté pour les candidats générés avant optimisation, y compris ceux qui sont ensuite éliminés. À 7 200 secteurs, une isochrone peut contenir 14 401 points ; avec un balayage régulier de 361 caps et des pas de 30 minutes sur 16 jours, la borne théorique cumulée approche 4 milliards de candidats, au-delà de `INT_MAX`.
+
+La solution retenue privilégie la simplicité et la conservation de la logique de calcul :
+
+- `id`, `father` et `pId` passent en `int64_t` ; adaptation de `SailPoint`, de `findFather()`, des variables intermédiaires et des formats C/JSON (`PRId64`).
+- Les identifiants réservés à l'origine et à la destination (−1 et 0) sont conservés. Aucun changement de structure du JSON des routes et isochrones, ni de code JavaScript n'est nécessaire : les identifiants restent très inférieurs à la limite des entiers exacts JavaScript (2^53 − 1).
+- La taille de `Pp` passe de 48 à 56 octets (+16,7 %), vérifiée par assertion statique. La taille maximale théorique de `tempList` passe d'environ 238 à 278 Mio, sans augmentation des plafonds de résolution. Il n'est pas proposé de modifier immédiatement les allocations pour les rendre dépendantes de la résolution effective.
+
+**Non-régression F9**, même configuration sur le Zenbook : distance de référence 400 NM, TWS 15 kn, TWD 80°, pas de 3600 s, 7200 bandes, algo 8.
+
+| Indicateur | 17 décembre : Pp 48 octets | 18 décembre : Pp 56 octets |
+|---|---:|---:|
+| Durée du routage (s) | 279 622 | 279 622 |
+| Distance parcourue (NM) | 417,82 | 417,82 |
+| Destination atteinte | Oui | Oui |
+| Changements d'amure | 0 | 0 |
+| Temps de calcul (s) | 13,2741 | 13,6437 |
+
+Résultat de navigation inchangé. Le temps de calcul mesuré augmente de 0,3696 s (+2,78 %) sur cette comparaison ponctuelle ; cet écart ne constitue pas une mesure statistiquement établie du surcoût. Le passage à 56 octets est retenu.
+
+Commande pour reproduire le test depuis `simul` :
+
+```bash
+DISTANCES=400 TWDS=80 STEPS=3600 SECTORS=7200 \
+OUT=results/F9_pp56 ./benchmarkF9.sh
+```
+
+#### Filiation, waypoints et durée de vie des allocations
+
+Revue finale de `engine.c` :
+
+- En l'absence de vent, `replicate()` copie les points de l'isochrone précédente en attribuant à chacun un nouvel identifiant via `pId++` et en conservant l'identifiant du point source comme père. L'ancienne méthode (`idSrc + len`) pouvait produire des identifiants non uniques. Le même principe assure une filiation correcte au premier pas sans vent d'un routage ou d'une étape.
+- Au passage d'un waypoint, l'origine de l'étape suivante peut pointer vers `isocArray`. Les anciens `realloc()` successifs risquaient d'invalider ce pointeur. `isocArray`, `isocSize` et `route.t` sont désormais alloués une seule fois pour l'ensemble du routage, toutes étapes confondues.
+- `initRouting()` libère les trois allocations du routage précédent avant de réinitialiser leurs références. Cette correction évite la perte de ces allocations à chaque nouvelle requête dans un même processus serveur.
+- Contrôles de capacité avant création d'une isochrone ou insertion d'un waypoint, gestion des échecs d'allocation et initialisation du point intermédiaire avant utilisation.
+
+#### Validation finale et décision de stabilisation
+
+- Compilation du serveur et de `capi` dans l'environnement de test avec le lecteur GRIB alternatif (sans ecCodes) ; compilations habituelles sur le poste de développement confirmées par l'utilisateur.
+- À chaque étape principale (gestion du bateau unique, passage à 64 bits, corrections de filiation et d'allocation), 36 routages en environnement synthétique couvrant les six algorithmes : réponses JSON identiques hors temps de calcul et exports GPX identiques octet pour octet dans les cas de référence.
+- Test spécifique de franchissement de `INT_MAX` : 36 routages supplémentaires avec compteur artificiellement initialisé à 2 147 483 640, filiation et JSON vérifiés après compensation du décalage d'identifiants.
+- Tests ciblés de pétole au départ, de pétole après waypoint et de réplication d'identifiants non consécutifs : unicité des identifiants, cohérence des filiations, stabilité de l'adresse du tableau d'isochrones.
+- AddressSanitizer et UndefinedBehaviorSanitizer : absence d'erreur détectée sur les tests synthétiques réalisés après les dernières corrections. LeakSanitizer n'a pas pu s'exécuter dans l'environnement de test ; il ne s'agit pas d'une certification exhaustive d'absence de fuite mémoire.
+- Compilation et essais Web confirmés sur le Zenbook. Surveillance de la mémoire du serveur avec `watch -n 1 'ps -C r3server -o pid,rss,vsz,etime'` : ordre de grandeur observé de 491 Mio résidents (RSS) et 1,15 Gio virtuels (VSZ), avec stabilité jugée satisfaisante par l'utilisateur lors des routages répétés. La mémoire virtuelle ne correspond pas à la mémoire physique occupée.
+
+**Conclusion : le moteur est considéré comme suffisamment stabilisé pour constituer la nouvelle référence de développement.** Les algorithmes, critères de sélection et conservation des deux amures sont maintenus. Les campagnes F/G sont à conserver comme base de non-régression ; la version de référence doit être sauvegardée. Des validations ponctuelles complémentaires resteront utiles pour des cas réels particuliers, sans engager une nouvelle refonte ou optimisation mémoire systématique.
 
 ---
 
@@ -610,9 +791,9 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 | `r3gribget` | Automatisation GFS, adaptations ARPEGE |
 | Acquisition RTOFS | Script Python Saildocs |
 | API `type=2` | Météo ponctuelle, séries temporelles, courants, VR |
-| API `type=4` | Tableau des meilleures VMG |
+| API `type=4` | Tableau des meilleures VMG et recommandation `cogRangeReco` |
 | `findWindGrib` | Gestion de deux générations GFS et de leur mélange |
-| Serveur C | Nouveaux paramètres, JSON enrichi, contrôles HTTP et autorisations |
+| Serveur C | Nouveaux paramètres, JSON enrichi, contrôles HTTP et autorisations ; un seul bateau traité par requête, listes de compétiteurs C supprimées |
 | `r3util.c` / `common.c` | Confinement des chemins et validation des paramètres |
 | `r3util.js` / `r3param.js` | Authentification centralisée, retrait des identifiants en dur |
 | `simplemeteo.py` | Consultation météo ponctuelle |
@@ -620,7 +801,8 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 | Client Web | Compare Wind, consultation météo ponctuelle |
 | Client Web VR | Lancement VR et estimation de `alphaVR` |
 | Polaires | Fusion `bestVmg` / `bestVmgBack` |
-| `engine` | Routage VMG et mixte |
+| `engine` | Isochrones : génération COG/VMG, secteurs angulaires/bandes, deux amures, critères radial/VMC, pénalités ; identifiants 64 bits, filiation et allocations fiabilisées |
+| `r3par.js` / `r3.js` | Paramètres techniques simplifiés, recommandations selon la polaire, isochrones ordonnées par le serveur |
 | iOS | Travaux de portage C/Swift/JavaScript |
 | Nginx | Accès aux fichiers, reverse proxy, séparation des services, API POST uniquement |
 | `nmea.c` / `nmea.h` | Acquisition multithread GPS/AIS, décodage et gestion des cibles |
@@ -632,7 +814,7 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 | `r3gribsync.py` | Synchronisation HTTPS sélective des GRIB, contrôles et publication atomique |
 | `gribsync.c` / `gribsync.h` / API 21 | Pilotage asynchrone du script Python |
 | `gribsync.js` / `r3param.js` | Menu conditionnel, sélection des modèles et bilan |
-| Documentation technique | Mise à jour serveur/client et création de `Simulation_AIS.md` |
+| Documentation technique | Mise à jour serveur/client, création de `Simulation_AIS.md`, nettoyage de `docpar.txt` et bilan final du moteur (section 8.9) |
 
 ---
 
@@ -648,21 +830,21 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 ### API
 
 - Description exhaustive des paramètres `type=2`.
-- Structure JSON complète de `type=4`.
+- Compléter les exemples de réponse de `type=4` pour les polaires multivoiles (la recommandation est documentée en section 8).
 - Format et unités des valeurs météorologiques.
 - Gestion des erreurs et des paramètres invalides.
 
 ### Routage
 
-- Détail du calcul de meilleure VMG.
-- Critères de sélection des stratégies normale, VMG et mixte.
-- Comparaison des performances des différents modes.
+- Conserver les jeux de tests F/G et leurs paramètres pour reproduire des comparaisons de convergence et de performances (section 8).
+- Poursuivre les validations ciblées sur GRIB réels pour les cas particuliers (waypoints multiples, zones interdites, pénalités), en complément des tests synthétiques et essais Web validés en section 8.9.
+- Étudier la prise en compte du courant dans le dernier pas.
 
 ### Infrastructure
 
 - Statut définitif du portage iOS.
 - Statut de l'export binaire des grilles GRIB.
-- État des optimisations mémoire pour les très gros GRIB.
+- État des optimisations mémoire pour les très gros GRIB. La durée de vie des tableaux du routage a été corrigée (section 8.9) ; pas de nouvelle optimisation systématique prévue à ce stade.
 
 ### GPS et AIS
 
@@ -689,6 +871,8 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 | 29 novembre 2026 | Enregistrement GPS Track, API 20, tableau de bord et décision de filtrage à 5 m |
 | 1–2 décembre 2026 | Durcissement C/HTTP, authentification client, secrets, hébergement et maintenance |
 | 4 décembre 2026 | Synchronisation GRIB Python, API 21 et client Web sélectif |
+| 15–18 décembre 2026 | Refonte, simplification, campagnes de validation et recommandations du moteur de routage ; abandon de GTK4 et actualisation des docs |
+| 18 décembre 2026 (soirée) | Simplification des structures et gestion d’un seul bateau par requête, paramètres YAML, identifiants 64 bits, correction de la filiation et de la durée de vie des allocations, tests de non-régression et décision de stabilisation |
 
 *Les périodes historiques 2025 sont conservées pour mémoire, sans les présenter comme des nouveautés 2026. Les développements non confirmés sont signalés comme études ou travaux à vérifier.*
 
@@ -696,4 +880,4 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 
 **RCube — Documentation technique évolutive**
 
-*Dernière mise à jour : 4 décembre 2026.*
+*Dernière mise à jour : 18 décembre 2026.*

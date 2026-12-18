@@ -25,6 +25,9 @@
    <a href="#chap3">3. Documentation</a>
    <a href="#chap4">4. Lancement de l'application</a>
    <a href="#chap5">5. API</a>
+   <a href="#routingAlgorithms"> &nbsp; Algorithmes de routage</a>
+   <a href="#routingRecommendations"> &nbsp; Paramètres recommandés</a>
+   <a href="#routingBibliography"> &nbsp; Bibliographie routage</a>
    <a href="#chap6">6. Fichier de configuration du serveur</a>
    <a href="#chap7">7. Code source</a>
    <a href="#chap8">8. Chargement des Grib</a>
@@ -133,6 +136,7 @@
 <div class="main">
 
 <h1 id="chap1">1. Introduction</h1>
+<p><em>Documentation du routage actualisée le 18 décembre 2026.</em></p>
 
 <p>Le serveur est essentiellement constitué du logiciel <code>r3Server</code> qui gère une API REST pour le calcul de routes.</p>
 <p>Il existe aussi des pages statiques (html, css, js...) utiles à l'application. Le logiciel <code>r3Server</code> est aussi un serveur Web, même si il est
@@ -361,7 +365,7 @@ ou
 <pre>curl https://rcube.ddns.net/post-api/ -d "type=1&amp;boat=hoho,47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=false"
 </pre>
 <p>La commande curl envoie sur le port 8080 (ici au serveur local) la requête HTTP POST dont le contenu est spécifié après -d.</p>
-<p>Le résultat de la requête est une réponse JSON.</p>
+<p>La réponse est généralement au format JSON ; certaines requêtes retournent du texte brut ou des données binaires.</p>
 
 <h2> Détail de la requête </h2>
 <p> L'ordre dans lequel les paramètres sont indiqués n'a pas d'importance.</p>
@@ -460,16 +464,16 @@ ou
            <td>type</td><td>Entier (0..21)</td><td>Type de la requête.</td><td>NA</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
-            <td>boat</td><td>Liste de triplets name, lat, lon;</td><td>Liste les bateaux.</td><td>Pour requête 1, 2, 17</td><td>Pas de défaut. Champ obligatoire.</td>
+            <td>boat</td><td>Triplet name,lat,lon (point-virgule final facultatif)</td><td>Un seul bateau ou point par requête ; les listes de bateaux sont refusées.</td><td>Pour requête 1, 2, 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
             <td>waypoints</td><td>Liste de couples lat, lon;</td><td>Liste les Waypoints.</td><td>Pour requête 1</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
-            <td>timeStep</td><td>Entier (secondes)</td><td>Valeur du temps entre chaque isochrone ou ligne.</td><td>Pour requête 1, 2, 17</td><td>3600</td> 
+            <td>timeStep</td><td>Entier (secondes)</td><td>Intervalle entre isochrones ou échantillons ; pour le routage, au moins 900 s et strictement supérieur à la pénalité maximale de manœuvre.</td><td>Pour requête 1, 2, 17</td><td>3600</td> 
          </tr>
          <tr>
-            <td>epochStart</td><td>Entier (secondes)</td><td>Date de départ en temps Epoch Unix.</td><td>Pour requête 1, 2, 17</td><td>Valeur actuelle (now) du temps Epoch (Unix). Début du gribpour type=2.</td>
+            <td>epochStart</td><td>Entier (secondes)</td><td>Date de départ en temps Epoch Unix.</td><td>Pour requête 1, 2, 17</td><td>Pour 1 et 17 : heure actuelle si non renseigné (voir code de traitement). Pour 2 : début du GRIB si valeur nulle ou absente ; heure actuelle si négative.</td>
          </tr>
          <tr>
             <td>polar</td><td>Chaîne de caractères</td><td>Nom de la polaire.</td><td>Pour requête 1, 4, 17.</td><td>Par défaut fourni par le serveur.</td>
@@ -503,9 +507,6 @@ ou
             <td>isoc</td><td>Booléen: true | false</td><td>Demande les isochrones.</td><td>Pour requête 1</td><td>false</td>
          </tr>
          <tr>
-            <td>isodesc</td><td>Booléen: true | false</td><td>Demande les descripteurs d'isochrones.</td><td>Pour requête 1</td><td>false</td>
-         </tr>
-         <tr>
             <td>withWaves</td><td>Booléen: true | false</td><td>Vagues prises en compte.</td><td>Pour requête 1, 17</td><td>false</td>
          </tr>
          <tr>
@@ -515,22 +516,16 @@ ou
             <td>sortByName</td><td>Booléen: true | false</td><td>Tri des fichiers par noms si vrai, par date si faux.</td><td>Pour requête 6.</td><td>false</td>
          </tr>
          <tr>
-            <td>cogstep</td><td>Entier</td><td>Pas de cap en degrés pour calcul isochrones</td><td>Pour requête 1</td><td>5</td>
+            <td>cogStep</td><td>Entier</td><td>Pas de cap en degrés (1 à 30 dans l’API ; 1° recommandé).</td><td>Pour requête 1</td><td>5</td>
          </tr>
          <tr>
-            <td>cogRange</td><td>Entier</td><td>Range en degrés pour calcul isochrone</td><td>Pour requête 1</td><td>90</td>
+            <td>cogRange</td><td>Entier</td><td>Demi-ouverture de recherche autour du cap direct (1 à 180° pour le moteur ; total 2 × cogRange).</td><td>Pour requête 1</td><td>90</td>
          </tr>
          <tr>
-            <td>jFactor</td><td>Entier</td><td>0 ou valeur positive quelconque.</td><td>Pour requête 1</td><td>0</td>
-         </tr>
-         <tr>
-            <td>kFactor</td><td>Entier</td><td>0, 1, 2, 3</td><td>Pour requête 1</td><td>1</td>
-         </tr>
-         <tr>
-            <td>nSectors</td><td>Entier</td><td>Nombre de secteurs</td><td>Pour requête 1</td><td>720</td>
+            <td>nSectors</td><td>Entier</td><td>Nombre de secteurs angulaires ou de bandes parallèles (1 à 7200).</td><td>Pour requête 1</td><td>720</td>
          </tr>         
          <tr>
-            <td>algo</td><td>Entier</td><td>Index de l'algorithme</td><td>Pour requête 1</td><td>1</td>
+            <td>algo</td><td>Entier</td><td>Algorithme parmi 1, 2, 3, 4, 7, 8. Voir <a href="#routingAlgorithms">le tableau des algorithmes</a>.</td><td>Pour requête 1</td><td>1</td>
          </tr>
          <tr>
             <td>penalty0</td><td>Entier (secondes)</td><td>Temps pour un virement de bord (tack)</td><td>Pour requête 1</td><td>0</td>
@@ -551,7 +546,7 @@ ou
             <td>staminaVR</td><td>Décimal 0 à 110</td><td>Stamina (énergie) pour Virtual Regatta</td><td>Pour requête 1</td><td>100</td>
          </tr>
          <tr>
-            <td>initialAmure</td><td>Entier 0 ou 1</td><td>Amure initiale. 0 Tribord, 1 Babord. Pour Virtual Regatta</td><td>Pour requête 1</td><td>0</td>
+            <td>initialAmure</td><td>Entier 0 ou 1</td><td>Amure initiale : 0 tribord, 1 bâbord, utilisée pour le calcul des pénalités.</td><td>Pour requête 1</td><td>0</td>
          </tr>
          <tr>
             <td>motorSpeed</td><td>Décimal</td><td>Vitesse en noeuds au moteur</td><td>Pour requête 1</td><td>6</td>
@@ -592,10 +587,10 @@ ou
          <tr>
             <td>onlyUV</td><td>Booléen: true | false</td><td>Vrai si seulement vent (U, V) demandé</td><td>Pour requête 16</td><td>false</td>
          </tr>
-         <tr>         
          <tr>
             <td>onlyFirst</td><td>Booléen: true | false</td><td>Vrai si seulement premier fichier demandé</td><td>Pour requête 6</td><td>false</td>
          </tr>
+         <tr>
            <td>cmd</td><td>Liste de triplets angle duration fromTwa</td><td>Commande routage selon TWA ou HDG</td><td>Pour requête 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>      
          <tr>         
@@ -631,66 +626,69 @@ Autre requête possible&nbsp;:
 </pre>
 
 <h4>Requête de routage pour un seul bateau type=1</h4>
-<p>Lance un routage. </p>
+<p>Lance un routage pour un seul bateau. La comparaison de plusieurs compétiteurs est gérée par le client Web, qui envoie une requête indépendante pour chaque bateau.</p>
 
-<p>Exemple de Requête&nbsp;:</p>
-<pre>
-curl https://rcube.ddns.net/post-api/ -u admin -d "type=1&amp;boat=banane,41.24,-16.78;
-&amp;waypoints=43.068888,-40.957031;43.707594,-56.953125
-&amp;model=ECMWF
-&amp;timeStep=7200
-&amp;polar=pol/class40VR.csv
-</pre>
-
-<p>Réponse du serveur&nbsp;:</p>
-<pre>
-{
-"banane": {
-  "duration": 91014,
-  "totDist": 119.72,
-  "epochStart": 1768555271,
-  "routingRet": 13,
-  "isocTimeStep": 7200.00,
-  "calculationTime": 0.0141,
-  "destinationReached": true,
-  "distToDest": 0.00,
-  "lastPointInfo": {
-    "latDest": 41.707594, "lonDest": -17.953125, "latCurr": 41.715543, "lonCurr": -17.848989,
-    "latPrev": 41.704534, "lonPrev": -17.846767, "latNext": 41.717866, "lonNext": -17.833033,
-    "latFoot0": 41.715543, "lonFoot0": -17.848989, "latFoot1": 41.715543, "lonFoot1": -17.848989,
-    "dSeg0": 0.67, "dSeg1": 0.73, "dCurr": 4.69,
-    "dPrev": 4.77, "dNext": 5.41, "dFoot0": 4.69, "dFoot1": 4.69
+<p>Exemple de requête (avec un GRIB disponible pour la date de départ) :</p>
+<pre>curl http://localhost:8080 -d "type=1&amp;boat=pistache,47.0,-3.0;&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;model=GFS&amp;polar=pol/class40-2021.json&amp;timeStep=1800&amp;algo=8&amp;nSectors=3600&amp;cogStep=1&amp;cogRange=135&amp;forbid=true&amp;isoc=true"</pre>
+<p>Extrait d'une réponse effectivement observée le 17 décembre 2026 sur un autre routage (algo 1, pas de 1 h). Le tableau <code>track</code> est limité ici aux deux premières lignes. Les valeurs ne sont pas le résultat attendu du curl ci-dessus :</p>
+<pre>{
+  &quot;pistache&quot;: {
+    &quot;duration&quot;: 39101,
+    &quot;totDist&quot;: 126.58,
+    &quot;epochStart&quot;: 1797547421,
+    &quot;routingRet&quot;: 12,
+    &quot;isocTimeStep&quot;: 3600.0,
+    &quot;calculationTime&quot;: 0.0473,
+    &quot;opt&quot;: 1,
+    &quot;destinationReached&quot;: true,
+    &quot;distToDest&quot;: 0.0,
+    &quot;lastPointInfo&quot;: {
+      &quot;latDest&quot;: 47.000000, &quot;lonDest&quot;: -5.000000,
+      &quot;latCurr&quot;: 47.070294, &quot;lonCurr&quot;: -4.827989,
+      &quot;latPrev&quot;: 47.098681, &quot;lonPrev&quot;: -4.682341,
+      &quot;latNext&quot;: 47.105523, &quot;lonNext&quot;: -4.682777,
+      &quot;latFoot0&quot;: 47.070294, &quot;lonFoot0&quot;: -4.827989,
+      &quot;latFoot1&quot;: 47.070294, &quot;lonFoot1&quot;: -4.827989,
+      &quot;dSeg0&quot;: 6.19, &quot;dSeg1&quot;: 6.30,
+      &quot;dCurr&quot;: 8.20, &quot;dPrev&quot;: 14.27, &quot;dNext&quot;: 14.43,
+      &quot;dFoot0&quot;: 8.21, &quot;dFoot1&quot;: 8.21
+    },
+    &quot;lastStepDuration&quot;: [
+      49.6792,
+      3051.9358
+    ],
+    &quot;motorDist&quot;: 0.0,
+    &quot;starboardDist&quot;: 80.36,
+    &quot;portDist&quot;: 46.22,
+    &quot;nSailChange&quot;: 2,
+    &quot;nAmureChange&quot;: 3,
+    &quot;bottomLat&quot;: -20.00, &quot;leftLon&quot;: -80.00, &quot;topLat&quot;: 60.00, &quot;rightLon&quot;: 10.00,
+    &quot;polar&quot;: &quot;class40-2021.json&quot;,
+    &quot;wavePolar&quot;: &quot;&quot;,
+    &quot;grib&quot;: &quot;GFS_20261217_18Z_168.grb&quot;,
+    &quot;VR&quot;: false,
+    &quot;alphaVR&quot;: 0.0,
+    &quot;gribVRold&quot;: &quot;&quot;,
+    &quot;currentGrib&quot;: &quot;&quot;,
+    &quot;comment&quot;: &quot;[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father]&quot;,
+    &quot;track&quot;: [
+      [0, 47.0, -3.0, 0.0, 17.000132, 17.000132, 196.932208, 27.581223, 340.098046, -143.11375, 16.550691, 0.0, null, &quot;HeavyGnk&quot;, false, -1, -1],
+      [0, 47.266326, -3.142133, 3600.0, 14.928981, 14.928981, 190.718063, 30.004369, 22.236647, 168.430138, 18.217484, 0.0, null, &quot;HeavyGnk&quot;, false, 15, -1]
+    ]
   },
-  "lastStepDuration": [1408.8991, 3205.4170],
-  "motorDist": 0.00, "starboardDist": 72.38, "portDist": 47.33,
-  "nSailChange": 0, "nAmureChange": 4,
-  "bottomLat": -20.00, "leftLon": -80.00, "topLat": 60.00, "rightLon": 10.00,
-  "polar": "first260.pol",
-  "wavePolar": "",
-  "grib": "GFS_20260116_00Z_270.grb",
-  "alphaVR": 0.0000,
-  "gribVRold": "",  
-  "currentGrib": "UCMC_20260115_00Z_AtlC.grb",
-  "comment": "[wp, lat, lon, t, dist, sog, twd, tws, hdg, twa, g, w, stamina, sail, motor, id, father, fromVMG]",
-  "track": [
-    [0, 41.244772, -16.787108, 0.000000, 12.163700, 6.081850, 316.866188, 24.032126, 217.970670, 98.949980, 14.198317, 0.000000, 100.000000, "--", false, -1, -1, false],
-    [0, 41.084838, -16.952591, 7200.000000, 2.348165, 6.000000, 317.740056, 23.539415, 245.964925, 71.790706, 14.133243, 0.000000, 100.000000, "--", false, 19, -1, false],
-    [-1, 41.068888, -17.000000, 8608.899145, 11.299897, 5.649948, 316.857977, 23.718624, 22.130120, -65.303192, 13.971179, 0.000000, 79.876351, "--", false, 38, 19, false],
-    [-1, 41.243307, -16.905646, 15808.899145, 11.575772, 5.787886, 316.638185, 23.618724, 22.127234, -65.521050, 14.050135, 0.000000, 88.494224, "--", false, 70, 38, false],
-    [-1, 41.421987, -16.808734, 23008.899145, 10.831056, 5.415528, 320.303078, 25.805181, 26.636108, -66.368878, 14.689942, 0.000000, 96.755677, "--", false, 1238, 70, false],
-    [-1, 41.583296, -16.700538, 30208.899145, 6.648894, 3.324447, 322.840197, 27.014387, 9.534759, -46.702728, 15.566259, 0.000000, 100.000000, "--", false, 2742, 1238, false],
-    ...
-}
-}
-</pre>
-<p>Une route en JSON est générée pour le bateau.</p>
-<p>Si le paramètre "isoc" était positionné à <code>true</code> dans la requête, l'isochrone de la route est envoyée.</p>
-<p>Si le paramètre "isocdesc" était positionné à <code>true</code> dans la requête, un descripteur d'isochrones de la route est envoyée.</p>
+  &quot;_Warning_0&quot;: &quot;route over sea or forbidden zone on segment: 0 (47.00, -3.00) to (47.27, -3.14)&quot;
+}</pre>
+<p>Une alerte <code>_Warning_0</code> signale un segment traversant la terre ou une zone interdite lors du contrôle de la route ; elle doit être prise en compte même si <code>destinationReached=true</code>.</p>
+<p>Une route en JSON est générée pour le bateau, sous une clé portant son nom (sauf pour le nom réservé <code>noname</code> : pas de clé intermédiaire). Les avertissements et <code>_isoc</code>, si présents, figurent au premier niveau de la réponse.</p>
+<p>Si <code>isoc=true</code>, la réponse contient en outre <code>_isoc</code>, tableau des isochrones ordonnées pour l’affichage (voir ci-dessous). Il ne s'agit pas de l'intégralité des candidats internes.</p>
+<p>Le champ historique <code>opt</code> de la réponse JSON identifie l’algorithme utilisé (paramètre HTTP <code>algo</code>, variable C <code>par.algo</code>, paramètre YAML <code>ALGO</code>). Les durées <code>duration</code>, <code>isocTimeStep</code>, <code>lastStepDuration</code> et <code>calculationTime</code> sont en secondes ; les distances sont en milles marins. <code>lastStepDuration</code> comporte une valeur par waypoint intermédiaire puis une pour la destination. <code>destinationReached</code> doit être contrôlé avant d'utiliser l'ETA ; <code>distToDest</code> est la distance résiduelle en cas d'échec. <code>lastPointInfo</code> est un diagnostic d'arrivée indépendant de l'affichage des isochrones.</p>
+<p>Avec un vent constant (<code>constWindTws &gt; 0</code>), aucun fichier GRIB vent n'est utilisé : le champ <code>grib</code> peut alors valoir <code>"."</code>. Cela ne constitue pas un défaut d'affichage.</p>
+
 
 <p>La route "track" elle même est un tableau Json (array).</p>
 <p>Chaque élément du tableau est un tableau:&nbsp;</p>
 
-<code>[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father, fromVMG]</code>
+<code>[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father]</code>
 
 <p></p>
 
@@ -712,7 +710,7 @@ curl https://rcube.ddns.net/post-api/ -u admin -d "type=1&amp;boat=banane,41.24,
             <td>lon</td><td>Décimal</td><td>Longitude</td>
          </tr>
          <tr>
-            <td>t</td><td>Entier</td><td>Nombre de seconde à partir du début de la route</td>
+            <td>t</td><td>Décimal (secondes)</td><td>Temps écoulé depuis le début de la route.</td>
          </tr>
          <tr>
             <td>dist</td><td>Décimal</td><td>Distance en milles marin.</td>
@@ -730,16 +728,16 @@ curl https://rcube.ddns.net/post-api/ -u admin -d "type=1&amp;boat=banane,41.24,
             <td>cog</td><td>Décimal [0..360]</td><td>cap sur le sol en degrés</td>
          </tr>
          <tr>
-            <td>twa</td><td>Décimal [0..360]</td><td>True Wind Angle. Angle du bateau par rapport au vent en degrés.</td>
+            <td>twa</td><td>Décimal [-180..180]</td><td>True Wind Angle. Angle du bateau par rapport au vent en degrés.</td>
          </tr>
          <tr>
-            <td>g</td><td>Décimal.</td><td>Gust. Vitesse du vent dans les rafales.</td>
+            <td>g</td><td>Décimal (m/s)</td><td>Gust. Vitesse des rafales de vent.</td>
          </tr>
          <tr>
             <td>w</td><td>Décimal.</td><td>Waves. Hauteur des vagues en mètres.</td>
          </tr>
          <tr>
-            <td>stamina</td><td>Décimal</td><td>Energie (concept Virtual Regatta).</td>
+            <td>stamina</td><td>Décimal ou null</td><td>Énergie en mode Virtual Regatta ; null sinon.</td>
          </tr>
          <tr>
             <td>sail</td><td>Chaîne de caractères</td><td>Voile utilisé.</td>
@@ -748,31 +746,83 @@ curl https://rcube.ddns.net/post-api/ -u admin -d "type=1&amp;boat=banane,41.24,
             <td>motor</td><td>Booléen: true / false </td><td>Moteur ou non.</td>
          </tr>
          <tr>
-            <td>id</td><td>Entier</td><td>Id du point</td>
+            <td>id</td><td>Entier signé 64 bits en C</td><td>Identifiant du point (−1 pour l’origine du routage, 0 pour la destination atteinte).</td>
          </tr>
          <tr>
-            <td>father</td><td>Entier</td><td>Id du father</td>
-         </tr>
-         <tr>
-            <td>fromVMG</td><td>Booléen: true / false</td><td>Route générée VMG ou non</td>
+            <td>father</td><td>Entier signé 64 bits en C</td><td>Identifiant du point parent ; −1 à l’origine du routage.</td>
          </tr>      
       </tbody>
    </table>
 
-<p> Note sur le choix de algo, qui se propage dans le paramètre par.opt (OPT du fichier de paramètres). </p>
-<pre>
-------------------------------------------------------------------------
-Opt Caps explorés                  Optimisation sectorielle
-------------------------------------------------------------------------
-0   Classiques                     Non
-1   Classiques                     Oui
-2   VMG + direct                   Non
-3   VMG + direct                   Oui
-4   Classiques + VMG + direct      Non
-5   Classiques + VMG + direct      Oui
-</pre>
+<h4 id="routingAlgorithms">Algorithmes de routage par isochrones</h4>
+<p><code>algo</code> se traduit dans le moteur par <code>par.algo</code> (paramètre <code>ALGO</code> du fichier de configuration). Les identifiants 5 et 6 (anciens modes hybrides) ne sont plus pris en charge ; ils ne sont pas réattribués.</p>
+<table>
+   <caption>Génération, classification et sélection des candidats</caption>
+   <thead><tr><th>Algo</th><th>Génération des caps</th><th>Classification spatiale</th><th>Critère</th><th>Description</th></tr></thead>
+   <tbody>
+      <tr><td>1</td><td>Balayage COG</td><td>Secteurs angulaires</td><td>Radial</td><td>Exploration classique ; référence.</td></tr>
+      <tr><td>2</td><td>Balayage COG</td><td>Secteurs angulaires</td><td>VMC</td><td>Référence privilégiant la progression longitudinale.</td></tr>
+      <tr><td>3</td><td>VMG près/portant + direct</td><td>Secteurs angulaires</td><td>Radial</td><td>Recherche limitée à cinq caps au maximum par parent.</td></tr>
+      <tr><td>4</td><td>VMG près/portant + direct</td><td>Secteurs angulaires</td><td>VMC</td><td>Même génération réduite ; progression longitudinale.</td></tr>
+      <tr><td>7</td><td>Balayage COG</td><td>Bandes parallèles</td><td>Radial</td><td>Autre partition de l’espace, critère radial.</td></tr>
+      <tr><td>8</td><td>Balayage COG</td><td>Bandes parallèles</td><td>VMC</td><td>Compromis recommandé pour débuter les calculs.</td></tr>
+   </tbody>
+</table>
+<h5>Génération des candidats</h5>
+<p>À chaque pas, <code>buildNextIsochrone()</code> propage les points de l'isochrone précédente en utilisant les conditions météo, la polaire et les réglages de routage. Le balayage COG explore les caps autour du cap direct du point parent vers le but, de −<code>cogRange</code> à +<code>cogRange</code> au pas <code>cogStep</code>. Pour 3 et 4, il génère les meilleures allures au près et au portant sur les deux amures et le cap direct, soit au plus cinq caps par parent (élimination des quasi-doublons à moins de 0,5°). Sous moteur, le balayage COG est utilisé.</p>
+<h5>Classification et sélection</h5>
+<p>Pour chaque étape origine–destination (ou waypoint), l'origine est fixe. On note D la distance à parcourir, r la distance de l'origine au candidat et α l'écart de relèvement entre le candidat et l'axe de l'étape.</p>
+<ul>
+   <li><strong>Secteurs angulaires (1–4) :</strong> subdivision angulaire autour de l'origine, ouverture 360° / nSectors.</li>
+   <li><strong>Bandes parallèles (7–8) :</strong> classement selon la coordonnée latérale r × sin(α), avec largeur max(0,01 NM ; 2D / nSectors), arrondi à la bande la plus proche puis saturation aux bandes extrêmes. Cette approche est inspirée des sous-secteurs de Hagiwara [2, 5].</li>
+   <li><strong>Algorithmes impairs :</strong> maximiser r² (élongation radiale). <strong>Algorithmes pairs :</strong> maximiser r × cos(α) (projection longitudinale, dite VMC cumulée ; distance en NM).</li>
+   <li><code>forwardSectorOptimize()</code> conserve le meilleur candidat de chaque amure (tribord et bâbord) par classe spatiale, puis ajoute le point le plus proche du but s'il n'est pas déjà retenu. Les amures sont nécessaires car la pénalité du prochain mouvement dépend de l'amure précédente.</li>
+   <li>Après optimisation, au maximum 2 × nSectors + 1 points. <code>MAX_N_SECTORS=7200</code>, <code>MAX_SIZE_ISOC_OPT=14401</code>. La structure <code>Pp</code> occupe désormais 56 octets sur la cible 64 bits ; <code>id</code> et <code>father</code> sont des <code>int64_t</code>. Les coordonnées, le score et la distance au but restent en double précision.</li>
+</ul>
+<p>Les identifiants sont attribués par un compteur 64 bits (<code>pId</code>), y compris lors de la réplication d’une isochrone en l’absence de vent : chaque nouveau point reçoit son propre identifiant et conserve la référence à son parent. Les tableaux <code>isocArray</code>, <code>isocSize</code> et <code>route.t</code> sont alloués une fois pour tout le routage, y compris les étapes avec waypoints ; <code>initRouting()</code> libère les allocations du routage précédent. Cette organisation évite l’invalidation des pointeurs lors d’un changement d’étape et l’accumulation des allocations au fil des requêtes.</p>
+<h5>Arrivée et pénalités de manœuvre</h5>
+<p>Les pénalités de virement, d'empannage et de changement de voile sont calculées par <code>maneuverPenalty()</code>. Pour les pas réguliers, le temps de déplacement propulsé est réduit de la pénalité. Pour le dernier pas, <code>simpleGoalP()</code> inclut la pénalité dans la durée nécessaire pour rejoindre directement le but ; <code>simpleGoal()</code> retient le point réel d'isochrone qui permet de l'atteindre le plus rapidement dans le pas imparti. Le courant n'est pas intégré au modèle de ce dernier pas.</p>
+<p>Le moteur exige un pas d'au moins 900 s. Pour une requête de routage, le serveur impose également :</p>
+<pre>timeStep &gt; max(penalty0, penalty1) + penalty2</pre>
+<p>Les pénalités doivent être positives ou nulles. En cas d'incohérence, le serveur renvoie une erreur JSON (<code>_Error</code>), par exemple :</p>
+<pre>{"_Error":"Time step (1800 s) must be greater than maximum maneuver penalty (1800 s)"}</pre>
+<p>Un identifiant d'algorithme invalide est également refusé :</p>
+<pre>{"_Error":"Unsupported routing algorithm 5 (allowed: 1, 2, 3, 4, 7, 8)"}</pre>
+<h5 id="isochroneJson">Format et ordre d'affichage des isochrones</h5>
+<p>Avec <code>isoc=true</code>, <code>_isoc</code> est un tableau d'isochrones ; chaque isochrone est un tableau de points :</p>
+<pre>[lat, lon, id, father, k, amure]</pre>
+<ul>
+   <li>lat, lon : degrés décimaux ; id et father : identifiants du point et de son parent (entiers signés 64 bits dans le C, nombres JSON inchangés) ; k : indice dans l'ordre d'affichage (base 0) ; amure : 0 = tribord, 1 = bâbord.</li>
+   <li>La première isochrone conserve l'ordre de génération. Pour les suivantes, le serveur retient le meilleur score par secteur ou bande, toutes amures confondues, sans modifier les points conservés par le moteur.</li>
+   <li>Pour les secteurs angulaires, l'ordre est circulaire, avec départ après la plus grande discontinuité de distance entre voisins ; pour les bandes, l'ordre suit les indices croissants.</li>
+   <li>Sans waypoint intermédiaire, les points derrière l'origine sont écartés du JSON des isochrones suivantes suivant leur projection sur l'axe origine–destination. Le client peut tracer la suite ordonnée sans reconstruire d'enveloppe.</li>
+   <li>Un point du parcours final peut ne pas figurer dans cette approximation d'affichage. Si le tampon JSON est insuffisant, le serveur peut omettre <code>_isoc</code> et ajouter <code>_Warning_1</code>.</li>
+</ul>
+<p>Les isochrones affichées ne constituent pas une enveloppe géométrique garantie ; une discontinuité visuelle, en particulier en mode VMG, n'implique pas une erreur du moteur.</p>
+<h5 id="routingRecommendations">Paramètres recommandés et validation</h5>
+<table>
+   <caption>Réglage de départ empirique, différent des valeurs par défaut de l'API</caption>
+   <thead><tr><th>Paramètre</th><th>Recommandation</th></tr></thead>
+   <tbody>
+      <tr><td>algo</td><td>8 ; comparer notamment avec 2 ou 7 si nécessaire.</td></tr>
+      <tr><td>timeStep</td><td>1800 s (30 min) ; tester 900 s pour une vérification plus fine.</td></tr>
+      <tr><td>nSectors</td><td>3600 ; 1800 pour réduire le coût, 7200 pour vérifier la convergence.</td></tr>
+      <tr><td>cogStep</td><td>1°.</td></tr>
+      <tr><td>cogRange</td><td>Valeur <code>cogRangeReco</code> fournie par <a href="#polarAPI">la requête 4</a>.</td></tr>
+   </tbody>
+</table>
+<p>Ces choix sont issus des campagnes synthétiques F et des tests G sur GRIB réels. Sur G1 (Class40, GFS du 17/12/2026, 30 min, 3600 classes, cogRange 140°), l'algo 2 donne 200667 s de navigation en 28,56 s de calcul et l'algo 8 donne 200547 s en 8,99 s ; à 7200 bandes, l'algo 8 donne 200474 s en 18,70 s. Ce sont des mesures d'un cas, pas une garantie générale de vitesse ou de qualité. Les pas de 3 h ne sont pas retenus comme référence : une durée plus courte à pas plus grossier ne prouve pas une meilleure route. Les modes VMG limitent le domaine de recherche et sont à employer avec prudence.</p>
+<p>Le routage par isochrones avec élagage est une méthode approchée. Les vérifications de convergence et les comparaisons d'algorithmes restent utiles ; la qualité dépend également de la polaire, des données météo et des contraintes.</p>
+<h5 id="routingBibliography">Références bibliographiques</h5>
+<ol>
+   <li>James, R. W. (1957). <a href="https://trid.trb.org/View/388400"><em>Application of Wave Forecasts to Marine Navigation.</em></a> U.S. Navy Hydrographic Office. Méthode historique de recherche de routes à temps de parcours minimal à partir des prévisions.</li>
+   <li>Hagiwara, H. (1989). <a href="https://repository.tudelft.nl/file/File_6395e12e-fc79-40cc-a626-d0f2c8fb6405"><em>Weather Routing of (Sail-Assisted) Motor Vessels.</em></a> Thèse de doctorat, TU Delft. Méthode des isochrones modifiée et partition du domaine de recherche.</li>
+   <li>Guillou, G., Lemarchand, L. et Babau, J.-P. (2019). <a href="https://onepetro.org/SNAMECSYS/proceedings-abstract/CSYS19/CSYS19/D023S003R003/3501"><em>Sailboat Routing with Multiple Objectives for Sailing Races.</em></a> 23rd Chesapeake Sailing Yacht Symposium, SNAME-CSYS-2019-011. Application au voilier et limites de l’optimalité des isochrones.</li>
+   <li>Zis, T. P. V., Psaraftis, H. N. et Ding, L. (2020). <a href="https://doi.org/10.1016/j.oceaneng.2020.107697"><em>Ship Weather Routing: A Taxonomy and Survey.</em></a> Ocean Engineering, 213, 107697. Panorama des méthodes de routage et intérêt de benchmarks reproductibles.</li>
+   <li>Chen, Y., Tian, W. et Mao, W. (2024). <a href="https://doi.org/10.1080/17445302.2024.2329011"><em>Strategies to Improve the Isochrone Algorithm for Ship Voyage Optimisation.</em></a> Ships and Offshore Structures, 19(12), 2137–2149. Discussion des bandes parallèles de Hagiwara et de stratégies d’amélioration de la convergence.</li>
+</ol>
+<p>Les références apportent le contexte méthodologique ; les règles de sélection et les recommandations numériques de RCube proviennent de son implémentation et de ses propres tests.</p>
 
-<p></p>
 <h4>Élément sur un point type=2</h4>
 
 <p>Requête donnant des informations sur un point. La requête a pour paramètres&nbsp;</p>
@@ -788,15 +838,15 @@ Opt Caps explorés                  Optimisation sectorielle
 et courant, le nom du grib courant et le tableau des informations météorologiques.</p>
 <p>Chaque ligne du tableau correspond à l'intervalle timeStep. La première ligne correspond au temps de départ.</p>
 <p>Chaque ligne du tableau est elle-même un tableau de 8 valeurs u, v, g, w, ucurr, vcurr, twd, tws.</p>
-<p>u, v sont les composantes Nord Sud et Est Ouest du vent en surface en m/s.</p>
+<p>u, v sont respectivement les composantes zonale (positive vers l’est) et méridienne (positive vers le nord) du vent en surface en m/s.</p>
 <p>g est la vitesse des rafales en m/s.</p>
 <p>w est la hauteur des vagues en mètres.</p>
-<p>ucurr, vcurr sont les composantes Nord Sud et Est Ouest du courant en surface en m/s.</p>
+<p>ucurr, vcurr sont respectivement les composantes zonale et méridienne du courant en surface en m/s, avec les mêmes conventions de signe.</p>
 <p>twd est la direction du vent en degrés</p>
 <p>tws est la vitesse du vent en nœuds</p>
 
 <pre>
-curl https://rcube.ddns.net/post-api/ -u admin -d "type=2&amp;boat=bidon, 41.24, -16.0&amp;=3"
+curl https://rcube.ddns.net/post-api/ -u admin -d "type=2&amp;boat=bidon,41.24,-16.0&amp;n=3"
 {
   "isSea": true,
   "isSeaTolerant": true,
@@ -833,23 +883,24 @@ curl https://rcube.ddns.net/post-api/ -d "type=3"
 ]
 </pre>
 
-<h4>Chargement de la polaire type=4</h4>
+<h4 id="polarAPI">Chargement de la polaire type=4 (REQ_POLAR)</h4>
 
 <p>Exemples de Requête&nbsp;:</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -d "type=4"
-curl http://localhost:8080 -d "type=4&amp;polar=dufour.csv"
+curl http://localhost:8080 -d "type=4&amp;polar=pol/first260.pol"
 </pre>
 <p>Réponse du serveur&nbsp;:</p>
-<p>Le serveur envoie en Json la polaire en Json sous forme de méta-données, d'un tableau <code>array</code>
-à deux dimensions et d'un tableau <code>bestVmg.</code></p>
-<p>Si la polaire est une composition de polaire, quatre tableaux sont générés</p>
+<p>La réponse JSON contient les métadonnées de polaire (<code>header, polarName, nLine, nCol, nSail, max, fromJson</code>), le tableau de vitesses <code>array</code>, le tableau <code>bestVmg</code> et la recommandation <code>cogRangeReco</code>. Le cas multivoiles contient également <code>arraySail</code> et <code>legend</code>.</p>
 <ul>
-<li><code>array</code>&nbsp;: le contenu de la polaire,</li>
-<li><code>bestVmg</code>&nbsp;: les meilleures VMG up et down,</li>
-<li><code>arraySail</code>&nbsp;: le numéro de la voile utilisée,</li>
-<li><code>legend</code>&nbsp;: la légende des voiles. Indice 0: "NA", indice 1: nom de la première voile, etc.=,</li>
+   <li><code>array</code> : matrice de la polaire ; la première ligne contient les TWS et la première colonne les TWA (en degrés). Les vitesses sont en nœuds.</li>
+   <li><code>bestVmg</code> : pour chaque colonne TWS, <code>[tws, upAngle, upSpeed, downAngle, downSpeed]</code>. Les angles optimaux sont recherchés au pas de 1° ; les vitesses VMG au près et au portant sont positives ou nulles, en nœuds.</li>
+   <li><code>cogRangeReco</code> : demi-ouverture de recherche recommandée, en degrés. Le serveur calcule A, maximum de upAngle et de 180° − downAngle parmi les VMG positives et TWS strictement positives. La valeur est 2A + 5°, arrondie au multiple de 5° supérieur et plafonnée à 180°. Si aucune VMG n'est exploitable, la valeur est <code>null</code>.</li>
+   <li><code>arraySail</code> et <code>legend</code> (multivoiles) : matrice des indices de voiles et légende associée ; l'indice 0 est « NA ».</li>
+   <li><code>report</code>, lorsqu'il est demandé, contient les informations de contrôle de la polaire.</li>
 </ul>
+<p>Exemples vérifiés : <code>first260.pol</code> → 120° ; <code>class40-2021.json</code> → 135°. La mesure constitue une recommandation empirique, pas une garantie d'optimalité.</p>
+<pre>curl http://localhost:8080 -d "type=4&amp;polar=pol/class40-2021.json" | jq .cogRangeReco</pre>
 
 <h4>Méta information sur un fichier Grib type=5</h4>
 La requête contient soit&nbsp;:
@@ -913,9 +964,13 @@ curl https://rcube.ddns.net/post-api/ -u admin -d "type=7"
 </pre>
 <p>Réponse du serveur&nbsp;:</p>
 <pre>
-DESC:            Routing parameters. See also docpar.txt for documentation
-WD:              /home/rr/routing/
-ALLWAYS_SEA:     0
+WD:               /home/rr/rcube/
+ALLWAYS_SEA:      0
+POR:              [47.000000, -3.000000]
+PDEST:            [47.000000, -5.000000]
+BOAT_NAME:        pistache
+...
+ALGO:              8
 ...
 </pre>
 <h4>Paramètres (Json) type=8</h4>
@@ -1197,14 +1252,16 @@ curl -s http://localhost:8080/ -d "type=21&amp;action=start&amp;model=GFS"
 
    <p>Exemple&nbsp;:</p>
 <pre><samp>
-WD: /home/rr/....             # Working directory
-SERVER_PORT: 80               # TCP PORT
+WD: /home/rr/rcube/           # Working directory
+BOAT_NAME: pistache
+POR: [47.0, -3.0]
+PDEST: [47.0, -5.0]
+ALGO: 8
+T_STEP: 0.5                   # 30 minutes (hours in YAML)
 FORBID_ZONES:
-   - [[lat0, lon0], [lat1, lon], [latN, lonN]]
-   - ...
-
-...
+   - [[47.1, -3.4], [47.2, -3.4], [47.1, -3.5]]
 </samp></pre>
+   <p><code>WD</code> doit être placé en premier ; <code>BOAT_NAME</code> et <code>POR</code> définissent le bateau unique et son origine. L’ancienne liste <code>COMPETITORS</code> est obsolète. Le port TCP n’est pas un paramètre YAML : il est passé en premier argument au serveur, par exemple <code>./r3server 8080 routing.yaml</code>.</p>
 
    <h3>Authentification et secrets</h3>
    <pre>AUTHENT: 1
@@ -1214,7 +1271,9 @@ MAIL_PW_FILE: /chemin/prive/mail/password</pre>
    <pre>TRACK_DIR: track/
 TRACK_INTERVAL: 10</pre>
    <p>Valeurs par défaut : track/ sous le répertoire de travail et intervalle de 10 secondes. TRACK_INTERVAL doit être compris entre 1 et 3600 secondes. Le répertoire de stockage est créé à l’initialisation si son répertoire parent existe.</p>
-   <p>Informations sur les paramètres&nbsp;: <a href="docpar.txt">docpar.txt</a></p>
+   <h3>Paramètres du moteur de routage</h3>
+<p>Les noms de paramètres correspondants sont <code>ALGO</code>, <code>T_STEP</code> (heures, à distinguer du <code>timeStep</code> de l’API en secondes), <code>RANGE_COG</code>, <code>COG_STEP</code>, <code>N_SECTORS</code> et <code>PENALTY0/1/2</code> (secondes). Voir les <a href="#routingRecommendations">recommandations</a>. Les anciens réglages d’affichage GTK4 ont été retirés ; le formatage des coordonnées textuelles utilisé par le C (<code>DMS_DISP</code>) est conservé.</p>
+<p>Informations sur les paramètres&nbsp;: <a href="docpar.txt">docpar.txt</a></p>
 
    <p>Exemple de fichier par&nbsp;: <a href="routing.yaml">routing.yaml</a></p>
 
@@ -1223,7 +1282,7 @@ TRACK_INTERVAL: 10</pre>
    <p> Le logiciel côté serveur est écrit en langage C.</p>
    <p>La librairie eccodes peut être utilisée pour le décodage des fichiers Grib. C'est optionnel, il existe également la possibilité des se passer de eccodes. </p>
 
-   <p>Le répertoire csources contient le code C.</p>
+   <p>Le répertoire csources contient le code C. La version GTK4 est figée séparément ; le serveur et le client Web constituent la version maintenue. L’interface C capi.c reste disponible pour un futur portage iOS.</p>
 
    <table>
       <caption>Fichiers et actions associées</caption>
@@ -1244,13 +1303,13 @@ TRACK_INTERVAL: 10</pre>
             <td>glibwrapper.h</td><td>Définition de petites fonctions inline simulant les fonctions éponymes de la GLIB.</td>
          </tr>
          <tr>
-            <td>common.c</td><td>Eléments communs entre r3server.c et capi.c.</td>
+            <td>common.c</td><td>Éléments communs entre r3server.c et capi.c : décodage et validation des requêtes, génération JSON et ordonnancement des isochrones pour l’affichage.</td>
          </tr>         
          <tr>
             <td>common.h</td><td>Interface de common.c (prototypes des fonctions externes).</td>
          </tr>                  
          <tr>
-            <td>engine.c</td><td>Cœur du programme avec calcul des isochrones.</td>
+            <td>engine.c</td><td>Cœur du moteur : propagation, classement par secteurs ou bandes, sélection par amure et reconstruction de la route.</td>
          </tr>
          <tr>
             <td>engine.h</td><td>Interface de engine (prototypes des fonctions externes).</td>
@@ -1368,18 +1427,189 @@ const int xTop = 1;
       <code>gprof ./r3server gmon.out &gt; profil.txt</code></p>
 
    <h2>Gestion du temps</h2>
-   <p>La gestion du temps est assez complexe et mérite quelques éclaircissements.</p>
-   
-   <h3>Fichiers Grib </h3>
-   Les fichiers Grib contiennent des informations sur le temps, en heures UTC.
 
-   Côté serveur, toutes les informations relatives au temps se réfèrent au temps UTC.
+   <p>La gestion du temps dans RCube repose sur trois représentations complémentaires :</p>
+   <ul>
+      <li>La date et l'heure au format GRIB.</li>
+      <li>Le temps absolu, exprimé en epoch Unix (<code>time_t</code>).</li>
+      <li>Le temps relatif au début du GRIB, exprimé en heures décimales.</li>
+   </ul>
 
-   <h3>Variables globales dans RCube </h3>
+   <p>Tous les calculs temporels sont effectués en UTC, indépendamment du fuseau horaire
+   de la machine et des changements d'heure été/hiver.</p>
 
-   <p><code>par.startTimeInHours </code> stocke en heures le temps t comme la différence en heure entre le temps t et le début du grib.</p>
-   <p>Les calculs de routes sont effectués avec ce temps relatif au début de Grib. <p>
-   <p>Les valeurs restituées dans l'interface Json sont en temps epoch (Unix time).<p>
+   <h3>Fichiers GRIB</h3>
+
+   <p>Les fichiers GRIB contiennent notamment les informations temporelles suivantes :</p>
+
+   <ul>
+      <li><code>dataDate</code> : date de référence du GRIB au format YYYYMMDD.</li>
+      <li><code>dataTime</code> : heure de référence au format HHMM.</li>
+      <li><code>timeStamp[]</code> : échéances des prévisions, exprimées en heures
+      depuis la date et l'heure de référence du GRIB.</li>
+   </ul>
+
+   <p>Par exemple, pour un GRIB GFS du 6 décembre 2026 à 06:00 UTC,
+   une échéance de 24 heures correspond au 7 décembre 2026 à 06:00 UTC.</p>
+
+   <p>Attention : <code>dataTime</code> n'est pas une valeur en heures décimales.
+   Par exemple, 630 représente 06:30, soit 6,5 heures.</p>
+
+   <h3>Temps absolu : epoch Unix</h3>
+
+   <p>L'epoch Unix représente le nombre de secondes écoulées depuis
+   le 1er janvier 1970 à 00:00:00 UTC.</p>
+
+   <p>Il constitue le format pivot des fonctions de conversion et de manipulation
+   des dates dans RCube.</p>
+
+   <p>Son utilisation permet notamment :</p>
+
+   <ul>
+      <li>De calculer simplement des différences entre deux dates.</li>
+      <li>D'ajouter une durée à une date.</li>
+      <li>De gérer naturellement les changements de jour, de mois et d'année.</li>
+      <li>De faciliter les échanges entre le serveur C et le client JavaScript.</li>
+   </ul>
+
+   <h3>Temps relatif et calcul de routage</h3>
+
+   <p>La variable globale <code>par.startTimeInHours</code> contient le temps
+   de départ du routage, exprimé en heures décimales depuis le début du GRIB.</p>
+
+   <p>Les calculs de routage et les interpolations temporelles des données
+   météorologiques sont effectués avec ce temps relatif.</p>
+
+   <p>La relation entre temps absolu et temps relatif est la suivante :</p>
+
+   <pre><code>relativeTime = difftime (epochTime, epochGribStart) / 3600.0;</code></pre>
+
+   <p>Réciproquement :</p>
+
+   <pre><code>epochTime = epochGribStart + lround (relativeTime * 3600.0);</code></pre>
+
+   <p>Cette représentation permet de manipuler directement les durées et
+   les pas de temps utilisés par l'algorithme de routage.</p>
+
+   <h3>Fonctions de conversion et de formatage</h3>
+
+   <p>Les fonctions de manipulation des dates s'appuient principalement
+   sur trois fonctions fondamentales :</p>
+
+   <table>
+      <thead>
+         <tr>
+            <th>Fonction</th>
+            <th>Rôle</th>
+         </tr>
+      </thead>
+      <tbody>
+         <tr>
+            <td><code>gribDateTimeToEpoch()</code></td>
+            <td>Conversion d'une date et d'une heure GRIB en epoch UTC.</td>
+         </tr>
+         <tr>
+            <td><code>gribHoursToEpoch()</code></td>
+            <td>Conversion d'une date GRIB et d'un nombre d'heures décimales
+            depuis minuit en epoch UTC, avec arrondi à la minute.</td>
+         </tr>
+         <tr>
+            <td><code>formatEpoch()</code></td>
+            <td>Formatage générique d'un epoch en chaîne de caractères UTC.</td>
+         </tr>
+      </tbody>
+   </table>
+
+   <p>Les fonctions spécialisées s'appuient sur ces fonctions fondamentales :</p>
+
+   <table>
+      <thead>
+         <tr>
+            <th>Fonction</th>
+            <th>Rôle</th>
+         </tr>
+      </thead>
+      <tbody>
+         <tr>
+            <td><code>epochToStr()</code></td>
+            <td>Affichage d'un epoch en UTC, avec ou sans les secondes.
+            Si l'epoch vaut zéro, utilisation de l'heure courante.</td>
+         </tr>
+         <tr>
+            <td><code>gribDateTimeToStr()</code></td>
+            <td>Affichage d'une date et d'une heure GRIB.</td>
+         </tr>
+         <tr>
+            <td><code>newDate()</code></td>
+            <td>Affichage d'une date après addition d'un nombre d'heures
+            depuis minuit.</td>
+         </tr>
+         <tr>
+            <td><code>newDateWeekDay()</code></td>
+            <td>Affichage court avec le jour de la semaine.</td>
+         </tr>
+         <tr>
+            <td><code>newDateWeekDayVerbose()</code></td>
+            <td>Affichage détaillé avec le jour de la semaine.</td>
+         </tr>
+         <tr>
+            <td><code>getDepartureTimeInHour()</code></td>
+            <td>Calcul du temps relatif de départ par rapport au début du GRIB.</td>
+         </tr>
+         <tr>
+            <td><code>gribDateTimeNowUtc()</code></td>
+            <td>Détermination du dernier cycle théorique GRIB
+            à 00, 06, 12 ou 18 heures UTC.</td>
+         </tr>
+         <tr>
+            <td><code>offsetLocalUTC()</code></td>
+            <td>Décalage courant entre l'heure locale et UTC, en secondes,
+            tenant compte de l'heure d'été.</td>
+         </tr>
+         <tr>
+            <td><code>durationToStr()</code></td>
+            <td>Formatage d'une durée en jours, heures et minutes.</td>
+         </tr>
+      </tbody>
+   </table>
+
+   <p>Les fonctions <code>timegm()</code> et <code>gmtime_r()</code>
+   assurent les conversions en UTC. La fonction <code>strftime()</code>
+   assure le formatage des dates.</p>
+
+   <p>Les buffers de chaînes de caractères sont fournis par les appelants.
+   Cela évite les problèmes d'écrasement de buffers statiques et facilite
+   l'utilisation de ces fonctions dans un environnement multithread.</p>
+
+   <h3>Interface JSON et client JavaScript</h3>
+
+   <p>Les dates absolues destinées aux traitements informatiques sont
+   de préférence transmises sous forme d'epoch Unix, en secondes.
+   Certaines dates sont également transmises sous forme de chaînes
+   de caractères pour faciliter leur lecture.</p>
+
+   <p>Exemple de description d'un GRIB GFS de 384 heures :</p>
+
+   <pre><code>{
+   "runStart": "2026-12-06 06:00",
+   "runEnd": "2026-12-22 06:00",
+   "epochGribStart": 1796536800,
+   "epochGribEnd": 1797919200
+}</code></pre>
+
+   <p>Les dates <code>runStart</code> et <code>runEnd</code> sont
+   exprimées en UTC et correspondent respectivement aux valeurs
+   <code>epochGribStart</code> et <code>epochGribEnd</code>.</p>
+
+   <p>Attention : les objets Date de JavaScript utilisent des epochs
+   en millisecondes, contrairement au serveur C qui les exprime en secondes.</p>
+
+   <pre><code>const date = new Date(epochGribStart * 1000);</code></pre>
+
+   <p>La conversion éventuelle en heure locale relève uniquement
+   de la présentation des informations à l'utilisateur et ne doit pas
+   intervenir dans les calculs de routage.</p>
+
 
 
 <h1 id="chap8">8. Chargement des GRIB</h1>
@@ -1788,7 +2018,7 @@ crontab -l
 
   <h2>Commande de test</h2>
   <pre><code>curl https://rcube.ddns.net/post-api/ -u alice \
-  -d "type=1&amp;boat=hoho, 47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isodesc=true&amp;isoc=false"
+  -d "type=1&amp;boat=hoho, 47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=true"
    </code></pre>
 
   <h2>Notes sécurité</h2>
@@ -1803,7 +2033,7 @@ crontab -l
   <ul>
     <li><code>extractLevel()</code> lit le niveau dans les en-têtes HTTP uniquement ; une valeur absente, invalide ou dupliquée est traitée au niveau 0. <code>allowedLevel()</code> contrôle les droits par type de requête (0, 1, 10). Le routage GFS conserve son accès anonyme.</li>
     <li>Les requêtes RAW de paramètres (7), réinitialisation (9), dump de fichier (11) et arrêt du serveur sont réservées à l'administrateur. Le refus d'un arrêt ne doit pas provoquer la sortie de la boucle principale ; ce cas reste à tester explicitement.</li>
-    <li><code>allowedDir()</code> limite les listes de répertoires non administrateur aux ressources autorisées : grib, currentgrib, pol, wavepol et track et éventuellement par.</pi>
+    <li><code>allowedDir()</code> limite les listes de répertoires non administrateur aux ressources autorisées : grib, currentgrib, pol, wavepol et track et éventuellement par.</li>
     <li><code>buildSafeRootName()</code> dans r3util.c résout les chemins par <code>realpath()</code>, vérifie leur appartenance au répertoire autorisé et exige un fichier régulier. Ce contrôle s'applique aux chargements GRIB et polaires, y compris les requêtes de consultation. Les répertoires doivent rester non modifiables par les utilisateurs non autorisés.</li>
     <li>La réception HTTP est bornée à 16 Ko ; contrôle de Content-Length, refus des longueurs dupliquées et de Transfer-Encoding, délais de réception et d'envoi.</li>
     <li>Le décodage des requêtes contrôle les coordonnées (latitude -90 à 90, longitude -180 à 360), les valeurs flottantes finies et plusieurs bornes numériques.</li> 

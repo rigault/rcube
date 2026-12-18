@@ -26,6 +26,7 @@
 <a href="#chap5">5. Configuration and initialization</a>
 <a href="#chap6">6. Server communication</a>
 <a href="#chap7">7. Routing and weather tools</a>
+<a href="#technicalRouting"> &nbsp; Routing parameters and recommendations</a>
 <a href="#chap8">8. Developer tools</a>
 <a href="#chap9">9. GPS and AIS</a>
 <a href="#chap10">10. GPS track management</a>
@@ -124,6 +125,7 @@
 </div> <!-- menu -->
 <div class="main">
 <h1 id="chap1">1. Introduction</h1>
+<p><em>Routing documentation updated on 18 December 2026.</em></p>
 
 <p>The RCube client is a standard web front end built with HTML, CSS, and JavaScript. 
 The entry point is <code>index.html</code>, which defines the menus, map container, animation controls and status bar. The client uses classic JavaScript scripts sharing global state. Routing calculations and GRIB processing are performed by the C server; the client sends HTTP requests and displays the results.</p>
@@ -270,13 +272,13 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <td>r3param.js</td><td>Deployment configuration, server URLs, authentication settings, Windy API key, GPS and AIS settings.</td>
 </tr>
 <tr>
-<td>r3par.js</td><td>Parameters UI. Associated with r3par.css.</td>
+<td>r3par.js</td><td>Routing parameters UI, including the Technical tab and polar-based recommendations. Associated with r3par.css.</td>
 </tr>
 <tr>
 <td>r3polar.js</td><td>Select, display, and export polars.</td>
 </tr>
 <tr>
-<td>r3routereport.js</td><td>Route display (route-gram), route export, and export of isoDesc (isochrone metadata).</td>
+<td>r3routereport.js</td><td>Route display (route-gram), route export and route reporting.</td>
 </tr>
 <tr>
 <td>r3waypoints.js</td><td>Display waypoints and geodesic calculations (great-circle, rhumb line).</td>
@@ -319,7 +321,8 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <tr><td><code>gpsTimer, aisTimer</code></td><td>Polling intervals in seconds; zero disables polling.</td></tr>
 <tr><td><code>clearAppState</code></td><td>Clear browser local storage at startup.</td></tr>
 <tr><td><code>marksFile</code></td><td>Virtual Regatta marks file.</td></tr>
-</tbody><tr><td><code>gribSyncActivated</code></td><td>Enable the Grib Sync menu when true; otherwise hidden.</td></tr>
+<tr><td><code>gribSyncActivated</code></td><td>Enable the Grib Sync menu when true; otherwise hidden.</td></tr>
+</tbody>
 </table>
 <p>JavaScript configuration is visible to browser users. Do not embed privileged credentials in distributed scripts. Use HTTPS for remote authentication and restrict public API keys where supported.</p>
 <h2>Startup sequence</h2>
@@ -329,7 +332,8 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <ul><li><code>competitors</code>: names, positions and colors.</li><li><code>polarName</code>: selected boat polar.</li><li><code>POIs</code>: serializable points of interest.</li><li><code>myWayPoints</code>: waypoints and destination.</li><li><code>mapMode</code>: selected map mode.</li><li><code>routeParam</code>: routing parameters.</li></ul>
 <p>Graphical objects and routing results are not saved by this function. Map objects are recreated during initialization.</p>
 <h1 id="chap6">6. Server communication</h1>
-<p>The <code>REQ</code> constant in <code>r3.js</code> defines symbolic request types 0 to 20. <code>buildBodyRequest()</code> constructs routing requests from the boat, waypoints, selected polars and <code>routeParam</code>. Departure time is expressed as Unix time in seconds.</p>
+<p>The <code>REQ</code> constant in <code>r3.js</code> defines symbolic request types 0 to 21. <code>buildBodyRequest()</code> constructs routing requests from the boat, waypoints, selected polars and <code>routeParam</code>. Departure time is expressed as Unix time in seconds.</p>
+<p>The server accepts exactly one boat per request using <code>boat=name,lat,lon;</code> (the final semicolon is optional). Competitor management remains entirely on the client side. When routing all competitors, the client sends independent requests sequentially, with <code>isoc=false</code>, and combines the results locally. The routing response is keyed by the boat name, except for the reserved name <code>noname</code>, for which there is no intermediate key.</p>
 <p><code>handleRequest()</code> sends an HTTP POST request to <code>apiUrl</code> with content type <code>application/x-www-form-urlencoded</code>, parses the JSON response and reports server errors. Authentication is handled centrally by the fetch wrapper in r3util.js, not by handleRequest(). Other functions implement dedicated requests, including binary GRIB services.</p>
 <h2>Authentication and security</h2>
 <p><code>promptForCreds()</code> sets runtime credentials. Anonymous mode uses the anonymous identity and does not add an explicit Basic header. The prompt itself does not validate credentials; NGINX performs authentication and the server enforces request permissions.</p>
@@ -339,6 +343,27 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <p>See the <a href="r3ServerTechDoc.html">Server Technical Documentation</a> for the API specification.</p>
 <h1 id="chap7">7. Routing and weather tools</h1>
 <p>The client provides classical routing, Virtual Regatta routing, fixed-heading/TWA simulations, departure-time comparisons, competitor comparisons and route reports. Routing parameters include the weather model, polars, time step, waves, currents, forbidden zones and efficiency settings. <code>VR</code> and <code>alphaVR</code> are included in classical routing requests.</p>
+<h2 id="technicalRouting">Routing parameters and recommendations</h2>
+<p>The routing launch dialog controls the departure, weather model, polars and time step. The <em>Edit Route Parameters</em> dialog in <code>r3par.js</code> contains the Technical tab: <code>cogStep</code>, <code>cogRange</code> (search half-angle), <code>nSectors</code>, the algorithm selector and the independent <em>Last Point Info</em> diagnostic. Legacy technical controls have been removed.</p>
+<table>
+   <caption>Supported routing algorithms (request type 1)</caption>
+   <thead><tr><th>Algo</th><th>Heading generation</th><th>Spatial classification</th><th>Score</th></tr></thead>
+   <tbody>
+      <tr><td>1</td><td>COG sweep</td><td>Angular sectors</td><td>Radial</td></tr>
+      <tr><td>2</td><td>COG sweep</td><td>Angular sectors</td><td>VMC</td></tr>
+      <tr><td>3</td><td>Best VMG headings + direct</td><td>Angular sectors</td><td>Radial</td></tr>
+      <tr><td>4</td><td>Best VMG headings + direct</td><td>Angular sectors</td><td>VMC</td></tr>
+      <tr><td>7</td><td>COG sweep</td><td>Parallel bands</td><td>Radial</td></tr>
+      <tr><td>8</td><td>COG sweep</td><td>Parallel bands</td><td>VMC</td></tr>
+   </tbody>
+</table>
+<p>Odd algorithms maximize the radial distance from the origin of the leg; even algorithms maximize the longitudinal projection along the leg axis (VMC). Modes 3 and 4 generate up to five headings per parent, not per sector. Algorithms 5 and 6 are no longer supported by the server. The request uses <code>algo</code>; the historical field <code>opt</code> in the JSON routing response remains unchanged.</p>
+<p>The <em>Recommended parameters</em> button uses the current global <code>polarName</code> to request the selected polar (REQ.POLAR = 4). It sets <code>algo=8</code>, <code>cogStep=1</code>, <code>nSectors=3600</code> and the server's <code>cogRangeReco</code> value. If the polar request fails or the recommendation is missing or invalid, it displays a message and uses 140° as a fallback. The proposal is applied to the dialog fields and committed through Save. It does not change the routing time step in the launch dialog. A reference step of 30 minutes is recommended separately; 1800 sectors can be used for faster trials and 7200 for targeted convergence tests.</p>
+<p>Recommendations are empirical, not a proof of global optimality. The server validates supported algorithm IDs and checks the time step against the maneuver penalties: <code>timeStep &gt; max(penalty0, penalty1) + penalty2</code> (seconds). If the parameters are inconsistent, the client displays the returned <code>_Error</code>.</p>
+<h2>Isochrone display</h2>
+<p>When <code>isoc=true</code>, the server returns <code>_isoc</code>, an array of isochrones. Each point has the format <code>[lat, lon, id, father, k, amure]</code>; k is the zero-based display index and amure is 0 for starboard, 1 for port. The C engine now uses signed 64-bit identifiers for <code>id</code> and <code>father</code>. The JSON fields remain numbers and no JavaScript change is required for the expected identifier range (below <code>Number.MAX_SAFE_INTEGER</code>). The server preserves the generation order of the first isochrone and orders later isochrones by sector/band. For display only, it selects one best-scoring point per spatial class across both tacks and, on routes without intermediate waypoints, may hide points behind the origin. The internal search still keeps both tacks and the closest candidate.</p>
+<p>The client draws points in the supplied order, rather than computing a new envelope. Visual irregularities can remain, particularly with VMG routing, and do not by themselves imply an invalid route. The route <code>track</code> uses the distinct 17-field record <code>[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father]</code>. Check <code>destinationReached</code> and server warnings before presenting the route as successful. A constant-wind simulation may return <code>grib="."</code> because no wind GRIB was used.</p>
+<p>See <a href="r3ServerTechDoc.html#routingAlgorithms">the server algorithm description</a>, <a href="r3ServerTechDoc.html#isochroneJson">isochrone JSON format</a> and <a href="r3ServerTechDoc.html#routingBibliography">bibliography</a> for further details.</p>
 <h2>Fixed-heading and TWA simulation</h2>
 <p><code>twa.js</code> defines successive sailing segments, each with an angle, duration in seconds and <code>fromTwa</code> flag. The default segment duration is two days; the code defines a maximum duration of sixteen days.</p>
 <p><code>buildCmdFromSegments()</code> serializes the segments into the <code>cmd</code> parameter of request type 17:</p>

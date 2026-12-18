@@ -1,105 +1,76 @@
 Name              Comment
-DESC:             Descciption field for information
-AUTHENT:          1 id authentication is enabled 0 default value
-WD:               Working Directory. TO KEEP ON FIRST LINE !
-ALLWAYS_SEA:      If 1 (true) then there is no earth avoidance. Allways on sea.
-POI:              Point of Interests
-PORT:             Point of Interest (ports)
-POR:              Point of Origin [lat, lon]
-PDEST:            Point of Destination [lat, lon]
-WP:               List of waypoints. Each WP is specified as - [lat0, lon0], one waypoint per line
-COMPETITORS:      color, lat, lon, name of competitor, specified as - [1, 56.78, 45.18, GRHUM], one competitor per line 
-POR_NAME:         Name of Origin Point
-PDEST_NAME:       Name of Destination Point
-CGRIB:            Grib File Name
-CURRENT_GRIB:     Current Grib File Name
-MOST_RECENT_GRIB: 1 if most recent grib replace CGRIB 0 otherwise
-GRIB_RESOLUTION:  Resolution (lat, lon) requested for Grib files
-GRIB_TIME_STEP:   Step requested for Grib Files
-GRIB_TIME_MAX:    Max in hours requested for Grb Files
-POLAR:            Polar File Name
-WAVE_POL:         Wave Polar File Name
-ISSEA:            Is Sea File Name
-MID_COUNTRY:      Text file namme with MID to Country association (MID is part of MMSI)
-TIDES:            CSV file with lat, lon of ports for tides (France Only)
-HELP:             Help html File Name
-CLI_HELP:         Text Help File Name
-SHP:              Shape File Name. Like - <file Name>. Several files possible.
-TRACE:            Trace File Name
-LOG:              Log File Name
-FEEDBACK:         User Feedback File Name
-VR_DASHBOARD:     Virtual Regatta Dashboard File Name
-VR_DASHB_UTC:     1 if VR Dashboard provide time in UTC. O if local time.
-VR:               0 if not Virtual Regatta, 1 if Virtual Regatta mode enabled
-VR_ALPHA:         Blender 0..1  between two consecutive GFS grib for Virtual Regatta
-VR_STAMINA:       double number betwween 0.0 and 100.0 for stamina virtual regatta init.
-START_TIME:       Start Time in Hours after befinning of Grib
-T_STEP:           Time Step between Isochrones
-RANGE_COG:        Range COG in degrees for Isochrone Calculation
-COG_STEP:         COG Steps in degrees for Isochrone Calculation
-MAX_ISO:          Max number of Isochronesi, Deprecated
-SPECIAL:          Special purpose
-PENALTY0:         Penalty in seconds for Tack (virement de bort).
-PENALTY1:         Penalty in seconds for Gybe (empannage).
-PENALTY2:         Penalty in seconds for Sail change.
-MOTOR_S:          Motor Speed if Threshold done
-THRESHOLD:        Threshold (Sail speed that launch motor)
-DAY_EFFICIENCY:   Efficiency at day. e.g.: 0.9
-NIGHT_EFFICIENCY: Efficiency at night. e.g.: 0.8
-X_WIND:           x Wind multiply factor. e.g.: 1.15
-WITH_WAVES:       True if waves are considered
-WITH_CURRENT:     True if current considered
-MAX_WIND:         max Wind in Knots. Used to avoid routes in too windy areas
-CONST_WAVE:       If > 0, Constant waves height in meters
-CONST_WIND_TWS:   If > 0, Constant Wind Speed in Knots
-CONST_WIND_TWD:   If CONST_WIND_TWS > 0, Constant Wind Direction in degrees
-CONST_CURRENT_S:  If > 0, Constant Currenet Speed in Knots
-CONST_CURRENT_D:  If CONST_WIND_TWS > 0, Constant Current Direction in degrees
-WP_GPX_FILE:      File Name of GPX file to expert waypoints.
-DUMPI:            Dump Isochrone Text File Name
-DUMPR:            File Name of GPX file to export Route
-PAR_INFO:         Parameter Information Text File Name
-OPT:              Optimization Algorithm
-ISOC_DISP:        Isochrone Display
-STEP_ISOC_DISP:   Display or isochrone over n
-COLOR_DISP:       Color Wind Grib Display
-DMS_DISP:         Degree Minutes Second Display 
-WIND_DISP:        Wind Display
-GRID_DISP:        Grid Display (meridian and parallels) every degree
-INDICATOR_DISP:   Wind Average or Wind Gust or Waves height or Rain on Pressure display
-CURRENT_DISP:     Current Display
-WAVE_DISP:        Wave Display
-INFO_DISP:        Display Info digest
-AIS_DISP:         Display AIS info
-SHP_POINTS_DISP:  Display SHP files as points, not as shapes filled.
-LEVEL_POI_DISP:   Level of Point of Interest for Display
-SPEED_DISP:       Speed of display (fluidity)
-TECHNO_DISP:      Additionnal Info display for technical expert
-CLOSEST_DISP:     Display closest point to destination in each Isochrone
-FOCAL_DISP:       Display focal in each isochrone
-J_FACTOR:         For ForwardOptimization algorithm
-K_FACTOR:         For ForwardOptimization algorithm
-N_SECTORS:        Number of sectors. For ForwardOptimization algorithm
-PYTHON:           True if Python scripts defined by SMTP_SCRIPT, IMAP_TO_SEEN, IMAP_SCRIPT should be used
-CURL_SYS:         True if system command for curl get is used
-SMTP_SCRIPT:      SMTP script Name
-IMAP_TO_SEEN:     Script Name that translate messages to seeen 
-IMAP_SCRIPT:      IMAP script name
-SMTP_SERVER:      name of SMTP server. Example: smtps://smtp.orange.fr
-SMTP_USER_NAME:   name of user name when sending SMTP message to grib service provider. Example: meteoinfoforrr@orange.fr
-SMTP_TO:          name of destination for r3server
-IMAP_SERVER:      IMAP server name. Example: imap.orange.fr
-IMAP_USER_NAME:   IMAP user name. Example: rene.rigault@wanadoo.fr
-IMAP_MAIL_BOX:    IMAP mail box. Example: inbox/meteoinfoforrr@orange.fr
-MAIL_PW_FILE:     Path to the SMTP and IMAP password file. The file must contain the password on a single line. Recommended permissions: 600.
-WEBKIT:           WebKit name. Note that "xdg-open" is the prefered navigator.
-WEB:              Web Directory
-WINDY_API_KEY:    Windy API Key
-GOOGLE_API_KEY:   Google API Key for google map 
-EDITOR:           Editor Name
-SPREADSHEET:      SpreadSheet name (be careful)
-FORBID_ZONE_FILE: GeoJson file of restricted areas (Virtual Regatta) 
-FORBID_ZONES:     Specification of Forbidden Zone. Esach forbid zone is a list of [lat, lon]. Like - [[lat0, lon0], [lat1, lon1], ..., [latN, lonN]] 
-NMEA:             YAML list of [serial port, Linux baud rate index] pairs. Example entry: - [/dev/ttyUSB0, 15] (38400 baud).
-TRACK_DIR:        Directory for GPS track CSV files
-TRACK_INTERVAL:   Minimum interval in seconds between recorded GPS points (e.g. 10). A fixed 5 m displacement filter is defined in track.c, not in YAML.
+WD:               Working directory. Keep this as the first parameter; relative file paths are resolved from it.
+AUTHENT:          Enable server authentication: 1 = enabled, 0 = disabled (default).
+WEB:              Web document directory.
+LOG:              Server request log file (logRequest).
+FEEDBACK:         User feedback file.
+CLI_HELP:         Command-line help text file.
+SPECIAL:          Server diagnostics: 0 = normal, 1 = also print responses, 2 = also log GPS, AIS and track requests.
+ALLWAYS_SEA:      1 = disable land and forbidden-zone avoidance; 0 = enable avoidance.
+BOAT_NAME:        Name of the single boat (default: noname; maximum 63 characters).
+POR:              Point of origin: [latitude, longitude].
+PDEST:            Point of destination: [latitude, longitude].
+WP:               Optional waypoint list. One entry per line: - [latitude, longitude] (maximum 10).
+CGRIB:            Wind GRIB file name.
+MOST_RECENT_GRIB: 1 = select the most recent wind GRIB instead of CGRIB; 0 = use CGRIB.
+CURRENT_GRIB:     Current GRIB file name.
+POLAR:            Boat polar file name (single polar or multi-sail JSON polar).
+WAVE_POL:         Wave polar file name.
+ISSEA:            Sea/land mask file name.
+TIDES:            CSV file of ports with coordinates for tides (France only).
+MARKS:            Virtual Regatta marks CSV file name.
+FORBID_ZONE_FILE: GeoJSON file of restricted areas.
+FORBID_ZONES:     List of forbidden polygons. One per line: - [[lat0, lon0], [lat1, lon1], ..., [latN, lonN]].
+VR:               Virtual Regatta mode: 0 = disabled, 1 = enabled.
+VR_ALPHA:         Weight of the most recent of two successive GFS forecasts (0 to 1).
+VR_STAMINA:       Initial Virtual Regatta stamina (0 to 100; default: 100).
+START_TIME:       Start time in hours after the beginning of the GRIB forecast.
+T_STEP:           Time step between isochrones, in hours (e.g. 0.5 = 30 minutes).
+ALGO:             Routing algorithm: 1, 2, 3, 4, 7 or 8. Odd = radial distance; even = VMC.
+N_SECTORS:        Number of angular sectors or parallel bands (1 to 7200).
+RANGE_COG:        Heading search half-range in degrees on either side of the direct heading (1 to 180).
+COG_STEP:         Heading search increment in degrees (integer, minimum 1).
+PENALTY0:         Tacking penalty in seconds.
+PENALTY1:         Gybing penalty in seconds.
+PENALTY2:         Sail-change penalty in seconds (added to any tacking or gybing penalty).
+MOTOR_S:          Engine speed in knots. Zero disables motoring.
+THRESHOLD:        Motor is used when the maximum polar speed at the current wind speed is below this value (knots), if MOTOR_S > 0.
+DAY_EFFICIENCY:   Daytime efficiency factor (e.g. 0.9).
+NIGHT_EFFICIENCY: Night-time efficiency factor (e.g. 0.8).
+X_WIND:           Wind speed multiplier (e.g. 1.15).
+MAX_WIND:         Maximum wind speed allowed for routing, in knots.
+WITH_WAVES:       1 = take waves into account; 0 = ignore them.
+WITH_CURRENT:     1 = take current into account; 0 = ignore it.
+CONST_WAVE:       Constant wave height in metres: positive = override GRIB, zero = use GRIB, negative = no waves.
+CONST_WIND_TWS:   Constant true wind speed in knots; positive = override the wind GRIB, zero = use GRIB.
+CONST_WIND_TWD:   Constant true wind direction in degrees (used with CONST_WIND_TWS > 0; 0 = north).
+CONST_CURRENT_S:  Constant current speed in knots; positive = override current GRIB, zero = use GRIB. Requires WITH_CURRENT.
+CONST_CURRENT_D:  Constant current direction in degrees (used with CONST_CURRENT_S > 0).
+DMS_DISP:         Coordinate format for C text output: 0 = signed decimal degrees, 1 = degrees with hemisphere, 2 = degrees and decimal minutes, 3 = degrees, minutes and seconds.
+SMTP_SERVER:      SMTP server URL (e.g. smtps://smtp.example.org).
+SMTP_USER_NAME:   SMTP user name.
+SMTP_TO:          Destination email address used by r3server.
+MAIL_PW_FILE:     Path to the SMTP password file. One line containing the password; recommended permissions: 600.
+NMEA:             List of [serial port, Linux baud rate index] pairs (maximum 3). Example: - [/dev/ttyUSB0, 15] (38400 baud).
+TRACK_DIR:        Directory for GPS track CSV files (default: track/).
+TRACK_INTERVAL:   Minimum interval in seconds between GPS track points (default: 10); fixed 5 m displacement filter in track.c.
+AIS_CPA_WARNING:  AIS warning distance / closest point of approach, in nautical miles (default: 0.5).
+AIS_TCPA_WARNING: AIS warning time to closest point of approach, in seconds (default: 1800).
+AIS_CPA_ALARM:    AIS alarm distance / closest point of approach, in nautical miles (default: 0.3).
+AIS_TCPA_ALARM:   AIS alarm time to closest point of approach, in seconds (default: 900).
+AIS_MAX_CPA_AGE:  Maximum age of AIS data for CPA calculation, in seconds (default: 60).
+
+Routing algorithms:
+  1: Angular sectors, standard heading sweep, radial distance.
+  2: Angular sectors, standard heading sweep, VMC (velocity made good toward the destination).
+  3: Angular sectors, best upwind/downwind VMG headings and direct heading, radial distance.
+  4: Angular sectors, best upwind/downwind VMG headings and direct heading, VMC.
+  7: Parallel bands, standard heading sweep, radial distance.
+  8: Parallel bands, standard heading sweep, VMC.
+  Algorithms 5 and 6 have been removed.
+
+Notes:
+  - The parameter file uses a simple YAML-compatible syntax; it is not a general YAML parser.
+  - Use 0 and 1 for boolean parameters. Use unquoted values and decimal points.
+  - T_STEP is in hours here, whereas the HTTP API timeStep is in seconds.
+  - 3600 * T_STEP must be strictly greater than max(PENALTY0, PENALTY1) + PENALTY2.
