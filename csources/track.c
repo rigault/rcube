@@ -16,7 +16,7 @@
 #include "track.h"
 
 #define TRACK_MIN_DIST           5.0  // minimum distance in meters
-#define MAX_SIZE_FILENAME_TRACK  256// max size of file for track
+#define MAX_SIZE_FILENAME_TRACK  256  // max size of file for track
 
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static int dir = -1, interval = 10, state; /* 0 idle, 1 recording, 2 paused */
@@ -250,8 +250,7 @@ void trackUpdate (time_t t, double lat, double lon, double cog, double sog) {
          if (!isfinite (sog) || sog < 0) sog = -1;
 
          if (fprintf (file, "%lld,%.7f,%.7f,%.2f,%.2f,%u\n",
-            (long long) t, lat, lon, cog, sog, seg) < 0
-            || !syncFile (file)) {
+            (long long) t, lat, lon, cog, sog, seg) < 0 || !syncFile (file)) {
             failed = true;
             state = 2;
             persist ();

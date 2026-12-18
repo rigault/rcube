@@ -6,6 +6,12 @@
 #define M_PI 3.14159265358979323846
 #endif
 #include <time.h>
+#include "r3types.h"
+
+/*! Supported routing algorithm identifiers. */
+static inline bool validRoutingAlgo(int algo) {
+   return (algo >= 1 && algo <= 4) || algo == 7 || algo == 8;
+}
 
 /*! say if point is in sea */
 static inline bool isSea (char * isSeaArray, double lat, double lon) {

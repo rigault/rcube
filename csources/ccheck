@@ -3,6 +3,18 @@ echo "cppcheck"
 cppcheck --enable=warning,performance,portability *.h
 cppcheck --enable=warning,performance,portability *.c
 
+cppcheck --quiet --enable=style --inconclusive --std=c11 \
+    -isave \
+    --suppress=missingIncludeSystem \
+    --suppress=funcArgNamesDifferent \
+    --suppress=constParameter \
+    --suppress=constParameterPointer \
+    --suppress=constVariablePointer \
+    --suppress=constParameterCallback \
+    --suppress=variableScope \
+    --suppress=shadowVariable \
+    --suppress=invalidScanfFormatWidth_smaller .
+
 echo "gcc analyser"
 
 list=("r3server.c capi.c engine.c" "r3grib.c" "readgriballeccodes.c" "readgriballwithouteccodes.c" "polar.c" "option.c" "nmea.c" "track.c gribsync.c")

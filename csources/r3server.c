@@ -458,7 +458,7 @@ static void serveStaticFile (int client_socket, const char *requested_path) {
 
 /*!
  * @brief Return the current memory usage (resident set size) in kilobytes.
- * @return int Memory usage in KB, or -1 on error.
+ * @return int Memory usage in bytes, or -1 on error.
  */
 static int memoryUsage (void) {
    FILE *fp = fopen("/proc/self/status", "r");
@@ -469,12 +469,13 @@ static int memoryUsage (void) {
    while (fgets (line, sizeof line, fp)) {
       if (strncmp (line, "VmRSS:", 6) == 0) {
          // Example line: "VmRSS:      12345 kB"
+         printf ("Status: %s\n", line);
          sscanf (line + 6, "%d", &mem);  // skip "VmRSS:"
          break;
       }
    }
    fclose(fp);
-   return mem;  // in KB
+   return (mem < 0) ? -1 : mem * 1024; // in Bytes
 }
 
 /*! Provide system information */
@@ -494,7 +495,7 @@ static char *testToJson (int serverPort, const char *clientIP, const char *userA
       "  \"Memory for Grib Current\": %ld,\n"
       "  \"Compilation-date\": \"%s\",\n"
       "  \"PID\": %d,\n"
-      "  \"Memory usage in KB\": %d,\n"
+      "  \"Memory usage in bytes\": %d,\n"
       "  \"Client IP Address\": \"%s\",\n"
       "  \"User Agent\": \"%s\",\n"
       "  \"Authorization-Level\": %d\n}\n",
@@ -560,13 +561,13 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       break;
    case REQ_ROUTING:
       if (checkParamAndUpdate (clientReq, checkMessage, sizeof checkMessage)) {
-         competitors.runIndex = 0;
+
          routingLaunch ();
          if (route.ret == ROUTING_ERROR) {
             snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "Routing failed");
          }
          else {
-            routeToJson (&route, clientReq->isoc, clientReq->isoDesc, outBuffer, maxLen);
+            routeToJson (&route, clientReq->isoc, outBuffer, maxLen);
          }
       }
       else {
@@ -574,8 +575,8 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       }
       break;
    case REQ_COORD:
-      if (clientReq->nBoats > 0) {
-         infoCoordToJson (clientReq->boats [0].lat, clientReq->boats [0].lon, clientReq, outBuffer, maxLen);
+      if (clientReq->hasBoat) {
+         infoCoordToJson (clientReq->boat.lat, clientReq->boat.lon, clientReq, outBuffer, maxLen);
       }
       else {
          snprintf (outBuffer, maxLen, "{\"_Error\": \"No Boat\"\n}\n");
@@ -1105,10 +1106,9 @@ int main (int argc, char *argv[]) {
    trackClose ();
    close (serverFd);
    free (tIsSea);
-   free (isoDesc);
+   free (isocSize);
    free (isocArray);
    free (route.t);
-   // freeHistoryRoute ();
    free (tGribData [WIND]); 
    free (tGribData [CURRENT]); 
    free (bigBuffer);

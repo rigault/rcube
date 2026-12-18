@@ -35,19 +35,12 @@ static inline long indLon (double lon, const Zone *zone) {
    return (long) round ((lon - zone->lonLeft)/zone->lonStep);
 }
 
-/*! Modify array with new value if not already in array. Return new array size*/
+/*! Add value if not already present. Return new array size */
 static long updateLong (long value, size_t n, size_t maxSize, long array []) {
-   bool found = false;
    for (size_t i = 0; i < n; i++) {
-      if (value == array [i]) {
-         found = true;
-         break;
-      }
-   } 
-   if ((! found) && (n < maxSize)) { // new time stamp
-      array [n] = value;
-	   n += 1;
+      if (value == array [i]) return n;
    }
+   if (n < maxSize) array [n++] = value;
    return n;
 }
 
@@ -58,7 +51,7 @@ bool readGribLists (const char *fileName, Zone *zone) {
    long timeStep, dataDate, dataTime;
    char shortName [MAX_SIZE_SHORT_NAME];
    size_t lenName;
-   bool found = false;
+   bool found;
    // Message handle. Required in all the ecCodes calls acting on a message.
    codes_handle* h = NULL;
 

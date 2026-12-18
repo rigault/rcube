@@ -13,15 +13,15 @@
 #include "polar.h"
 #include "glibwrapper.h"
 #include "inline.h"
+#include "common.h"
 
 /*! Manage command line option reduced to one character */
 void optionManage (char option) {
 	 FILE *f = NULL;
    char *buffer = NULL;
-   char footer [MAX_SIZE_LINE] = "";
    double w, twa, tws, lon, lat, lat2, lon2, cog, t, hours;
    char str [MAX_SIZE_LINE] = "";
-   int sail, intRes, nTries;
+   int sail, intRes;
    long dataDate;
    const long nIter = 1e9;
 
@@ -129,17 +129,8 @@ void optionManage (char option) {
       break;
    case 'r': // routing
       routingLaunch ();
-      routeToStr (&route, buffer, MAX_SIZE_BUFFER, footer, sizeof (footer));
+      routeToJson (&route, false, buffer, MAX_SIZE_BUFFER);
       printf ("%s\n", buffer);
-      printf ("%s\n", footer);
-      break;
-   case 'R': // routing
-      printf ("nTries: ");
-      if (scanf ("%d", &nTries) != 1) break;
-      for (int i = 0; i < nTries; i += 1) routingLaunch ();
-      routeToStr (&route, buffer, MAX_SIZE_BUFFER, footer, sizeof (footer));
-      printf ("%s\n", buffer);
-      printf ("%s\n", footer);
       break;
    case 's': // isIsea
       if (tIsSea == NULL) printf ("in readIsSea : bizarre\n");

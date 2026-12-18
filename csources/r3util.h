@@ -20,7 +20,6 @@ extern struct MeteoElmt meteoTab [N_METEO_ADMIN];
 /* sail attributes */
 extern const size_t sailNameSize;
 extern const char *sailName [];
-extern const char *colorStr [];
 
 /*! polar description */
 extern PolMat polMat;
@@ -32,8 +31,6 @@ extern Par par;
 
 extern char *tIsSea;                   // array of byte. 0 if earth, 1 if sea
 
-/*! for competitors */
-extern CompetitorsList competitors;
 
 /*! functions defined in r3util.c */
 extern bool   fileExists (const char *filename);
@@ -46,29 +43,24 @@ extern bool   isDayLight (struct tm *tm0, double t, double lat, double lon);
 extern char   *fSailName (int val);
 extern char   *newFileNameSuffix (const char *fileName, const char *suffix, char *newFileName, size_t maxLen);
 extern double offsetLocalUTC (void);
-extern char   *formatThousandSep (char *buffer, size_t maxLen, int value);
 extern char   *buildRootName (const char *fileName, char *rootName, size_t maxLen);
 extern bool   buildSafeRootName (const char *allowedDir, const char *fileName, char *rootName, size_t maxLen);
 extern bool   isNumber (const char *name);
 extern double getCoord (const char *str, double min, double max);
 extern char   *latToStr (double lat, int type, char* str, size_t maxLen);
 extern char   *lonToStr (double lon, int type, char* str, size_t maxLen);
-extern char   *durationToStr (double duration, char *res, size_t maxLen);
 extern time_t gribDateTimeToEpoch (long date, long time);
 extern double getDepartureTimeInHour (struct tm *startUtc);
 extern char   *gribDateTimeToStr (long date, long time, char *str, size_t len);
 extern char   *newDate (long intDate, double myTime, char *res, size_t maxLen);
-extern char   *newDateWeekDay (long intDate, double myTime, char *res, size_t maxLen);
-extern char   *newDateWeekDayVerbose (long intDate, double myTime, char *res, size_t maxLen);
-extern bool   readSecret (const char *fileName, char *buf, size_t size);
-extern bool   readParam (const char *fileName, bool initDisp);
+extern bool   readParam (const char *fileName, bool defaultDM);
 extern bool   writeParam (const char *fileName, bool header, bool password, bool yaml);
 extern char   *readIsSea (const char *fileName);
 extern void   updateIsSeaWithForbiddenAreas (void);
 extern bool   hasSlash (const char *name);
 extern bool   mostRecentFile (const char *directory, const char *pattern0, const char *pattern1, char *name, size_t maxLen);
 extern double fPenalty (int shipIndex, int type, double tws, double energy, double *cStamina);
-extern double fPointLoss (int shipIndex, int type, double tws, bool fullPack);
+extern double fPointLoss (int shipIndex, int type, double tws);
 extern double fTimeToRecupOnePoint (double tws);
 extern char   *paramToStrJson (Par *par, char *buffer, size_t maxLen);
 extern int    nearestPort (double lat, double lon, const char *fileName, char *str, size_t maxLen);

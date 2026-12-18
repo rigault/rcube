@@ -38,13 +38,9 @@ const struct MeteoElmt meteoTab [N_METEO_ADMIN] = {{7, "Weather service US"}, {7
 /*! sail attributes */
 const size_t sailNameSize = 7;
 const char *sailName [] = {"C0", "HG", "Jib", "LG", "LJ", "Spi", "SS"}; // for sail polars
-const char *colorStr [] = {"green", "purple", "gray", "blue", "yellow", "orange", "red"};
 
 /*! list of wayPoint */
 WayPointList wayPoints;
-
-/*! list of competitors */
-CompetitorsList competitors;
 
 /*! polar matrix description */
 PolMat polMat;
@@ -136,42 +132,6 @@ char *newFileNameSuffix (const char *fileName, const char *suffix, char *newFile
    strlcat (newFileName, ".", maxLen);
    strlcat (newFileName, suffix, maxLen);
    return newFileName;
-}
-
-/*! return true if str is empty */
-bool isEmpty (const char *str) {
-   if (str == NULL) return true;
-   while (*str) {
-      if (!g_ascii_isspace(*str)) return false;
-      str++;
-   }
-   return true;
-}
-
-/*! format big number with thousand sep. Example 1000000 formated as 1 000 000 */
-char *formatThousandSep (char *buffer, size_t maxLen, long value) {
-   char str [MAX_SIZE_LINE];
-   snprintf (str, MAX_SIZE_LINE, "%ld", value);
-   const int length = strlen (str);
-   const int nSep = length / 3;
-   const int mod = length % 3;
-   int i = 0, j = 0;
-   for (i = 0; i < mod; i++)
-      buffer [j++] = str [i];
-   if ((nSep > 0) && (mod > 0)) buffer [j++] = ' '; 
-   for (int k = 0; k < nSep; k++) {
-      buffer [j++] = str [i++];
-      buffer [j++] = str [i++];
-      buffer [j++] = str [i++];
-      buffer [j++] = ' ';
-      if (j >= (int) maxLen) {
-         j = maxLen - 1;
-         break;
-      }
-   }
-   buffer [j] = '\0';
-   if (buffer [j - 1] == ' ') buffer [j - 1] = '\0';
-   return buffer;
 }
 
 /*! true if name terminates with slash */
@@ -281,7 +241,7 @@ char *buildRootName(const char *fileName, char *rootName, size_t maxLen) {
 
    if (n < 0 || (size_t)n >= maxLen) {
       // overflow or writing error
-      if (maxLen) rootName[0] = '\0';
+      rootName[0] = '\0';
       return NULL;
    }
    return rootName;
@@ -395,37 +355,6 @@ char *newDate (long date, double nHours, char *res, size_t maxLen) {
    return formatEpoch (gribHoursToEpoch (date, nHours), "%Y-%m-%d %H:%M", res, maxLen);
 }
 
-/*! Return date and time using short weekday */
-char *newDateWeekDay (long date, double nHours, char *res, size_t maxLen) {
-   return formatEpoch (gribHoursToEpoch (date, nHours), "%a %H:%M", res, maxLen);
-}
-
-/*! Return date and time using verbose weekday */
-char *newDateWeekDayVerbose (long date, double nHours, char *res, size_t maxLen) {
-   return formatEpoch (gribHoursToEpoch (date, nHours), "%A, %b %d at %H:%M UTC", res, maxLen);
-}
-
-/*! Calculate departure time in hours relative to GRIB start */
-double getDepartureTimeInHour (const struct tm *startUtc) {
-   struct tm utc = *startUtc;
-   const time_t t0 = gribDateTimeToEpoch (zone.dataDate[0], zone.dataTime[0]);
-   const time_t tStart = timegm (&utc);
-   if (t0 == (time_t) -1 || tStart == (time_t) -1) return NAN;
-   return difftime (tStart, t0) / 3600.0;
-}
-
-/*! Convert duration in hours to days, hours and minutes */
-char *durationToStr (double duration, char *res, size_t maxLen) {
-   const long totalMin = lround (duration * 60.0);
-   const long days = totalMin / 1440;
-   const long hours = (totalMin / 60) % 24;
-   const long minutes = totalMin % 60;
-
-   if (days == 0) snprintf (res, maxLen, "%02ld:%02ld", hours, minutes);
-   else snprintf (res, maxLen, "%ld Days %02ld:%02ld", days, hours, minutes);
-   return res;
-}
-
 /*! reinit zone describing geographic meta data */
 void initZone (Zone *zone) {
    //char buffer [1000000];
@@ -515,7 +444,7 @@ char *lonToStr (double lon, int type, char *str, size_t maxLen) {
 char *readIsSea (const char *fileName) {
    FILE *f = NULL;
    int i = 0;
-   char c;
+   int c;
    char *tIsSea = NULL;
    int nSea = 0;
    if ((f = fopen (fileName, "r")) == NULL) {
@@ -528,13 +457,13 @@ char *readIsSea (const char *fileName) {
 		 return NULL;
 	 }
 
-   while (((c = fgetc (f)) != -1) && (i < SIZE_T_IS_SEA)) {
+   while (((c = fgetc (f)) != EOF) && (i < SIZE_T_IS_SEA)) {
       if (c == '1') nSea += 1;
       tIsSea [i] = c - '0';
       i += 1;
    }
    fclose (f);
-   // printf ("isSea file     : %s, Size: %d, nIsea: %d, Proportion sea: %lf\n", fileName, i, nSea, (double) nSea/ (double) i); 
+   printf ("isSea file     : %s, Size: %d, nIsea: %d, Proportion sea: %lf\n", fileName, i, nSea, (double) nSea/ (double) i); 
    return tIsSea;
 } 
 
@@ -603,7 +532,7 @@ static void forbidZoneAdd (char *line, int n) {
 /*! Read a single-line secret from a text file.
     Remove trailing CR and LF characters.
     Return false on error or empty secret. */
-bool readSecret (const char *fileName, char *buf, size_t size) {
+static bool readSecret (const char *fileName, char *buf, size_t size) {
    if (!buf || size < 2 || size > INT_MAX) return false;
    buf [0] = '\0';
    if (!fileName || !*fileName) return false;
@@ -624,9 +553,26 @@ bool readSecret (const char *fileName, char *buf, size_t size) {
    return ok;
 }
 
+/*! Older parameter files remain readable after removal of GTK4 settings. */
+static bool obsoleteParam (const char *line) {
+   static const char *const keys[] = {
+      "VR_DASHB_UTC:", "GRIB_RESOLUTION:", "GRIB_TIME_STEP:", "GRIB_TIME_MAX:", "DUMPI:",
+      "DUMPR:", "HELP:", "POI:", "PORT:", "PAR_INFO:",
+      "TRACE:", "MID_COUNTRY:", "WP_GPX_FILE:", "VR_DASHBOARD:", "POR_NAME:",
+      "PDEST_NAME:", "DESC:", "SMTP_SCRIPT:", "IMAP_TO_SEEN:", "IMAP_SCRIPT:",
+      "WEBKIT:", "WINDY_API_KEY:", "GOOGLE_API_KEY:", "CURL_SYS:", "PYTHON:",
+      "IMAP_SERVER:", "IMAP_USER_NAME:", "IMAP_MAIL_BOX:"
+   };
+   for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+      if (strncmp (line, keys[i], strlen(keys[i])) == 0) return true;
+   return false;
+}
+
 /*! read parameter file and build par struct */
-bool readParam (const char *fileName, bool initDisp) {
-   bool inWp = false, inForbidZone = false, inCompetitor = false, inNmea = false, inShp = false;
+bool readParam (const char *fileName, bool defaultDM) {
+   bool inWp = false, inForbidZone = false, inLegacyBoatList = false, inNmea = false, inOldShpList = false;
+   bool legacyBoatFound = false;
+   Point legacyOrigin = {0};
    int vr = 0;
    FILE *f = NULL;
    char *pt = NULL;
@@ -634,24 +580,17 @@ bool readParam (const char *fileName, bool initDisp) {
    char buffer [MAX_SIZE_TEXT];
    char *pLine = &buffer [0];
    memset (&par, 0, sizeof (Par));
+   strlcpy (par.boatName, "noname", sizeof par.boatName);
    strlcpy (par.trackDir, "track/", sizeof par.trackDir);
    par.trackInterval = 10;
-   par.opt = 1;
+   par.algo = 1;
    par.tStep = 1.0;
    par.cogStep = 5;
-   par.rangeCog = 90;
+   par.cogRange = 90;
    par.dayEfficiency = 1;
    par.nightEfficiency = 1;
-   par.kFactor = 1;
-   par.jFactor = 300;
    par.nSectors = MAX_N_SECTORS;
-   if (initDisp) {
-      par.style = 1;
-      par.showColors =2;
-      par.dispDms = 2;
-      par.windDisp = 1;
-      par.stepIsocDisp = 1;
-   }
+   par.dispDms = defaultDM ? DM : BASIC;
    par.xWind = 1.0;
    par.maxWind = 50.0;
    par.staminaVR = 100.0;
@@ -663,10 +602,6 @@ bool readParam (const char *fileName, bool initDisp) {
    par.aisMaxCpaAge = 60;
 
    wayPoints.n = 0;
-   wayPoints.totOrthoDist = 0.0;
-   wayPoints.totLoxoDist = 0.0;
-   competitors.n = 0;
-   competitors.runIndex = -1;
    
    if ((f = fopen (fileName, "r")) == NULL) {
       fprintf (stderr, "In readParam, Error Cannot open: %s\n", fileName);
@@ -681,20 +616,17 @@ bool readParam (const char *fileName, bool initDisp) {
       if ((pt = strchr (pLine, '#')) != NULL)                    // comment elimination
          *pt = '\0';
       g_strstrip (pLine);
-      if (strncmp (pLine, "-", 1) != 0) inWp = inForbidZone = inCompetitor = inNmea = inShp = false;
+      if (strncmp (pLine, "-", 1) != 0) inWp = inForbidZone = inLegacyBoatList = inNmea = inOldShpList = false;
 
       if (strncmp (pLine, "---", 3) == 0) {}                     // ignore for  yaml compatibility
       else if (strcmp (pLine, "...") == 0) break;                 // end for yaml compatibility
-      else if (sscanf (pLine, "DESC:%255[^\n]", par.description) > 0)
-         g_strstrip (par.description);
+      else if (obsoleteParam(pLine)) continue;
+      else if (strcmp (pLine, "SHP:") == 0) inOldShpList = true;
+      else if (strncmp (pLine, "SHP:", 4) == 0 || inOldShpList) continue;
       else if (sscanf (pLine, "ALLWAYS_SEA:%d", &par.allwaysSea) > 0);
       else if (sscanf (pLine, "WD:%255s", par.workingDir) > 0);  // should be first !!!
       else if (sscanf (pLine, "TRACK_DIR:%511s", par.trackDir) == 1);
       else if (sscanf (pLine, "TRACK_INTERVAL:%d", &par.trackInterval) == 1);
-      else if (sscanf (pLine, "POI:%255s", str) > 0) 
-         buildRootName (str, par.poiFileName, sizeof (par.poiFileName));
-      else if (sscanf (pLine, "PORT:%255s", str) > 0)
-         buildRootName (str, par.portFileName, sizeof (par.portFileName));
 
       else if (sscanf(pLine, "POR: [%63[^,], %63[^]]", strLat, strLon) == 2) { // POR: [lat, lon]
          par.pOr.lat = getCoord (strLat, MIN_LAT, MAX_LAT);
@@ -718,37 +650,22 @@ bool readParam (const char *fileName, bool initDisp) {
             wayPoints.n += 1;
          }
       }
-      else if  (strstr (pLine, "COMPETITORS:") != NULL) inCompetitor = true;   // format is COMPETITORS: then -
-      else if (inCompetitor && competitors.n >= MAX_N_COMPETITORS) {
-         fprintf (stderr, "In readParam, Error number of competitors exceeded\n");
-      }
-      else if (inCompetitor && 
-               (sscanf (pLine, "- [%d, %63[^,], %63[^,], %63[^]]",             // - [color, lat, lon, name]
-                    &competitors.t [competitors.n].colorIndex, strLat, strLon, competitors.t [competitors.n].name) == 4)
-              ) {
-         if (competitors.n >= MAX_N_COMPETITORS)
-            fprintf (stderr, "In readParam, Error number of competitors exceeded; %d\n", MAX_N_COMPETITORS);
-         else {
-            g_strstrip (competitors.t [competitors.n].name);
-            competitors.t [competitors.n].lat = getCoord (strLat, MIN_LAT, MAX_LAT);
-            competitors.t [competitors.n].lon = getCoord (strLon, MIN_LON, MAX_LON);
-            if (competitors.n == 0) {
-               par.pOr.lat = competitors.t [0].lat;
-               par.pOr.lon = competitors.t [0].lon;
-            }
-            competitors.n += 1;
+      // Legacy configuration: only its first boat can be used by the server.
+      else if (strcmp (pLine, "COMPETITORS:") == 0) inLegacyBoatList = true;
+      else if (strcmp (pLine, "COMPETITORS: []") == 0) {}
+      else if (inLegacyBoatList) {
+         char name[MAX_SIZE_NAME];
+         if (!legacyBoatFound &&
+             sscanf (pLine, "- [%*d, %63[^,], %63[^,], %63[^]]", strLat, strLon, name) == 3) {
+            legacyOrigin.lat = getCoord (strLat, MIN_LAT, MAX_LAT);
+            legacyOrigin.lon = getCoord (strLon, MIN_LON, MAX_LON);
+            strlcpy (par.boatName, g_strstrip(name), sizeof par.boatName);
+            legacyBoatFound = true;
          }
       }
-
-      else if (sscanf (pLine, "POR_NAME:%255s", par.pOrName) > 0);
-      else if (sscanf (pLine, "PDEST_NAME:%255s", par.pDestName) > 0);
-      else if (sscanf (pLine, "GRIB_RESOLUTION:%lf", &par.gribResolution) > 0);
-      else if (sscanf (pLine, "GRIB_TIME_STEP:%d", &par.gribTimeStep) > 0);
-      else if (sscanf (pLine, "GRIB_TIME_MAX:%d", &par.gribTimeMax) > 0);
+      else if (sscanf (pLine, "BOAT_NAME: %63[^\n]", par.boatName) == 1) g_strstrip(par.boatName);
       else if (sscanf (pLine, "MARKS:%255s", str) > 0)
          buildRootName (str, par.marksFileName, sizeof (par.marksFileName));
-      else if (sscanf (pLine, "TRACE:%255s", str) > 0)
-         buildRootName (str, par.traceFileName, sizeof (par.traceFileName));
       else if (sscanf (pLine, "CGRIB:%255s", str) > 0)
          buildRootName (str, par.gribFileName, sizeof (par.gribFileName));
       else if (sscanf (pLine, "CURRENT_GRIB:%255s", str) > 0)
@@ -761,43 +678,16 @@ bool readParam (const char *fileName, bool initDisp) {
          buildRootName (str, par.isSeaFileName, sizeof (par.isSeaFileName));
       else if (sscanf (pLine, "TIDES:%255s", str) > 0)
          buildRootName (str, par.tidesFileName, sizeof (par.tidesFileName));
-      else if (sscanf (pLine, "MID_COUNTRY:%255s", str) > 0)
-         buildRootName (str, par.midFileName, sizeof (par.midFileName));
       else if (sscanf (pLine, "CLI_HELP:%255s", str) > 0)
          buildRootName (str, par.cliHelpFileName, sizeof (par.cliHelpFileName));
-      else if (strstr (pLine, "VR_DASHBOARD:") != NULL)  {
-         pt = strchr (pLine, ':') + 1;
-         g_strstrip (pt);
-         buildRootName (pt, par.dashboardVR, sizeof (par.dashboardVR));
-      }
       else if (sscanf (pLine, "VR_STAMINA:%lf", &par.staminaVR) > 0);
       else if (sscanf (pLine, "VR:%d", &vr) == 1) par.VR = (vr != 0);
       else if (sscanf (pLine, "VR_ALPHA:%lf", &par.alphaVR) > 0);
-      else if (sscanf (pLine, "VR_DASHB_UTC:%d", &par.dashboardUTC) > 0);
-      else if (sscanf (pLine, "HELP:%255s", par.helpFileName) > 0); // full link required
-      else if (sscanf (pLine, "CURL_SYS:%d", &par.curlSys) > 0);
-      else if (sscanf (pLine, "PYTHON:%d", &par.python) > 0);
-      else if (sscanf (pLine, "SMTP_SCRIPT:%255[^\n]", par.smtpScript) > 0)
-         g_strstrip (par.smtpScript);
-      else if (sscanf (pLine, "IMAP_TO_SEEN:%255[^\n]", par.imapToSeen) > 0)
-         g_strstrip (par.imapToSeen);
-      else if (sscanf (pLine, "IMAP_SCRIPT:%255[^\n]", par.imapScript) > 0)
-         g_strstrip (par.imapScript);
-      else if (strcmp (pLine, "SHP:") == 0) inShp = true;
-      else if (strcmp (pLine, "SHP: []") == 0) {}
-      else if ((inShp && sscanf (pLine, "- %255s", str) == 1) ||
-               sscanf (pLine, "SHP:%255s", str) == 1) {
-         if (par.nShpFiles < MAX_N_SHP_FILES) {
-            buildRootName (str, par.shpFileName [par.nShpFiles], sizeof (par.shpFileName [0]));
-            par.nShpFiles += 1;
-         }
-         else fprintf (stderr, "In readParam, Error: too many SHP files\n");
-      }
       else if (sscanf (pLine, "AUTHENT:%d", &par.authent) > 0);
       else if (sscanf (pLine, "MOST_RECENT_GRIB:%d", &par.mostRecentGrib) > 0);
       else if (sscanf (pLine, "START_TIME:%lf", &par.startTimeInHours) > 0);
       else if (sscanf (pLine, "T_STEP:%lf", &par.tStep) > 0);
-      else if (sscanf (pLine, "RANGE_COG:%d", &par.rangeCog) > 0);
+      else if (sscanf (pLine, "RANGE_COG:%d", &par.cogRange) > 0);
       else if (sscanf (pLine, "COG_STEP:%d", &par.cogStep) > 0);
       else if (sscanf (pLine, "SPECIAL:%d", &par.special) > 0);
       else if (sscanf (pLine, "MOTOR_S:%lf", &par.motorSpeed) > 0);
@@ -811,16 +701,8 @@ bool readParam (const char *fileName, bool initDisp) {
       else if (sscanf (pLine, "CONST_WIND_TWD:%lf", &par.constWindTwd) > 0);
       else if (sscanf (pLine, "CONST_CURRENT_S:%lf", &par.constCurrentS) > 0);
       else if (sscanf (pLine, "CONST_CURRENT_D:%lf", &par.constCurrentD) > 0);
-      else if (sscanf (pLine, "WP_GPX_FILE:%255s", str) > 0)
-         buildRootName (str, par.wpGpxFileName, sizeof (par.wpGpxFileName));
       else if (sscanf (pLine, "FORBID_ZONE_FILE:%255s", str) > 0)
          buildRootName (str, par.forbidFileName, sizeof (par.forbidFileName)); 
-      else if (sscanf (pLine, "DUMPI:%255s", str) > 0)
-         buildRootName (str, par.dumpIFileName, sizeof (par.dumpIFileName));
-      else if (sscanf (pLine, "DUMPR:%255s", str) > 0)
-         buildRootName (str, par.dumpRFileName, sizeof (par.dumpRFileName));
-      else if (sscanf (pLine, "PAR_INFO:%254s", str) > 0)
-         buildRootName (str, par.parInfoFileName, sizeof (par.parInfoFileName));
       else if (sscanf (pLine, "LOG:%254s", str) > 0)
          buildRootName (str, par.logFileName, sizeof (par.logFileName));
       else if (sscanf (pLine, "FEEDBACK:%254s", str) > 0)
@@ -828,35 +710,14 @@ bool readParam (const char *fileName, bool initDisp) {
       else if ((sscanf (pLine, "WEB:%254s", str) > 0) || (strstr (pLine, "WEB:") != NULL)) {
          buildRootName (str, par.web, sizeof (par.web));
       }
-      else if (sscanf (pLine, "OPT:%d", &par.opt) > 0);
-      else if (sscanf (pLine, "J_FACTOR:%d", &par.jFactor) > 0);
-      else if (sscanf (pLine, "K_FACTOR:%d", &par.kFactor) > 0);
+      else if (sscanf (pLine, "ALGO:%d", &par.algo) > 0);
       else if (sscanf (pLine, "PENALTY0:%d", &par.penalty0) > 0);
       else if (sscanf (pLine, "PENALTY1:%d", &par.penalty1) > 0);
       else if (sscanf (pLine, "PENALTY2:%d", &par.penalty2) > 0);
       else if (sscanf (pLine, "N_SECTORS:%d", &par.nSectors) > 0);
       else if (sscanf (pLine, "WITH_WAVES:%d", &par.withWaves) > 0);
       else if (sscanf (pLine, "WITH_CURRENT:%d", &par.withCurrent) > 0);
-      else if (sscanf (pLine, "ISOC_DISP:%d", &par.style) > 0);
-      else if (sscanf (pLine, "STEP_ISOC_DISP:%d", &par.stepIsocDisp) > 0);
-      else if (sscanf (pLine, "COLOR_DISP:%d", &par.showColors) > 0);
       else if (sscanf (pLine, "DMS_DISP:%d", &par.dispDms) > 0);
-      else if (sscanf (pLine, "WIND_DISP:%d", &par.windDisp) > 0);
-      else if (sscanf (pLine, "INFO_DISP:%d", &par.infoDisp) > 0);
-      else if (sscanf (pLine, "INDICATOR_DISP:%d", &par.indicatorDisp) > 0);
-      else if (sscanf (pLine, "CURRENT_DISP:%d", &par.currentDisp) > 0);
-      else if (sscanf (pLine, "WAVE_DISP:%d", &par.waveDisp) > 0);
-      else if (sscanf (pLine, "GRID_DISP:%d", &par.gridDisp) > 0);
-      else if (sscanf (pLine, "LEVEL_POI_DISP:%d", &par.maxPoiVisible) > 0);
-      else if (sscanf (pLine, "SPEED_DISP:%d", &par.speedDisp) > 0);
-      else if (sscanf (pLine, "AIS_DISP:%d", &par.aisDisp) > 0);
-      else if (sscanf (pLine, "TECHNO_DISP:%d", &par.techno) > 0);
-      else if (sscanf (pLine, "CLOSEST_DISP:%d", &par.closestDisp) > 0);
-      else if (sscanf (pLine, "FOCAL_DISP:%d", &par.focalDisp) > 0);
-      else if (sscanf (pLine, "SHP_POINTS_DISP:%d", &par.shpPointsDisp) > 0);
-      else if (sscanf (pLine, "GOOGLE_API_KEY:%1024s", par.googleApiKey) > 0);
-      else if (sscanf (pLine, "WINDY_API_KEY:%1024s", par.windyApiKey) > 0);
-      else if (sscanf (pLine, "WEBKIT:%255[^\n]", par.webkit) > 0) g_strstrip (par.webkit);
       else if (strstr (pLine, "FORBID_ZONES:") != NULL) inForbidZone = true;
       else if (inForbidZone && ((pt = strstr (pLine, "- [[")) != NULL)) {
          if (par.nForbidZone < MAX_N_FORBID_ZONE) {
@@ -865,13 +726,10 @@ bool readParam (const char *fileName, bool initDisp) {
          }
          else fprintf (stderr, "In readParam, MAX_N_FORBID_ZONE: %d\n", MAX_N_FORBID_ZONE);
       }
-      else if (sscanf (pLine, "SMTP_SERVER:%255s", par.smtpServer) > 0);
-      else if (sscanf (pLine, "SMTP_USER_NAME:%255s", par.smtpUserName) > 0);
-      else if (sscanf (pLine, "SMTP_TO:%255s", par.smtpTo) > 0);
+      else if (sscanf (pLine, "SMTP_SERVER:%63s", par.smtpServer) > 0);
+      else if (sscanf (pLine, "SMTP_USER_NAME:%63s", par.smtpUserName) > 0);
+      else if (sscanf (pLine, "SMTP_TO:%63s", par.smtpTo) > 0);
       else if (sscanf (pLine, "MAIL_PW_FILE:%255[^\n]", par.mailPwFile) > 0) g_strstrip (par.mailPwFile);
-      else if (sscanf (pLine, "IMAP_SERVER:%255s", par.imapServer) > 0);
-      else if (sscanf (pLine, "IMAP_USER_NAME:%255s", par.imapUserName) > 0);
-      else if (sscanf (pLine, "IMAP_MAIL_BOX:%255s", par.imapMailBox) > 0);
       else if (strcmp (pLine, "NMEA:") == 0) inNmea = true;
       else if (strcmp (pLine, "NMEA: []") == 0) {}
       else if (inNmea || strncmp (pLine, "NMEA:", 5) == 0) {
@@ -895,6 +753,9 @@ bool readParam (const char *fileName, bool initDisp) {
       else if (sscanf (pLine, "AIS_CPA_ALARM:%lf", &par.aisCpaAlarm) == 1);
       else if (sscanf (pLine, "AIS_TCPA_ALARM:%d", &par.aisTcpaAlarm) == 1);
       else if (sscanf (pLine, "AIS_MAX_CPA_AGE:%d", &par.aisMaxCpaAge) == 1);
+      // Ignore obsolete GTK4 display settings in older parameter files.
+      else if ((pt = strchr (pLine, ':')) != NULL && pt - pLine >= 5 &&
+               strncmp (pt - 5, "_DISP", 5) == 0) continue;
       else fprintf (stderr, "In readParam, Error Cannot interpret: %s\n", pLine);
    } // end while
    if (par.mailPwFile [0] != '\0') {
@@ -902,9 +763,9 @@ bool readParam (const char *fileName, bool initDisp) {
          fprintf (stderr, "In readParam, Cannot read mail password file: %s\n", par.mailPwFile);
       }
    }
-   if (competitors.n > 0) {
-      par.pOr.lat = competitors.t [0].lat;
-      par.pOr.lon = competitors.t [0].lon;
+   if (legacyBoatFound) {
+      par.pOr.lat = legacyOrigin.lat;
+      par.pOr.lon = legacyOrigin.lon;
    }
    par.staminaVR = CLAMP (par.staminaVR, 0.0, 100.0);
    fclose (f);
@@ -916,7 +777,9 @@ static void fprintfNoNull (FILE *f, const char *fmt, const char *param) {
    if (!param || ! *param) return;
    fprintf (f, fmt, param);
 }
-static void fprintfNoZero (FILE *f, const char *fmt, int param) {
+
+/*! Print a non-zero integer parameter. */
+static void fprintfNoZeroInt (FILE *f, const char *fmt, int param) {
    if (param == 0) return;
    fprintf (f, fmt, param);
 }
@@ -934,73 +797,39 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    }
    if (header) fprintf (f, "%sName              Value\n", yaml ? "# " : "");
    if (yaml) fprintf (f, "---\n");
-   fprintfNoNull (f, "DESC:             %s\n", par.description);
    fprintfNoNull (f, "WD:               %s\n", par.workingDir);
    fprintf (f, "ALLWAYS_SEA:      %d\n", par.allwaysSea);
    
-   latToStr (par.pOr.lat, par.dispDms, strLat, sizeof (strLat));
-   lonToStr (par.pOr.lon, par.dispDms, strLon, sizeof (strLon));
    fprintf (f, "POR:              [%.6lf, %.6lf]\n", par.pOr.lat, par.pOr.lon);
 
-   latToStr (par.pDest.lat, par.dispDms, strLat, sizeof (strLat));
-   lonToStr (par.pDest.lon, par.dispDms, strLon, sizeof (strLon));
    fprintf (f, "PDEST:            [%.6lf, %.6lf]\n", par.pDest.lat, par.pDest.lon);
+   fprintfNoNull (f, "BOAT_NAME:        %s\n", par.boatName);
 
-   fprintfNoNull (f, "POR_NAME:         %s\n", par.pOrName);
-   fprintfNoNull (f, "PDEST_NAME:       %s\n", par.pDestName);
    if (wayPoints.n > 0) {
       fprintf (f, "WP:\n");
       for (int i = 0; i < wayPoints.n; i++) {
          fprintf (f, "  - [%.6lf, %.6lf]\n", wayPoints.t [i].lat, wayPoints.t [i].lon);
       }
    }
-   if (competitors.n > 0) {
-      fprintf (f, "COMPETITORS:\n");
-      for (int i = 0; i < competitors.n; i++) { // competitors
-         latToStr (competitors.t [i].lat, par.dispDms, strLat, sizeof (strLat));
-         lonToStr (competitors.t [i].lon, par.dispDms, strLon, sizeof (strLon));
-         // fprintf (f, "  - [%d, %.6lf, %.6lf, %s]\n", competitors.t[i].colorIndex, competitors.t[i].lat, competitors.t[i].lon, competitors.t[i].name);
-         fprintf (f, "  - [%d, %s, %s, %s]\n", competitors.t[i].colorIndex, strLat, strLon, competitors.t[i].name);
-      }
-   }
    fprintfNoNull (f, "WEB:              %s\n", par.web);
-   if (par.nShpFiles > 0) {
-      fprintf (f, "SHP:\n");
-      for (int i = 0; i < par.nShpFiles; i++)
-         fprintf (f, "  - %s\n", par.shpFileName [i]);
-   }
-   fprintfNoNull (f, "POI:              %s\n", par.poiFileName);
-   fprintfNoNull (f, "PORT:             %s\n", par.portFileName);
    fprintfNoNull (f, "MARKS:            %s\n", par.marksFileName);
-   fprintfNoNull (f, "TRACE:            %s\n", par.traceFileName);
    fprintfNoNull (f, "POLAR:            %s\n", par.polarFileName);
    fprintfNoNull (f, "WAVE_POL:         %s\n", par.wavePolFileName);
    fprintfNoNull (f, "ISSEA:            %s\n", par.isSeaFileName);
-   fprintfNoNull (f, "MID_COUNTRY:      %s\n", par.midFileName);
    fprintfNoNull (f, "TIDES:            %s\n", par.tidesFileName);
-   fprintfNoNull (f, "HELP:             %s\n", par.helpFileName);
    fprintfNoNull (f, "CLI_HELP:         %s\n", par.cliHelpFileName);
-   fprintfNoNull (f, "VR_DASHBOARD:     %s\n", par.dashboardVR);
-   fprintfNoNull (f, "WP_GPX_FILE:      %s\n", par.wpGpxFileName);
    fprintfNoNull (f, "FORBID_ZONE_FILE: %s\n", par.forbidFileName);
-   fprintfNoNull (f, "DUMPI:            %s\n", par.dumpIFileName);
-   fprintfNoNull (f, "DUMPR:            %s\n", par.dumpRFileName);
-   fprintfNoNull (f, "PAR_INFO:         %s\n", par.parInfoFileName);
    fprintfNoNull (f, "LOG:              %s\n", par.logFileName);
    fprintfNoNull (f, "FEEDBACK:         %s\n", par.feedbackFileName);
    fprintfNoNull (f, "CURRENT_GRIB:     %s\n", par.currentGribFileName);
    fprintfNoNull (f, "CGRIB:            %s\n", par.gribFileName);
    fprintf (f, "MOST_RECENT_GRIB: %d\n", par.mostRecentGrib);
-   fprintfNoZero (f, "GRIB_RESOLUTION:  %.2lf\n", par.gribResolution);
-   fprintfNoZero (f, "GRIB_TIME_STEP:   %d\n", par.gribTimeStep);
-   fprintfNoZero (f, "GRIB_TIME_MAX:    %d\n", par.gribTimeMax);
    fprintf (f, "VR_STAMINA:       %.2lf\n", par.staminaVR);      
    fprintf (f, "VR:               %.2d\n", par.VR);
    fprintf (f, "VR_ALPHA:         %.2lf\n", par.alphaVR);
-   fprintfNoZero (f, "VR_DASHB_UTC:     %d\n", par.dashboardUTC);
    fprintf (f, "START_TIME:       %.2lf\n", par.startTimeInHours);
    fprintf (f, "T_STEP:           %.2lf\n", par.tStep);
-   fprintf (f, "RANGE_COG:        %d\n", par.rangeCog);
+   fprintf (f, "RANGE_COG:        %d\n", par.cogRange);
    fprintf (f, "COG_STEP:         %d\n", par.cogStep);
    fprintf (f, "PENALTY0:         %d\n", par.penalty0);
    fprintf (f, "PENALTY1:         %d\n", par.penalty1);
@@ -1013,7 +842,7 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    fprintf (f, "MAX_WIND:         %.2lf\n", par.maxWind);
    fprintf (f, "WITH_WAVES:       %d\n", par.withWaves);
    fprintf (f, "WITH_CURRENT:     %d\n", par.withCurrent);
-   fprintfNoZero (f, "SPECIAL:          %d\n", par.special);
+   fprintfNoZeroInt (f, "SPECIAL:          %d\n", par.special);
 
    if (par.constWave != 0)
       fprintf (f, "CONST_WAVE:       %.6lf\n", par.constWave);
@@ -1027,41 +856,12 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
       fprintf (f, "CONST_CURRENT_D:  %.2lf\n", par.constCurrentD);
    }
 
-   fprintf (f, "OPT:              %d\n", par.opt);
-   fprintfNoZero (f, "ISOC_DISP:        %d\n", par.style);
-   fprintfNoZero (f, "STEP_ISOC_DISP:   %d\n", par.stepIsocDisp);
-   fprintfNoZero (f, "COLOR_DISP:       %d\n", par.showColors);
-   fprintfNoZero (f, "DMS_DISP:         %d\n", par.dispDms);
-   fprintfNoZero (f, "WIND_DISP:        %d\n", par.windDisp);
-   fprintfNoZero (f, "INFO_DISP:        %d\n", par.infoDisp);
-   fprintfNoZero (f, "INDICATOR_DISP:   %d\n", par.indicatorDisp);
-   fprintfNoZero (f, "CURRENT_DISP:     %d\n", par.currentDisp);
-   fprintfNoZero (f, "WAVE_DISP:        %d\n", par.waveDisp);
-   fprintfNoZero (f, "GRID_DISP:        %d\n", par.gridDisp);
-   fprintfNoZero (f, "LEVEL_POI_DISP:   %d\n", par.maxPoiVisible);
-   fprintfNoZero (f, "SPEED_DISP:       %d\n", par.speedDisp);
-   fprintfNoZero (f, "AIS_DISP:         %d\n", par.aisDisp);
-   fprintfNoZero (f, "SHP_POINTS_DISP:  %d\n", par.shpPointsDisp);
-   fprintfNoZero (f, "TECHNO_DISP:      %d\n", par.techno);
-   fprintfNoZero (f, "CLOSEST_DISP:     %d\n", par.closestDisp);
-   fprintfNoZero (f, "FOCAL_DISP:       %d\n", par.focalDisp);
-   fprintf (f, "J_FACTOR:         %d\n", par.jFactor);
-   fprintf (f, "K_FACTOR:         %d\n", par.kFactor);
+   fprintf (f, "ALGO:              %d\n", par.algo);
+   fprintfNoZeroInt (f, "DMS_DISP:         %d\n", par.dispDms);
    fprintf (f, "N_SECTORS:        %d\n", par.nSectors);
-   fprintfNoZero (f, "PYTHON:           %d\n", par.python);
-   fprintfNoZero (f, "CURL_SYS:         %d\n", par.curlSys);
-   fprintfNoNull (f, "SMTP_SCRIPT:      %s\n", par.smtpScript);
-   fprintfNoNull (f, "IMAP_TO_SEEN:     %s\n", par.imapToSeen);
-   fprintfNoNull (f, "IMAP_SCRIPT:      %s\n", par.imapScript);
-   fprintfNoNull (f, "WINDY_API_KEY:    %s\n", par.windyApiKey);
-   fprintfNoNull (f, "GOOGLE_API_KEY:   %s\n", par.googleApiKey);
-   fprintfNoNull (f, "WEBKIT:           %s\n", par.webkit);
    fprintfNoNull (f, "SMTP_SERVER:      %s\n", par.smtpServer);
    fprintfNoNull (f, "SMTP_USER_NAME:   %s\n", par.smtpUserName);
    fprintfNoNull (f, "SMTP_TO:          %s\n", par.smtpTo);
-   fprintfNoNull (f, "IMAP_SERVER:      %s\n", par.imapServer);
-   fprintfNoNull (f, "IMAP_USER_NAME:   %s\n", par.imapUserName);
-   fprintfNoNull (f, "IMAP_MAIL_BOX:    %s\n", par.imapMailBox);
    fprintf (f, "TRACK_DIR:        %s\n", par.trackDir);
    fprintf (f, "TRACK_INTERVAL:   %d\n", par.trackInterval);
    fprintf (f, "AUTHENT:          %d\n", par.authent);
@@ -1111,9 +911,8 @@ double fPenalty (int shipIndex, int type, double tws, double energy, double *cSt
    const double tMin = shipParam [shipIndex].tMin [type];
    const double tMax = shipParam [shipIndex].tMax [type];
    tws = CLAMP(tws, 10.0, 30.0);
-   const double fTws = 50.0 - 50.0 * cos (M_PI * ((tws - 10.0)/(30.0 - 10.0)));
-   //printf ("cShip: %.2lf, cStamina: %.2lf, tMin: %.2lf, tMax: %.2lf, fTws: %.2lf\n", cShip, cStamina, tMin, tMax, fTws);
-   double t = tMin + fTws * (tMax - tMin) / 100.0;
+   const double windFactor = 50.0 - 50.0 * cos (M_PI * ((tws - 10.0)/(30.0 - 10.0)));
+   double t = tMin + windFactor * (tMax - tMin) / 100.0;
    t *= *cStamina;
    if (fullPack) t *= 0.8;
    return fmax(tMin, t);
@@ -1123,19 +922,19 @@ double fPenalty (int shipIndex, int type, double tws, double energy, double *cSt
 double fPointLoss (int shipIndex, int type, double tws) {
    const double loss = (type == 2) ? 0.2 : 0.1;
    const double cShip = shipParam [shipIndex].cShip;
-   const double fTws = (tws <= 10.0) ? 0.02 * tws + 1.0 : 
+   const double windFactor = (tws <= 10.0) ? 0.02 * tws + 1.0 : 
                  (tws <= 20.0) ? 0.03 * tws + 0.9 : 
                  (tws <= 30) ? 0.05 * tws + 0.5 :  
                  2.0;
-   return loss * fTws * cShip;
+   return loss * windFactor * cShip;
 }
 
 /*! for virtual Regatta. return type in second to get back one energy point */
 double fTimeToRecupOnePoint (double tws) {
    const double timeToRecupLow = 5.0 * 60.0;   // 5 minutes in secondes
    const double timeToRecupHigh = 15.0 * 60.0; // 15 minutes in seconds
-   const double fTws = 1.0 - cos (M_PI * (fmin (tws, 30.0)/30.0));
-   return timeToRecupLow + fTws * (timeToRecupHigh - timeToRecupLow) / 2.0;
+   const double windFactor = 1.0 - cos (M_PI * (fmin (tws, 30.0)/30.0));
+   return timeToRecupLow + windFactor * (timeToRecupHigh - timeToRecupLow) / 2.0;
 }
 
 /*! Return JSON formatted subset of parameters into 'out'.

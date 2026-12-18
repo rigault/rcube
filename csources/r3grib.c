@@ -205,7 +205,7 @@ static int consistentGrib (const Zone *zone, int iFlow, double epsilon, int *nLa
 
 /*! check Grib information and write (add) report in the buffer
     return false if something wrong  */
-bool checkGribInfoToStr (int type, Zone *zone, char *buffer, size_t maxLen) {
+static bool checkGribInfoToStr (int type, Zone *zone, char *buffer, size_t maxLen) {
    const double windEpsilon = 0.01;
    const double currentEpsilon = 0.1;
    CheckGrib sCheck;
@@ -594,7 +594,7 @@ void findCurrentGrib (double lat, double lon, double t, double *uCurr,\
       *tcs = par.constCurrentS; // speed
       return;
    }
-   if (!currentZone.wellDefined || currentZone.nTimeStamp <= 0) return;
+   if (!currentZone.wellDefined || currentZone.nTimeStamp == 0) return;
    if (t < currentZone.timeStamp[0] || t > currentZone.timeStamp[currentZone.nTimeStamp - 1]) return;
 
    findFlow (lat, lon, t, uCurr, vCurr, &gust, &bidon, &currentZone, tGribData [CURRENT]);

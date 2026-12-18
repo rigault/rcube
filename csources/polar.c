@@ -229,8 +229,6 @@ static char *findSailPol (char *str, PolMat *polMat, PolMat *sailPolMat, char *m
    pt += 5;
    sailId = strtod (pt, &endPtr);
    if (endPtr == pt) return NULL;
-   pt = endPtr;
-
    pt = strstr (str, "\"name\":\"");
    if (pt == NULL) return NULL;
    sailName = pt + 8;
@@ -453,6 +451,8 @@ char *polToStrJson(bool report, const char *fileName, const char *objName, char 
     strlcat(out, ",\n  \"comment\": \"[tws, upAngle, upSpeed, downAngle, downSpeed]\"", maxLen);
     strlcat(out, ",\n  \"bestVmg\": [\n", maxLen);    
 
+    double maxVmgAngle = 0.0;
+    bool hasVmg = false;
     for (int j = 1; j < mat.nCol; j++) {
         const double tws = mat.t[0][j];
         double upAngle, upSpeed;
@@ -460,6 +460,15 @@ char *polToStrJson(bool report, const char *fileName, const char *objName, char 
 
         bestVmg(tws, &mat, false, &upAngle, &upSpeed);
         bestVmg(tws, &mat, true, &downAngle, &downSpeed);
+
+        if (tws > 0.0 && upSpeed > 0.0) {
+            maxVmgAngle = fmax(maxVmgAngle, upAngle);
+            hasVmg = true;
+        }
+        if (tws > 0.0 && downSpeed > 0.0) {
+            maxVmgAngle = fmax(maxVmgAngle, 180.0 - downAngle);
+            hasVmg = true;
+        }
 
         snprintf(str, sizeof str,
             "    [%.2f, %.0f, %.2f, %.0f, %.2f]%s\n",
@@ -471,6 +480,15 @@ char *polToStrJson(bool report, const char *fileName, const char *objName, char 
         strlcat(out, str, maxLen);
     }
     strlcat(out, "  ]", maxLen);
+    // Recommended search half-angle: twice the largest VMG offset + 5 degrees.
+    if (hasVmg) {
+        const int cogRangeReco = (int)fmin(MAX_COG_RANGE,
+            5.0 * ceil((2.0 * maxVmgAngle + 5.0) / 5.0));
+        snprintf(str, sizeof str, ",\n  \"cogRangeReco\": %d", cogRangeReco);
+        strlcat(out, str, maxLen);
+    }
+    else strlcat(out, ",\n  \"cogRangeReco\": null", maxLen);
+
     // If several sails, generate two-dimensional array with sail numbers
     if (mat.nSail > 1) {
         strlcat(out, ",\n  \"arraySail\": [\n", maxLen);

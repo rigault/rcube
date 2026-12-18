@@ -7,6 +7,7 @@
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <locale.h>
 #include <time.h>
@@ -41,7 +42,6 @@ typedef struct {
    uv mandatory. Response is false if not u and v */
 void buildInitialOfShortNameList (const Zone *zone, char *str, size_t len) {
    int i = 0;
-
    if (len == 0) return;
    str[0] = '\0';
    if (len < 5) return;
@@ -474,7 +474,7 @@ char *listDirToStrJson (char *root, const char *dir, bool onlyFirst, bool sortBy
       epochToStr (arr[i].mtime, true, strTime, sizeof strTime);
       char *escaped = jsonEscapeStrdup(arr[i].name);
       snprintf (line, sizeof line,"  [\"%s\", %lld, \"%s\"]%s\n",
-                escaped ? escaped : "", (long long)arr[i].size, strTime, ((i + 1 < n) & !onlyFirst) ? "," : "");
+                escaped ? escaped : "", (long long)arr[i].size, strTime, ((i + 1 < n) && !onlyFirst) ? "," : "");
       strlcat (out, line, maxLen);
       free(escaped);
       if (onlyFirst) break;
@@ -498,7 +498,7 @@ static bool validateClientRequest (const ClientRequest *req) {
    // Routing parameters
    if (req->timeStep <= 0) return false;
    if (req->cogStep <= 0 || req->cogStep > 30) return false;
-   if (req->rangeCog < 0 || req->rangeCog > 180) return false;
+   if (req->cogRange < 0 || req->cogRange > 180) return false;
    if (req->nSectors <= 0 || req->nSectors > MAX_N_SECTORS) return false;
    if (req->penalty0 < 0 || req->penalty1 < 0 || req->penalty2 < 0) return false;
 
@@ -524,9 +524,7 @@ static bool validateClientRequest (const ClientRequest *req) {
    }
 
    // Boat coordinates
-   for (int i = 0; i < req->nBoats; i++) {
-      if (!validCoordinates (req->boats [i].lat, req->boats [i].lon)) return false;
-   }
+   if (req->hasBoat && !validCoordinates (req->boat.lat, req->boat.lon)) return false;
 
    // Waypoint coordinates
    for (int i = 0; i < req->nWp; i++) {
@@ -539,12 +537,12 @@ static bool validateClientRequest (const ClientRequest *req) {
 /*! decode request from client and fill ClientRequest structure 
    return true if correct false if impossible to decode */
 bool decodeFormReq (const char *req, ClientRequest *clientReq) {
+   char strLat [MAX_SIZE_NAME] = "", strLon [MAX_SIZE_NAME] = "";
    memset (clientReq, 0, sizeof (ClientRequest));
    clientReq->type = -1;              // default unknown
    clientReq->timeStep = 3600;   
    clientReq->cogStep = 5;
-   clientReq->rangeCog = 90;
-   clientReq->kFactor = 1;
+   clientReq->cogRange = 90;
    clientReq->nSectors = 720;
    clientReq->algo = 1;
    clientReq->staminaVR = 100.0;
@@ -562,28 +560,28 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       g_strstrip (parts [i]);      
       if (sscanf(parts[i], "type=%d", &clientReq->type) == 1);// type extraction
       else if (g_str_has_prefix (parts[i], "boat=")) {
-         char *boatsPart = parts[i] + strlen ("boat="); // After boats="
-         if (*boatsPart == '\0') { 
+         char **boatsCoords = g_strsplit (parts[i] + strlen("boat="), ";", -1);
+         if (!boatsCoords) {
             g_strfreev(parts);
-            return false;  // parsing error
-         }
-         // waypoints parsing
-         char **boatsCoords = g_strsplit (boatsPart, ";", -1);
-         if (! boatsCoords) {
-            fprintf (stderr, "In decodeFormReq, Error parsing boats\n");
             return false;
          }
-         for (int i = 0; boatsCoords[i] && clientReq->nBoats < MAX_N_COMPETITORS; i++) {
-            char name [MAX_SIZE_NAME];
-            double lat, lon;
-            if (sscanf(boatsCoords[i], "%63[^,], %lf, %lf", name, &lat, &lon) == 3) {
-               strlcpy (clientReq->boats [clientReq->nBoats].name, name, MAX_SIZE_NAME);
-               clientReq->boats [clientReq->nBoats].lat = lat;
-               clientReq->boats [clientReq->nBoats].lon = lon;
-               clientReq->nBoats += 1;
+         bool valid = !clientReq->hasBoat;
+         for (int j = 0; valid && boatsCoords[j]; j++) {
+            if (!*boatsCoords[j]) continue; // optional trailing semicolon
+            if (clientReq->hasBoat ||
+                sscanf(boatsCoords[j], "%63[^,],%63[^,],%63[^,]", clientReq->boat.name, strLat, strLon) != 3) {
+               valid = false;
+               break;
             }
+            clientReq->boat.lat = getCoord(strLat, MIN_LAT, MAX_LAT);
+            clientReq->boat.lon = getCoord(strLon, MIN_LON, MAX_LON);
+            clientReq->hasBoat = true;
          }
          g_strfreev(boatsCoords);
+         if (!valid || !clientReq->hasBoat) {
+            g_strfreev(parts);
+            return false; // exactly one boat per request
+         }
       }
       else if (g_str_has_prefix (parts[i], "waypoints=")) {
          char *wpPart = parts[i] + strlen ("waypoints="); // After "waypoints="
@@ -633,9 +631,7 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       }
       else if (sscanf (parts[i], "timeStep=%d", &clientReq->timeStep) == 1);                    // time step extraction
       else if (sscanf (parts[i], "cogStep=%d",  &clientReq->cogStep) == 1);                     // cog step extraction
-      else if (sscanf (parts[i], "cogRange=%d", &clientReq->rangeCog) == 1);                    // range sog  extraction
-      else if (sscanf (parts[i], "jFactor=%d",  &clientReq->jFactor) == 1);                     // jFactor extraction
-      else if (sscanf (parts[i], "kFactor=%d",  &clientReq->kFactor) == 1);                     // kFactor extraction
+      else if (sscanf (parts[i], "cogRange=%d", &clientReq->cogRange) == 1);                    // range sog  extraction
       else if (sscanf (parts[i], "nSectors=%d", &clientReq->nSectors) == 1);                    // nSectors extraction      
       else if (sscanf (parts[i], "algo=%d",     &clientReq->algo) == 1);                        // algo extraction
       else if (sscanf (parts[i], "penalty0=%d", &clientReq->penalty0) == 1);                    // penalty0 extraction
@@ -659,7 +655,7 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       }
       else if (g_str_has_prefix (parts[i], "from=")) {
          char *end; const char *value = parts[i]+5;
-         if (!*value || *value < '0' || *value > '9') { g_strfreev(parts); return false; }
+         if (*value < '0' || *value > '9') { g_strfreev(parts); return false; }
          unsigned long long n = strtoull (value, &end, 10);
          if (*end || n > 100000000ULL) { g_strfreev(parts); return false; }
          clientReq->trackFrom = (size_t)n;
@@ -684,8 +680,6 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (g_str_has_prefix (parts[i], "onlyUV=false")) clientReq->onlyUV = false;          // Default false
       else if (g_str_has_prefix (parts[i], "isoc=true")) clientReq->isoc = true;                // Default false
       else if (g_str_has_prefix (parts[i], "isoc=false")) clientReq->isoc = false;              // Default false
-      else if (g_str_has_prefix (parts[i], "isodesc=true")) clientReq->isoDesc = true;          // Default false
-      else if (g_str_has_prefix (parts[i], "isodesc=false")) clientReq->isoDesc = false;        // Default false
       else if (g_str_has_prefix (parts[i], "forbid=true")) clientReq->forbid = true;            // Default false
       else if (g_str_has_prefix (parts[i], "forbid=false")) clientReq->forbid = false;          // Default false
       else if (g_str_has_prefix (parts[i], "withWaves=true")) clientReq->withWaves = true;      // Default false
@@ -900,13 +894,14 @@ void infoCoordToJson (double lat, double lon, ClientRequest *clientReq, char *re
    char *gribVRoldBaseName = par.VR ? g_path_get_basename(gribVRoldFileName) : g_strdup("");
 
    snprintf (res, maxLen, "{\n"
+      "  \"lat\": %lf, \"lon\": %lf,\n" 
       "  \"isSea\": %s,\n  \"isSeaTolerant\": %s,\n  \"inWind\": %s,\n  \"inCurrent\": %s,\n"
       "  \"epochStart\": %ld,\n  \"epochGribStart\": %ld,\n  \"epochEnd\": %ld,\n  \"timesStep\": %d,\n"
       "  \"VR\": %s,\n  \"alphaVR\": %.2lf,\n"
       "  \"grib\": \"%s\",\n  \"gribVRold\": \"%s\",\n"
       "  \"comment\": \"[u, v, g, w, ucurr, vcurr, twd, tws]\",\n"
       "  \"meteoArray\": [\n", 
-      sea ? "true" : "false", seaTolerant ? "true": "false", wind ? "true": "false", current ? "true": "false", 
+      lat, lon, sea ? "true" : "false", seaTolerant ? "true": "false", wind ? "true": "false", current ? "true": "false", 
       epochStart, epochGribStart, epochStart + (long) ((durationInHours - 1) * 3600.0), timeStep,
       par.VR ? "true" : "false", par.VR ? par.alphaVR : 0.0,
       gribBaseName, gribVRoldBaseName); 
@@ -932,20 +927,31 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    char directory [MAX_SIZE_DIR_NAME];
    checkMessage  [0] = '\0';
    // printf ("startInfo after: %s, startTime: %lf\n", asctime (&startInfo), par.startTimeInHours);
-   if (clientReq->nBoats == 0) {
-      snprintf (checkMessage, maxLen, "1: No boats");
+   if (!clientReq->hasBoat) {
+      snprintf (checkMessage, maxLen, "1: No boat");
       return false;
    }
    if (clientReq->nWp == 0  && clientReq->type == REQ_ROUTING) {
       snprintf (checkMessage, maxLen, "1bis: no Waypoints");
       return false;
    }
+
+   if (clientReq->type == REQ_ROUTING) {
+      if (!validRoutingAlgo(clientReq->algo)) {
+         snprintf(checkMessage, maxLen, "Unsupported routing algorithm %d (allowed: 1, 2, 3, 4, 7, 8)", clientReq->algo);
+         return false;
+      }
+      const long long maxPenalty = (long long) MAX (clientReq->penalty0, clientReq->penalty1) + clientReq->penalty2;
+      if (clientReq->timeStep <= maxPenalty) {
+         snprintf (checkMessage, maxLen,
+            "Time step (%d s) must be greater than maximum maneuver penalty (%lld s)", clientReq->timeStep, maxPenalty);
+         return false;
+      }
+   }
    par.allwaysSea = !clientReq->forbid;
    par.cogStep = MAX (1, clientReq->cogStep);
-   par.rangeCog = clientReq->rangeCog;
-   par.jFactor = clientReq->jFactor; 
-   par.kFactor = clientReq->kFactor;    
-   par.opt = clientReq->algo; 
+   par.cogRange = clientReq->cogRange;
+   par.algo = clientReq->algo; 
    par.nSectors = clientReq->nSectors; 
    par.penalty0 = clientReq->penalty0;  // seconds
    par.penalty1 = clientReq->penalty1;  // seconds 
@@ -1043,28 +1049,21 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    printf ("Start Time in Hours after Grib: %.2lf\n", par.startTimeInHours);
    char *gribBaseName = g_path_get_basename (par.gribFileName);
 
-   competitors.n = clientReq->nBoats;
-   for (int i = 0; i < clientReq->nBoats; i += 1) {
-      if (! par.allwaysSea && ! isSeaTolerant (tIsSea,  clientReq -> boats [i].lat,  clientReq -> boats [i].lon)) {
-         snprintf (checkMessage, maxLen, 
-            "5: Competitor not in sea., name: %s, lat: %.6lf, lon: %.6lf",
-            clientReq -> boats [i].name, clientReq -> boats [i].lat, clientReq -> boats [i].lon);
-         free (gribBaseName);         
-         return false;
-      }
-      if (! isInZone (clientReq -> boats [i].lat, clientReq -> boats [i].lon, &zone) && (par.constWindTws == 0)) { 
-         snprintf (checkMessage, maxLen, 
-            "6: Competitor not in Grib wind zone., grib: %s, bottomLat: %.2lf, leftLon: %.2lf, topLat: %.2lf, rightLon: %.2lf",
-            gribBaseName, zone.latMin, zone.lonLeft, zone.latMax, zone.lonRight);
-         free (gribBaseName);
-         return false;
-      }
-      strlcpy (competitors.t [i].name, clientReq -> boats [i].name, MAX_SIZE_NAME);
-      printf ("competitor name: %s\n", competitors.t [i].name);
-      competitors.t [i].lat = clientReq -> boats [i].lat;
-      competitors.t [i].lon = clientReq -> boats [i].lon;
+   if (!par.allwaysSea && !isSeaTolerant(tIsSea, clientReq->boat.lat, clientReq->boat.lon)) {
+      snprintf(checkMessage, maxLen,
+         "5: Competitor not in sea., name: %s, lat: %.6lf, lon: %.6lf",
+         clientReq->boat.name, clientReq->boat.lat, clientReq->boat.lon);
+      free(gribBaseName);
+      return false;
    }
- 
+   if (!isInZone(clientReq->boat.lat, clientReq->boat.lon, &zone) && par.constWindTws == 0.0) {
+      snprintf(checkMessage, maxLen,
+         "6: Competitor not in Grib wind zone., grib: %s, bottomLat: %.2lf, leftLon: %.2lf, topLat: %.2lf, rightLon: %.2lf",
+         gribBaseName, zone.latMin, zone.lonLeft, zone.latMax, zone.lonRight);
+      free(gribBaseName);
+      return false;
+   }
+
    for (int i = 0; i < clientReq->nWp; i += 1) {
       if (! par.allwaysSea && ! isSeaTolerant (tIsSea, clientReq->wp [i].lat, clientReq->wp [i].lon)) {
          snprintf (checkMessage, maxLen, 
@@ -1085,7 +1084,7 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
       wayPoints.t[i].lat = clientReq->wp [i].lat; 
       wayPoints.t[i].lon = clientReq->wp [i].lon; 
    }
-   wayPoints.n = clientReq->nWp - 1;
+   wayPoints.n = MAX(0, clientReq->nWp - 1);
    
    if ((par.constWindTws == 0.0) && ((par.startTimeInHours < 0) || (par.startTimeInHours > zone.timeStamp [zone.nTimeStamp -1]))) {
          snprintf (checkMessage, maxLen, "9: start Time not in Grib time window");
@@ -1099,11 +1098,14 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    }
 
    par.tStep = clientReq->timeStep / 3600.0;
-   par.pOr.lat = clientReq->boats [0].lat;
-   par.pOr.lon = clientReq->boats [0].lon;
+   strlcpy(par.boatName, clientReq->boat.name, sizeof par.boatName);
+   par.pOr.lat = clientReq->boat.lat;
+   par.pOr.lon = clientReq->boat.lon;
    par.pOr.amure = clientReq->initialAmure;
-   par.pDest.lat = clientReq->wp [clientReq->nWp-1].lat;
-   par.pDest.lon = clientReq->wp [clientReq->nWp-1].lon;
+   if (clientReq->nWp > 0) {
+      par.pDest.lat = clientReq->wp [clientReq->nWp-1].lat;
+      par.pDest.lon = clientReq->wp [clientReq->nWp-1].lon;
+   }
    free (gribBaseName);
    return true;
 }
@@ -1124,7 +1126,6 @@ static double approxSegmentLengthNm(double lat0, double lon0, double lat1, doubl
    const double latMidRad = ((lat0 + lat1) * 0.5) * DEG_TO_RAD;
    const double dlatNm = dlatDeg * 60.0;
    const double dlonNm = dlonDeg * 60.0 * cos(latMidRad);
-
    return hypot(dlatNm, dlonNm);
 }
 /*!
@@ -1205,52 +1206,10 @@ static int checkRoute(const SailRoute *route) {
    return -1;
 }
 
-/*! generate json description of isochrones. Concatenate it to res 
-static char *oldIsochronesToStrCatJson (char *res, size_t maxLen) {
-   Pp pt;
-   char str [10000];
-   int index;
-   char *savePt = res + strlen (res);
-   strlcat (res, ",\n\"_isoc\": [\n", maxLen);
-   Pp *newIsoc = NULL; // array of points
-   if ((newIsoc = malloc (MAX_SIZE_ISOC_OPT * sizeof(Pp))) == NULL) {
-      fprintf (stderr, "In isochronesToStrJson: error in memory newIsoc allocation\n");
-      return NULL;
-   }
-   
-   for (int i = 0; i < nIsoc; i += 1) {
-      strlcat (res, "  [\n", maxLen);
-      index = (isoDesc [i].size <= 1) ?  0 : isoDesc [i].first;
-      for (int j = 0; j < isoDesc [i].size; j++) {
-         newIsoc [j] = isocArray [i * MAX_SIZE_ISOC_OPT + index];
-         index += 1;
-         if (index == isoDesc [i].size) index = 0;
-      }
-      const int max = isoDesc [i].size;
-      for (int k = 0; k < max; k++) {
-         pt = newIsoc [k];
-         snprintf (str, sizeof str, "    [%.6lf, %.6lf, %d, %d, %d]%s\n", 
-            pt.lat, pt.lon, pt.id, pt.father, k, (k < max - 1) ? ","  : ""); 
-         strlcat (res, str, maxLen);
-      }
-      snprintf (str, sizeof str,  "  ]%s\n", (i < nIsoc -1) ? "," : ""); // no comma for last value 
-      strlcat (res, str, maxLen);
-   }
-   if (strlen (res) >= (maxLen - sizeof str - 2)) {// too big
-      res = savePt;
-      *res = '\0';
-      strlcat (res, ",\n\"_Warning_1\": \"No isochrone sent because too big!\"\n", maxLen); // no isochrone if too big !
-   }
-   else strlcat (res, "]", maxLen); 
-   free (newIsoc);
-   return res;
-}
-*/
-
 /*! Generate JSON description of isochrones.
  *  Concatenate it to res.
  */
-static char *isochronesToStrCatJson(char *res, size_t maxLen) {
+static char *isochronesToStrCatJson(char *res, size_t maxLen, bool forwardOnly) {
     const size_t initialLen = strnlen(res, maxLen);
     if (initialLen >= maxLen) return NULL;
     size_t pos = initialLen;
@@ -1273,24 +1232,80 @@ static char *isochronesToStrCatJson(char *res, size_t maxLen) {
         pos += (size_t)n;                                  \
     } while (0)
 
+    const double axis = directCap(par.pOr.lat, par.pOr.lon, par.pDest.lat, par.pDest.lon);
     APPEND_JSON(",\n\"_isoc\": [\n");
     for (int i = 0; i < nIsoc; i++) {
         APPEND_JSON("  [\n");
-        const int max = isoDesc[i].size;
+        const int max = isocSize[i];
         if (max < 0 || max > MAX_SIZE_ISOC_OPT) goto too_big;
-        int index = (max <= 1) ? 0 : isoDesc[i].first;
-        if (index < 0 || (max > 0 && index >= max)) goto too_big;
 
-        for (int j = 0; j < max; j++) {
-            newIsoc[j] = isocArray[(size_t)i * MAX_SIZE_ISOC_OPT + index];
-            index++;
-            if (index == max) index = 0;
+        const Pp *src = &isocArray[(size_t)i * MAX_SIZE_ISOC_OPT];
+        int nDisplay = max;
+        int first = 0;
+        const Pp *display = src;
+
+        // The first isochrone is already in cap generation order.
+        if (i > 0) {
+            int best[MAX_N_SECTORS];
+
+            // Select the best point in each sector
+            for (int s = 0; s < par.nSectors; s++)
+                best[s] = -1;
+
+            for (int j = 0; j < max; j++) {
+                // Hide points behind the origin for display only.
+                if (forwardOnly) {
+                    const double cap = orthoCap(par.pOr.lat, par.pOr.lon, src[j].lat, src[j].lon);
+                    if (cos(DEG_TO_RAD * (cap - axis)) < -1e-12) continue;
+                }
+                const int s = src[j].sector;
+                if (s < 0 || s >= par.nSectors) continue;
+
+                if (best[s] < 0 || src[j].score > src[best[s]].score)
+                    best[s] = j;
+            }
+
+            // Build display isochrone in sector order
+            nDisplay = 0;
+            for (int s = 0; s < par.nSectors; s++) {
+                if (best[s] >= 0)
+                    newIsoc[nDisplay++] = src[best[s]];
+            }
+
+            // Preserve single-point isochrones
+            if (max == 1 && !forwardOnly) {
+                newIsoc[0] = src[0];
+                nDisplay = 1;
+            }
+
+            // Find largest gap for angular sectors
+            first = 0;
+            if (par.algo != 7 && par.algo != 8 && nDisplay > 1) {
+                double maxDist = -1.0;
+
+                for (int j = 0; j < nDisplay; j++) {
+                    const int next = (j + 1) % nDisplay;
+                    const double d = orthoDist(
+                        newIsoc[j].lat, newIsoc[j].lon,
+                        newIsoc[next].lat, newIsoc[next].lon);
+
+                    if (d > maxDist) {
+                        maxDist = d;
+                        first = next;
+                    }
+                }
+            }
+
+            display = newIsoc;
         }
 
-        for (int k = 0; k < max; k++) {
-            const Pp *pt = &newIsoc[k];
-            APPEND_JSON("    [%.6lf, %.6lf, %d, %d, %d]%s\n", pt->lat, pt->lon, pt->id, pt->father, k, (k < max - 1) ? "," : "");
-        }
+        // Serialize display isochrone
+        for (int k = 0; k < nDisplay; k++) {
+            const Pp *pt = &display[(first + k) % nDisplay];
+
+            APPEND_JSON("    [%.6lf, %.6lf, %" PRId64 ", %" PRId64 ", %d, %d]%s\n",
+               pt->lat, pt->lon, pt->id, pt->father, k, pt->amure, (k < nDisplay - 1) ? "," : "");
+        }   
         APPEND_JSON("  ]%s\n", (i < nIsoc - 1) ? "," : "");
     }
 
@@ -1309,50 +1324,23 @@ too_big:
     return res;
 }
 
-/*! generate json description of isochrones decriptor. Conatenate te description to res */
-static char *isoDescToStrCatJson (char *res, size_t maxLen) {
-   char str [10000];
-   char *savePt = res + strlen (res);
-   strlcat (res, ",\n\"_isodesc\": [\n", maxLen);
-
-   for (int i = 0; i < nIsoc; i++) {
-      //double distance = isoDesc [i].distance;
-      //if (distance >= DBL_MAX) distance = -1;
-      snprintf (str, sizeof str, "  [%d, %d, %d, %d, %d, %.2lf, %.2lf, %.6lf, %.6lf]%s\n",
-         i, isoDesc [i].toIndexWp, isoDesc[i].size, isoDesc[i].first, isoDesc[i].closest, 
-         isoDesc[i].bestVmc, isoDesc[i].biggestOrthoVmc, 
-         isoDesc [i].focalLat, 
-         isoDesc [i].focalLon,
-         (i < nIsoc - 1) ? "," : "");
-      strlcat (res, str, maxLen);
-   }
-   if (strlen (res) >= (maxLen - sizeof str - 2)) {// too big
-      res = savePt;
-      *res = '\0';
-      strlcat (res, ",\n\"_Warning_2\": \"No isoDesc sent because too big!\"\n", maxLen); // no isochrone if too big !
-   }
-   else strlcat (res, "]", maxLen); 
-   return res;
-}
-
 /*! generate json description of track boats 
  * note: no boat Key if boat name is "noname" 
  */
-char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t maxLen) {
+char  *routeToJson (SailRoute *route, bool isoc, char *res, size_t maxLen) {
    char str [MAX_SIZE_MESS] = "";
    char boatKey [MAX_SIZE_LINE] = "";
-   double twa = 0.0, cog = 0.0, twd = 0.0;
+   double twa, cog, twd;
    int nSeg = -1; // for checkRoute
    if (route->n <= 0) return NULL;
 
-   int iComp = (route->competitorIndex < 0) ? 0 : route->competitorIndex;
    char *gribBaseName = g_path_get_basename (par.gribFileName);
    char *gribVRoldBaseName = par.VR ? g_path_get_basename(gribVRoldFileName) : g_strdup("");
    char *gribCurrentBaseName = g_path_get_basename (par.currentGribFileName);
    char *polarBaseName = g_path_get_basename (par.polarFileName);
    char *wavePolarBaseName = g_path_get_basename (par.wavePolFileName);
-   const bool hasBoatKey = (strcmp (competitors.t[iComp].name, "noname") != 0);
-   snprintf (boatKey, sizeof boatKey, "\"%s\": {\n", competitors.t[iComp].name); 
+   const bool hasBoatKey = par.boatName[0] && strcmp(par.boatName, "noname") != 0;
+   snprintf (boatKey, sizeof boatKey, "\"%s\": {\n", par.boatName); 
  
    snprintf (res, maxLen, 
       "{\n" 
@@ -1375,7 +1363,7 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       route->ret,
       route->isocTimeStep * 3600,
       route->calculationTime,
-      par.opt,
+      par.algo,
       (route->destinationReached) ? "true" : "false",
       route->distToDest,
       route->lastPointInfo
@@ -1397,7 +1385,7 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       "  \"alphaVR\": %.4f,\n"
       "  \"gribVRold\": \"%s\",\n" 
       "  \"currentGrib\": \"%s\",\n"
-      "  \"comment\": \"[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father, fromVMG]\",\n" 
+      "  \"comment\": \"[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father]\",\n" 
       "  \"track\": [\n",
       route->lastStepDuration * 3600.0,
       route->motorDist, route->tribordDist, route->babordDist,
@@ -1419,8 +1407,8 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
 
    for (int i = 0; i < route->n; i++) {
       if (route->t[i].sog > LIMIT_SOG)
-         fprintf (stderr, "In routeToJson sog > LIMIT_SOG, lat = %.6lf, lon = %.6lf, sog = %.6lf, od = %.6lf; ld = %.6lf\n",
-            route->t[i].lat, route->t[i].lon, route->t[i].sog, route->t[i].od, route->t[i].ld);
+         fprintf (stderr, "In routeToJson sog > LIMIT_SOG, lat = %.6lf, lon = %.6lf, sog = %.6lf, od = %.6lf\n",
+            route->t[i].lat, route->t[i].lon, route->t[i].sog, route->t[i].od);
 
       twa = fTwa (route->t[i].lCap, route->t[i].twd);
       cog = norm360(route->t [i].oCap);
@@ -1434,7 +1422,7 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
       else snprintf(strStamina, sizeof strStamina, "null");
 
       snprintf (str, sizeof str, 
-         "    [%d, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %s, \"%s\", %s, %d, %d, %s]%s\n",
+         "    [%d, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %.6f, %s, \"%s\", %s, %" PRId64 ", %" PRId64 "]%s\n",
          route->t[i].toIndexWp,
          route->t[i].lat, route->t[i].lon,
          route->t[i].time * 3600.0,
@@ -1445,7 +1433,6 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
          strStamina, 
          fSailName(route->t[i].sail), (route->t[i].motor) ? "true" : "false",
          route->t[i].id, route->t[i].father,
-         route->t[i].fromVMG ? "true" : "false",
          (i < route-> n - 1) ? "," :""
       );
       strlcat (res, str, maxLen);
@@ -1461,11 +1448,8 @@ char  *routeToJson (SailRoute *route, bool isoc, bool isoDesc, char *res, size_t
          nSeg, route->t[nSeg].lat, route->t[nSeg].lon, route->t[nSeg + 1].lat, route->t[nSeg + 1].lon);
       strlcat (res, str, maxLen);
    }
-   if (isoDesc) {
-      isoDescToStrCatJson (res, maxLen - 2);    // concat in res des descriptors
-   }
    if (isoc) {
-      isochronesToStrCatJson (res, maxLen - 2); // concat in res the isochrones
+      isochronesToStrCatJson (res, maxLen - 2, route->nWayPoints == 0); // concat in res the isochrones
    }
    strlcat (res, "\n}\n", maxLen);
    return res;

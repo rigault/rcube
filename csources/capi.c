@@ -22,32 +22,17 @@
 
 char parameterFileName [MAX_SIZE_FILE_NAME];
 
-static int g_inited = 0;
+static bool g_inited = false;
 
+/*! Initialize the offline engine. Calls must be serialized: the engine uses globals. */
 bool rcube_init(const char *paramRelOrAbs) {
-    if (g_inited) return true;
-    if (!paramRelOrAbs) return false;
-    bool ok = initContext(paramRelOrAbs, "");
-    if (ok) g_inited = 1;
-    return ok;
+   if (g_inited) return true;
+   if (!paramRelOrAbs || !*paramRelOrAbs || strlen(paramRelOrAbs) >= sizeof parameterFileName)
+      return false;
+   strlcpy (parameterFileName, paramRelOrAbs, sizeof parameterFileName);
+   g_inited = initContext (parameterFileName, "");
+   return g_inited;
 }
-
-/*
- * ---------------------------------------------------------------------------
- *  Core-ish entrypoints for "routing" that are reusable by an offline client.
- *
- *  Motivation:
- *  - iPhone offline: you will call computeRoutingJsonFromForm("type=1&...", ...)
- *    from a Capacitor native plugin without going through sockets/HTTP.
- *  - Server: keep existing launchAction() flow unchanged.
- *
- *  IMPORTANT:
- *  - routingLaunch() currently reads globals (notably global clientReq).
- *    So these helpers temporarily copy the local request into the global.
- *  - This keeps changes minimal. Later we can refactor routingLaunch() to take
- *    explicit arguments (ClientRequest*, SailRoute*).
- * ---------------------------------------------------------------------------
- */
 
 /*
  * Compute routing JSON from an already decoded ClientRequest.
@@ -58,6 +43,7 @@ bool computeRoutingJsonFromReq(const ClientRequest *reqIn, char *outBuffer, size
 
    if (!reqIn || !outBuffer || maxLen == 0) return false;
 
+   outBuffer[0] = '\0';
    /* Work on a local copy first */
    ClientRequest req = *reqIn;
 
@@ -68,14 +54,14 @@ bool computeRoutingJsonFromReq(const ClientRequest *reqIn, char *outBuffer, size
 
    /* routingLaunch() reads globals => copy local req into global */
    clientReq = req;
-   // competitors.runIndex = 0;
+
    routingLaunch ();
 
    if (route.ret == ROUTING_ERROR) {
       snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "Routing failed");
    }
    else {
-      routeToJson (&route, clientReq.isoc, clientReq.isoDesc, outBuffer, maxLen);
+      routeToJson (&route, clientReq.isoc, outBuffer, maxLen);
    }
    return true;
 }
@@ -114,10 +100,18 @@ static bool gribDump (ClientRequest *req, char *outBuffer, size_t maxLen) {
       snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
       return false;
    }
-   updateWindGrib (req, checkMessage, sizeof checkMessage);
+   if (!updateWindGrib (req, checkMessage, sizeof checkMessage)) {
+      snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", checkMessage);
+      return false;
+   }
    buildInitialOfShortNameList(&zone, str, sizeof str);
-   // strlcpy (str, "uvgw", 5); // ATT ecrase le précédent
+   if (req->onlyUV) strlcpy (str, "uv", sizeof str);
    float *buf = buildUVGWarray(&zone, str, tGribData[WIND], &dataLen); // dataLen in number of float
+   if (!buf || dataLen == 0) {
+      free (buf);
+      snprintf (outBuffer, maxLen, "{\"_Error\": \"Cannot build Grib array\"}\n");
+      return false;
+   }
    char fileName [MAX_SIZE_FILE_NAME]; 
    snprintf (fileName, sizeof fileName, "%s%s.bin", prefix, str);
    printf("✅ Available Binary float array with: Len=%zu, Bytes=%zu, Shortnames=%s, fileName=%s\n\n",
@@ -125,16 +119,20 @@ static bool gribDump (ClientRequest *req, char *outBuffer, size_t maxLen) {
    FILE *f = fopen(fileName, "wb");
    if (!f) {
       perror("fopen");
+      free (buf);
       return false;
    }
    size_t written = fwrite(buf, sizeof(float), dataLen, f);
    if (written != dataLen) {
       perror("fwrite");
       fclose(f);
+      free (buf);
       return false;
    }
-   fclose(f);
+   const int closeRet = fclose(f);
    free(buf);
+   if (closeRet != 0) return false;
+   snprintf (outBuffer, maxLen, "{\"fileName\": \"%s\", \"shortnames\": \"%s\", \"length\": %zu}\n", fileName, str, dataLen);
    return true;
 }
 
@@ -155,6 +153,7 @@ bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t max
    char *strTemp = NULL;
    size_t len = 0;
    if (!formReq || !outBuffer || maxLen == 0) return false;
+   outBuffer[0] = '\0';
    if (!decodeFormReq (formReq, &req)) {
       snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "Bad request");
       return true;
@@ -167,8 +166,8 @@ bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t max
       resp = computeRoutingJsonFromReq(&req, outBuffer, maxLen);
       break;
    case REQ_COORD:
-      if (req.nBoats > 0) {
-         infoCoordToJson (req.boats [0].lat, req.boats [0].lon, &req, outBuffer, maxLen);
+      if (req.hasBoat) {
+         infoCoordToJson (req.boat.lat, req.boat.lon, &req, outBuffer, maxLen);
       }
       else {
          snprintf (outBuffer, maxLen, "{\"_Error\": \"No Boat\"\n}\n");
@@ -202,7 +201,7 @@ bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t max
       else snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
       break;
    case REQ_DIR:
-      listDirToStrJson (par.workingDir, req.dirName, req.onlyFirst, req.sortByName, NULL, filter, outBuffer, maxLen);
+      listDirToStrJson (par.workingDir, req.dirName, req.onlyFirst, req.sortByName, req.model, filter, outBuffer, maxLen);
       break;
    case REQ_PAR_RAW:
       // yaml style if model = 1
@@ -222,7 +221,8 @@ bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t max
       paramToStrJson (&par, outBuffer, maxLen);
       break;
    case REQ_INIT:
-      if (! initContext (parameterFileName, PATTERN))
+      g_inited = initContext (parameterFileName, PATTERN);
+      if (!g_inited)
          snprintf (outBuffer, maxLen, "{\n  \"_Error\": \"Init failed\"\n}\n");
       else
          snprintf (outBuffer, maxLen, "{\n  \"message\": \"Init done\"\n}\n");
@@ -262,6 +262,7 @@ bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t max
          break;
       }
       if (hasGrib && !(updateWindGrib (&req, outBuffer, maxLen))) break;
+      req.withCurrent = hasCurrentGrib;
       if (hasCurrentGrib && !(updateCurrentGrib (&req, outBuffer, maxLen))) break;
 
       checkGribToStr (hasCurrentGrib, outBuffer, maxLen);
@@ -270,11 +271,20 @@ bool computeRoutingJsonFromForm(const char *formReq, char *outBuffer, size_t max
    case REQ_GRIB_DUMP:
       resp = gribDump (&req, outBuffer, maxLen);
       break;
-   default: fprintf (stderr, "In computeRoutingJsonFromForm, unknown type: %d\n", req.type);
+   case REQ_ANGLE:
+      if (checkParamAndUpdate (&req, errMessage, sizeof errMessage))
+         routeAtAngle (&req, outBuffer, maxLen);
+      else snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", errMessage);
+      break;
+   default:
+      snprintf (outBuffer, maxLen, "{\"_Error\": \"Unknown request type: %d\"}\n", req.type);
+      break;
    }
    return resp;
 }
 
+/* Define RCUBE_NO_MAIN when linking into an iOS application. */
+#ifndef RCUBE_NO_MAIN
 int main (int argc, char *argv[]) {
    char *bigBuffer = NULL;
    const double start = monotonic ();
@@ -284,14 +294,8 @@ int main (int argc, char *argv[]) {
       return EXIT_FAILURE;
    }
    
-   if (argc > 2)
-      strlcpy (parameterFileName, argv [2], sizeof parameterFileName);
-   else 
-      strlcpy (parameterFileName, PARAMETERS_FILE, sizeof parameterFileName);
-
-   if (! initContext (parameterFileName, ""))
+   if (!rcube_init (argc > 2 ? argv[2] : PARAMETERS_FILE))
       return EXIT_FAILURE;
-   // strlcpy (par.workingDir, "/home/rr/routing", sizeof (par.workingDir));
 
    if ((bigBuffer =malloc (BIG_BUFFER_SIZE)) == NULL) {
       fprintf (stderr, "In main, Error: Malloc: %d,", BIG_BUFFER_SIZE);
@@ -301,7 +305,7 @@ int main (int argc, char *argv[]) {
    const double elapsed = monotonic () - start; 
    printf ("✅ Loaded in...: %.2lf seconds.\n\n", elapsed);
    
-   const char *reqStr = "type=1&boat=banane,41.244772222222224,-16.787108333333336;&initialAmure=1&waypoints=41.068888,-17;41.707594,-17.953125&model=GFS&timeStep=7200&polar=pol/class40-2021.json&wavePolar=wavepol/polwave.csv&forbid=false&isoc=false&isodesc=false&withWaves=false&withCurrent=false&xWind=1&maxWind=100&penalty0=180&penalty1=180&penalty2=180&motorSpeed=0&threshold=0&dayEfficiency=1&nightEfficiency=1&cogStep=5&cogRange=90&jFactor=0&kFactor=1&nSectors=720&constWindTws=0&constWindTwd=0&constWave=0&constCurrentS=0&constCurrentD=0";
+   const char *reqStr = "type=1&boat=banane,41.244772222222224,-16.787108333333336;&initialAmure=1&waypoints=41.068888,-17;41.707594,-17.953125&model=GFS&timeStep=7200&polar=pol/class40-2021.json&wavePolar=wavepol/polwave.csv&forbid=false&isoc=false&withWaves=false&withCurrent=false&xWind=1&maxWind=100&penalty0=180&penalty1=180&penalty2=180&motorSpeed=0&threshold=0&dayEfficiency=1&nightEfficiency=1&cogStep=5&cogRange=90&jFactor=0&kFactor=1&nSectors=720&constWindTws=0&constWindTwd=0&constWave=0&constCurrentS=0&constCurrentD=0";
 
    if (argv[1][0] == '-') {
       if (computeRoutingJsonFromForm(reqStr, bigBuffer, BIG_BUFFER_SIZE)) {
@@ -316,3 +320,4 @@ int main (int argc, char *argv[]) {
    free (bigBuffer);
    return EXIT_SUCCESS;
 }
+#endif

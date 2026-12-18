@@ -69,7 +69,7 @@ static size_t writeCallback(void *contents, size_t size, size_t nmemb, void *use
 }
 
 /*! Use curl to download remote directory using Rcube API type=6 */
-bool getRemoteDir(const char *dir, bool onlyFirst, bool sortByName, const char *model, char *out, size_t maxLen) {
+static bool getRemoteDir(const char *dir, bool onlyFirst, bool sortByName, const char *model, char *out, size_t maxLen) {
     if (!dir || !out || maxLen == 0)  return false;
 
     CURL *curl = curl_easy_init();
@@ -107,7 +107,7 @@ bool getRemoteDir(const char *dir, bool onlyFirst, bool sortByName, const char *
 }
 
 /*! Check local and remote grib/currentgrib directories with last file of each model */
-void checkGet (char *res, size_t maxLen) {
+static void checkGet (char *res, size_t maxLen) {
    char outRemote [MAX_SIZE_TEXT_FILE];
    char locFileName [MAX_SIZE_DIR_NAME * 2 + MAX_SIZE_FILE_NAME];
    char remoteFileName [MAX_SIZE_FILE_NAME];
@@ -198,7 +198,7 @@ static bool downloadFile (const char *url, const char *output, size_t *fileSize)
 }
 
 /*! Download last fime with model */
-bool downLoad (const char *model, char *res, size_t maxLen) {
+static bool downLoad (const char *model, char *res, size_t maxLen) {
    char outRemote [MAX_SIZE_TEXT_FILE], remoteFileName [MAX_SIZE_FILE_NAME];
    char dir [MAX_SIZE_DIR_NAME]; 
    char str [MAX_SIZE_LINE];

@@ -456,8 +456,6 @@ static int parseGrib2Message(const uint8_t *buf, size_t len, int wantData,
             mp.haveS6 = 1;
          } else if(mp.s6.indicator == 255){
             mp.s6.bitmap = NULL; mp.s6.bitmapLen = 0; mp.haveS6 = 1;
-         } else if(mp.s6.indicator == 254){
-            return -1; // "previous bitmap" not supported
          } else {
             return -1;
          }
