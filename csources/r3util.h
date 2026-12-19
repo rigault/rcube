@@ -53,7 +53,7 @@ extern time_t gribDateTimeToEpoch (long date, long time);
 extern double getDepartureTimeInHour (struct tm *startUtc);
 extern char   *gribDateTimeToStr (long date, long time, char *str, size_t len);
 extern char   *newDate (long intDate, double myTime, char *res, size_t maxLen);
-extern bool   readParam (const char *fileName, bool defaultDM);
+extern bool   readParam (const char *fileName);
 extern bool   writeParam (const char *fileName, bool header, bool password, bool yaml);
 extern char   *readIsSea (const char *fileName);
 extern void   updateIsSeaWithForbiddenAreas (void);

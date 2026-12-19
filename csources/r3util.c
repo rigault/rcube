@@ -407,7 +407,7 @@ char *latToStr (double lat, int type, char* str, size_t maxLen) {
       return str;
    }
    switch (type) {
-   case BASIC: snprintf (str, maxLen, "%.2lf°", lat); break;
+   case BASIC: snprintf (str, maxLen, "%.6lf", lat); break;
    case DD: snprintf (str, maxLen, "%06.2lf°%c", fabs (lat), c); break;
    case DM: snprintf (str, maxLen, "%02d°%05.2lf'%c", (int) fabs (lat), fabs(mn), c); break;
    case DMS: 
@@ -429,7 +429,7 @@ char *lonToStr (double lon, int type, char *str, size_t maxLen) {
       return str;
    }
    switch (type) {
-   case BASIC: snprintf (str, maxLen, "%.2lf°", lon); break;
+   case BASIC: snprintf (str, maxLen, "%.6lf", lon); break;
    case DD: snprintf (str, maxLen, "%06.2lf°%c", fabs (lon), c); break;
    case DM: snprintf (str, maxLen, "%03d°%05.2lf'%c", (int) fabs (lon), fabs(mn), c); break;
    case DMS:
@@ -569,7 +569,7 @@ static bool obsoleteParam (const char *line) {
 }
 
 /*! read parameter file and build par struct */
-bool readParam (const char *fileName, bool defaultDM) {
+bool readParam (const char *fileName) {
    bool inWp = false, inForbidZone = false, inLegacyBoatList = false, inNmea = false, inOldShpList = false;
    bool legacyBoatFound = false;
    Point legacyOrigin = {0};
@@ -590,7 +590,7 @@ bool readParam (const char *fileName, bool defaultDM) {
    par.dayEfficiency = 1;
    par.nightEfficiency = 1;
    par.nSectors = MAX_N_SECTORS;
-   par.dispDms = defaultDM ? DM : BASIC;
+   par.dispDms = BASIC;
    par.xWind = 1.0;
    par.maxWind = 50.0;
    par.staminaVR = 100.0;
@@ -825,7 +825,7 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    fprintfNoNull (f, "CGRIB:            %s\n", par.gribFileName);
    fprintf (f, "MOST_RECENT_GRIB: %d\n", par.mostRecentGrib);
    fprintf (f, "VR_STAMINA:       %.2lf\n", par.staminaVR);      
-   fprintf (f, "VR:               %.2d\n", par.VR);
+   fprintf (f, "VR:               %d\n", par.VR);
    fprintf (f, "VR_ALPHA:         %.2lf\n", par.alphaVR);
    fprintf (f, "START_TIME:       %.2lf\n", par.startTimeInHours);
    fprintf (f, "T_STEP:           %.2lf\n", par.tStep);

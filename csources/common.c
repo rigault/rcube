@@ -56,7 +56,6 @@ void buildInitialOfShortNameList (const Zone *zone, char *str, size_t len) {
    str[i] = '\0';
 }
 
-
 /*! Decode GFS_YYYYMMDD_HHZ_NNN.grb */
 static bool decodeGfsName(const char *name, time_t *cycle, int *step) {
     int year, month, day, hour, forecast;
@@ -247,7 +246,7 @@ bool initContext (const char *parameterFileName, const char *pattern) {
       fprintf (stderr, "In main, Error: setlocale failed");
       return false;
    }
-   if (! readParam (parameterFileName, false)) {
+   if (! readParam (parameterFileName)) {
       fprintf (stderr, "In initContext, Error readParam: %s\n", parameterFileName);
       return false;
    }
@@ -1351,7 +1350,7 @@ char  *routeToJson (SailRoute *route, bool isoc, char *res, size_t maxLen) {
       "  \"routingRet\": %d,\n"
       "  \"isocTimeStep\": %.2lf,\n"
       "  \"calculationTime\": %.4lf,\n"
-      "  \"opt\": %d,\n"
+      "  \"algo\": %d,\n"
       "  \"destinationReached\": %s,\n" 
       "  \"distToDest\": %.2lf,\n"
       "  \"lastPointInfo\": %s,\n"      

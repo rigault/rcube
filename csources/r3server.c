@@ -93,9 +93,7 @@ struct uploadStatus {
  */
 static char *normalizeNewlines(const char *in){
     if (!in) return NULL;
-
     size_t out_len = 0;
-
     // 1st pass: compute output size
     for (size_t i = 0; in[i] != '\0'; ) {
         if (in[i] == '\r') {
@@ -112,7 +110,6 @@ static char *normalizeNewlines(const char *in){
             i += 1;
         }
     }
-
     char *out = (char *)malloc(out_len + 1);
     if (!out) return NULL;
 
@@ -156,11 +153,8 @@ static bool smtpSend (const char *toAddress, const char *object, const char *mes
    CURL *curl;
    CURLcode res;
    struct curl_slist *recipients = NULL;
-
    char *normalizedMessage = normalizeNewlines(message);
-   if (! normalizedMessage) {
-      return false;
-   }
+   if (! normalizedMessage) return false;
 
    // email content building
    size_t payload_size = strlen(toAddress) + strlen(par.smtpUserName) + strlen(object) + strlen(normalizedMessage) + 256;
@@ -170,7 +164,6 @@ static bool smtpSend (const char *toAddress, const char *object, const char *mes
       free(normalizedMessage);
       return false;
    }
-
    snprintf(payload, payload_size,
          "To: %s\r\n"
          "From: %s\r\n"
@@ -178,11 +171,8 @@ static bool smtpSend (const char *toAddress, const char *object, const char *mes
          "\r\n"
          "%s\r\n",
          toAddress, par.smtpUserName, object, normalizedMessage);
-
    free(normalizedMessage);
-
    struct uploadStatus upload_ctx = {payload, strlen(payload)};
-
    // CURL init
    curl = curl_easy_init();
    if (!curl) {
@@ -190,9 +180,7 @@ static bool smtpSend (const char *toAddress, const char *object, const char *mes
        free (payload);
        return false;
    }
-
    // curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L); // debug
-
    // CURL Configuration for SMTP with SSL/TLS
    curl_easy_setopt (curl, CURLOPT_URL, par.smtpServer);
    curl_easy_setopt (curl, CURLOPT_USERNAME, par.smtpUserName);
@@ -221,12 +209,10 @@ static bool smtpSend (const char *toAddress, const char *object, const char *mes
    } else {
        printf ("In smtpSend: email sent to: %s object: %s body: %s\n", toAddress, object, message);
    }
-
    // cleaning
    curl_slist_free_all (recipients);
    curl_easy_cleanup (curl);
    free (payload);
-
    return res == CURLE_OK;
 }
 
@@ -561,7 +547,6 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       break;
    case REQ_ROUTING:
       if (checkParamAndUpdate (clientReq, checkMessage, sizeof checkMessage)) {
-
          routingLaunch ();
          if (route.ret == ROUTING_ERROR) {
             snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "Routing failed");
