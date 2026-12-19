@@ -27,8 +27,7 @@ async function getEstimatedAlphaVR() {
             /^GFS_\d{8}_(00|06|12|18)Z_\d+\.grb$/.test(f[0]) &&
             Number(f[1]) > 0
          )
-         .sort((a, b) => b[0].localeCompare(a[0]))
-         [0]?.[0];
+         .sort((a, b) => b[0].localeCompare(a[0]))[0]?.[0];
 
       if (!lastGFS) throw new Error("No GFS file available");
 
@@ -63,7 +62,11 @@ function estimateAlphaVR(gribFileName, now = new Date()) {
  * Specific for Virtual Regatta
  */
 async function launchVR() {
-   const estimatedAlpha = await getEstimatedAlphaVR();
+   const [estimatedAlpha, polarLists] = await Promise.all([
+      getEstimatedAlphaVR(),
+      getRoutingPolarLists(false)
+   ]);
+   if (!polarLists) return;
    const boatNames = competitors.map(c => c.name);
 
    // Accept Date objects, strings and timestamps
@@ -79,7 +82,7 @@ async function launchVR() {
    };
 
    const defaults = {
-      isoStep: 900,
+      isoStep: DEFAULT_TIME_STEP,
       iBoat: 1,
       forbid: true,
       isoc: true,
@@ -90,7 +93,7 @@ async function launchVR() {
 
    const current = {
       startTimeStr: localDateTime(routeParam.startTime || new Date()),
-      isoStep: routeParam.isoStep ?? defaults.isoStep,
+      isoStep: launchTimeStep(routeParam.isoStep),
       iBoat: routeParam.iBoat ?? defaults.iBoat,
       forbid: routeParam.forbid ?? defaults.forbid,
       isoc: routeParam.isoc ?? defaults.isoc,
@@ -149,6 +152,8 @@ async function launchVR() {
          <select id="vr-boatSelect">
             ${boatOptions}
          </select>
+
+         ${routingPolarFields("vr", polarLists)}
 
          <label for="vr-forbidZones">Forbid Zones:</label>
          <div>
@@ -249,6 +254,7 @@ async function launchVR() {
          el("vr-resetBtn").addEventListener("click", () => {
             el("vr-startTime").value = localDateTime();
             el("vr-isoStep").value = String(defaults.isoStep);
+            resetRoutingPolarFields("vr", false);
             el("vr-boatSelect").value = String(defaults.iBoat);
             el("vr-forbidZones").checked = defaults.forbid;
             el("vr-isoc").checked = defaults.isoc;
@@ -311,6 +317,10 @@ async function launchVR() {
                );
                return;
             }
+
+            const selectedPolars = readRoutingPolarFields("vr", false);
+            if (!selectedPolars) return;
+            setRoutingPolars(selectedPolars.polar);
 
             // Common routing parameters
             routeParam.startTime = startTime;

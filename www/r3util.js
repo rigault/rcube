@@ -1,30 +1,124 @@
 /**
  * Automatically add authentication to Rcube API requests.
  */
-const originalFetch = window.fetch.bind (window);
+const originalFetch = window.fetch.bind(window);
+
+// Keep the existing restriction: Basic credentials are sent only to Rcube HTTPS.
+function usesRcubeAuthentication(url = apiUrl) {
+   const target = new URL(url, document.baseURI);
+   return target.protocol === "https:" && target.hostname === "rcube.ddns.net";
+}
+
+function hasNamedCredentials(user, pass) {
+   return Boolean(user && user !== "anonymous" && pass);
+}
+
+function rcubeAuthHeaders(headers, user, pass) {
+   const result = new Headers(headers);
+   result.delete("Authorization");
+   if (hasNamedCredentials(user, pass)) {
+      // Encode the actual UTF-8 bytes, like curl on a UTF-8 terminal.
+      const bytes = new TextEncoder().encode(`${user}:${pass}`);
+      const encoded = btoa(String.fromCharCode(...bytes));
+      result.set("Authorization", `Basic ${encoded}`);
+   }
+   return result;
+}
 
 window.fetch = function (url, options = {}) {
-   if (typeof url === "string" && url === apiUrl) {
-      const target = new URL (url, document.baseURI);
+   if (typeof url === "string" && url === apiUrl && usesRcubeAuthentication(url)) {
+      options = {
+         ...options,
+         headers: rcubeAuthHeaders(options.headers, userId, password),
+         credentials: "omit", // do not reuse cached browser-managed Basic credentials
+         redirect: "error"
+      };
+   }
+   return originalFetch(url, options);
+};
 
-      if (target.protocol === "https:" &&
-          target.hostname === "rcube.ddns.net" &&
-          userId !== "" && userId !== "anonymous") {
+/**
+ * Sign-in status is based on the server's reported authorization level (REQ.TEST).
+ * Level 0 is guest, including an invalid password silently mapped to anonymous by nginx.
+ */
+let authStatusGeneration = 0;
 
-         const headers = new Headers (options.headers);
-         headers.set ("Authorization",
-            `Basic ${btoa (`${userId}:${password}`)}`);
+function updateAuthIndicator(state, name = "") {
+   const button = document.getElementById("cadenas");
+   if (!button) return;
+   const status = {
+      guest: ["Guest", "Guest — click to sign in", "fa-lock"],
+      checking: ["Checking…", "Checking sign-in status", "fa-spinner"],
+      signedIn: [name || "Signed in", `Signed in as ${name} — click to manage sign-in`, "fa-lock-open"],
+      local: ["Local", "Local — no HTTP Basic authentication", "fa-lock-open"],
+      unknown: ["Unknown", "Sign-in status could not be verified — click to retry", "fa-question-circle"]
+   }[state];
 
-         options = {
-            ...options,
-            headers,
-            redirect: "error"
-         };
-      }
+   button.dataset.authState = state;
+   button.title = status[1];
+   button.setAttribute("aria-label", status[1]);
+   const label = document.getElementById("authLabel");
+   const icon = document.getElementById("authIcon");
+   if (label) label.textContent = status[0];
+   if (icon) icon.className = `fas ${status[2]}`;
+}
+
+async function probeAuthorizationLevel(user, pass) {
+   if (!usesRcubeAuthentication())
+      throw new Error("Authentication is not enabled for this API URL");
+
+   // Verify candidate credentials without changing the credentials of other requests.
+   const controller = new AbortController();
+   const timeout = setTimeout(() => controller.abort(), 10000);
+   try {
+      const response = await originalFetch(apiUrl, {
+         method: "POST",
+         headers: rcubeAuthHeaders(
+            {"Content-Type": "application/x-www-form-urlencoded"}, user, pass),
+         body: `type=${REQ.TEST}`,
+         cache: "no-store",
+         credentials: "omit",
+         redirect: "error",
+         signal: controller.signal
+      });
+      if (response.status === 401) return 0;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const rawLevel = data["Authorization-Level"];
+      const level = Number(rawLevel);
+      if (!["number", "string"].includes(typeof rawLevel) ||
+          String(rawLevel).trim() === "" || !Number.isInteger(level) || level < 0)
+         throw new Error("Invalid authorization level");
+      return level;
+   } finally {
+      clearTimeout(timeout);
+   }
+}
+
+async function refreshAuthIndicator() {
+   const generation = ++authStatusGeneration;
+   if (!usesRcubeAuthentication()) {
+      updateAuthIndicator("local");
+      return;
+   }
+   const user = userId;
+   const pass = password;
+   if (!hasNamedCredentials(user, pass)) {
+      updateAuthIndicator("guest");
+      return;
    }
 
-   return originalFetch (url, options);
-};
+   updateAuthIndicator("checking");
+   try {
+      const level = await probeAuthorizationLevel(user, pass);
+      if (generation === authStatusGeneration)
+         updateAuthIndicator(level > 0 ? "signedIn" : "guest", user);
+   } catch (error) {
+      if (generation === authStatusGeneration)
+         updateAuthIndicator("unknown");
+      console.warn("Unable to verify sign-in status:", error.message);
+   }
+}
 
 /**
  * Set DMS Degree Minute Second Display style
@@ -599,94 +693,70 @@ function meteoGram(lat, lon, data) {
  * SweetAlert2 prompt for credentials
  */
 async function promptForCreds() {
-   // simple HTML escape for values put into attributes
-   const html = `
-      <form> 
-      <input id="swal-user" class="swal2-input" placeholder="User ID" autocomplete="${userId}" value="${esc(userId)}">
-      <input id="swal-pass" class="swal2-input" type="password" placeholder="Password" autocomplete="${password}" value="${esc(password)}">
-      <!-- <label style="display:flex;align-items:center;gap:.5rem;margin:.25rem 1.25rem 0;">
-         <input id="swal-show" type="checkbox"> Show password
-      </label> -->
-      </form>
-   `;
+   if (!usesRcubeAuthentication()) {
+      await Swal.fire("Sign in", "The local API does not use HTTP Basic authentication.", "info");
+      return "cancelled";
+   }
 
    const res = await Swal.fire({
       title: "Sign in",
-      html,
+      html: `
+         <form>
+            <input id="swal-user" class="swal2-input" placeholder="User ID" autocomplete="username">
+            <input id="swal-pass" class="swal2-input" type="password"
+                   placeholder="Password" autocomplete="current-password">
+         </form>`,
       focusConfirm: false,
       showDenyButton: true,
       showCancelButton: true,
+      showLoaderOnConfirm: true,
+      allowOutsideClick: () => !Swal.isLoading(),
+      allowEscapeKey: () => !Swal.isLoading(),
       confirmButtonText: "Sign in",
       denyButtonText: "Continue as guest",
       cancelButtonText: "Cancel",
       didOpen: () => {
-         const $popup = Swal.getPopup();
-         const $user = $popup.querySelector("#swal-user");
-         const $pass = $popup.querySelector("#swal-pass");
-         $user && $user.focus();
+         const popup = Swal.getPopup();
+         const user = popup.querySelector("#swal-user");
+         user.value = userId === "anonymous" ? "" : userId;
+         (user.value ? popup.querySelector("#swal-pass") : user).focus();
       },
-      preConfirm: () => {
-         const $popup = Swal.getPopup();
-         const user = $popup.querySelector("#swal-user").value.trim();
-         const pass = $popup.querySelector("#swal-pass").value;
-         if (!user || !pass) {
+      preConfirm: async () => {
+         const popup = Swal.getPopup();
+         const user = popup.querySelector("#swal-user").value.trim();
+         const pass = popup.querySelector("#swal-pass").value;
+         if (!hasNamedCredentials(user, pass)) {
             Swal.showValidationMessage("User ID and password are required to sign in.");
             return false;
          }
-         return { user, pass };
+         try {
+            if (await probeAuthorizationLevel(user, pass) === 0) {
+               Swal.showValidationMessage("Sign-in rejected by the server.");
+               return false;
+            }
+         } catch (error) {
+            Swal.showValidationMessage("Unable to verify sign-in. Please try again.");
+            return false;
+         }
+         return {user, pass};
       }
    });
+
    if (res.isConfirmed && res.value) {
+      ++authStatusGeneration;
       userId = res.value.user;
       password = res.value.pass;
+      updateAuthIndicator("signedIn", userId);
       return "signed-in";
    }
    if (res.isDenied) {
+      ++authStatusGeneration;
       userId = "anonymous";
       password = "anonymous";
+      updateAuthIndicator("guest");
       return "guest";
    }
    return "cancelled";
-   // throw new Error("cancelled");
-}
-
-/**
- * Get Grib name from server, fit map in grib bounds and display init Info UNUSED
- */
-function showInitMessage (language = 'fr') {
-   const messages = {
-      fr: {
-         title: "Information",
-         text: `Connexion au serveur réussie. <br>
-Clic droit pour déplacer le bateau et fixer une destination avec ou sans waypoints.<br>
-Menu <b>Route/Launch</b> pour lancer un routage.`,
-         button: "🇬🇧 English"
-      },
-      en: {
-         title: "Information",
-         text: `The server is online.<br>
-Right click to move the boat and to choose a destination with or without waypoints.<br>
-Menu <b>Route/Launch</b> to launch route calculation.`,
-         button: "🇫🇷 Français"
-      }
-   };
-   Swal.fire({
-      title: messages[language].title,
-      html: messages[language].text,
-      icon: "info",
-      showCancelButton: true,
-      confirmButtonText: messages[language].button,
-      cancelButtonText: "OK",
-      //buttonsStyling: false,
-      customClass: {
-         confirmButton: 'swal-init-confirm',
-         cancelButton: 'swal-init-cancel'
-      }
-   }).then((result) => {
-      if (result.isConfirmed) {
-         oldShowInitMessage(language === 'fr' ? 'en' : 'fr');
-      }
-   });
 }
 
 /**
@@ -712,7 +782,6 @@ function getServerInit () {
       gribLimits.rightLon = data.rightLon;
       gribLimits.name = data.grib;
       updateStatusBar ();
-      // showInitMessage ();
       const bounds = [[gribLimits.bottomLat, gribLimits.leftLon],[gribLimits.topLat, gribLimits.rightLon]];
       map.fitBounds(bounds);
       // alert (`bottomLat: ${gribLimits.bottomLat}, leftLon: ${gribLimits.leftLon}, topLat: ${gribLimits.topLat}, rigthtLon: ${gribLimits.rightLon}`);
@@ -734,6 +803,8 @@ function helpInfoHtml(data, full) {
     <strong>© 2025 rene.rigault@wanadoo.fr</strong><br><br>
   `;
 
+  if (!full) return head;
+
   const bodyFull = `
     <strong>Références :</strong><br>
     <a href="https://www.windy.com/" class="swal-links" target="_blank">Windy</a><br>
@@ -746,15 +817,15 @@ function helpInfoHtml(data, full) {
     GRIB old VR Wind Memory: ${data["Memory for GribVrOld"].toLocaleString("fr-FR")}<br>    
     GRIB Current Memory: ${data["Memory for Grib Current"].toLocaleString("fr-FR")}<br>
     API server port: ${data["API server port"]}<br>
-    Memory usage in KB: ${data["Memory usage in KB"].toLocaleString("fr-FR")}<br>
+    Memory usage: ${data["Memory usage in bytes"].toLocaleString("fr-FR")}<br>
     Authorization-Level: ${data["Authorization-Level"]}<br>
     Client IP address: ${data["Client IP Address"]}<br>
     User Agent: ${data["User Agent"]}<br>
     Compilation-date: ${data["Compilation-date"]}<br>
-    Client side Windy model: ${window.Map && store ? store.get('product') : "NA"}
+    Client side Windy model: ${typeof store !== "undefined" && store && typeof store.get === "function" ? (store.get("product") ?? "NA") : "NA"}
   `;
 
-  return full ? head + bodyFull : head; // court = seulement l'en-tête
+  return head + bodyFull;
 }
 
 /**
@@ -842,7 +913,7 @@ function drawWind() {
   const ctx = windCanvas.getContext('2d');
   const {
     nTimeStamp, nLat, nLon,
-    bottomLat, topLat, leftLon, rightLon,
+    bottomLat, leftLon,
     latStep, lonStep, nShortName
   } = gribLimits;
   console.log ("nTimeStamp: ", nTimeStamp, "nShortName: ", nShortName);

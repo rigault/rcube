@@ -190,9 +190,6 @@ function buildMeta (routeData) {
  * @param {Object} routeData - The dataset containing route information.
  */
 function buildRouteGraph (routeData, graphContainer) {
-  const durationFormatted = formatDuration(routeData.duration);
-  const trackPoints = routeData.track.length;
-  const isocTimeStep = routeData.isocTimeStep || 3600;
   const startTime = routeData.epochStart;
 
   const times = [];
@@ -366,7 +363,7 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
          console.warn(`Invalid track data at index ${index}:`, point);
          return null; // Skip invalid data
       }
-      let [indexWp, lat, lon, time, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father, fromVMG] = point;
+      let [indexWp, lat, lon, time, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father] = point;
       let changeLow =  (stamina < oldStamina); 
       oldStamina = stamina;
       return {
@@ -398,9 +395,8 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
          COG: cog !== undefined ? `${Math.round(cog)}°` : '-',
          TWA: twa !== undefined
                ? `<span
-                    title="${fromVMG ? 'VMG' : 'Classique'}"
-                    style="color:${twa >= 0 ? 'green' : 'red'};
-                    font-weight:${fromVMG ? 'bold' : 'normal'}">
+
+                    style="color:${twa >= 0 ? 'green' : 'red'}">
                     ${Math.round(twa)}°
                   </span>`
                : '-',   
@@ -448,9 +444,6 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
 
    tableHTML += `
       </tbody></table>
-         <div style="text-align:right; margin:5px 20px; font-size:11px; color:gray;">
-            <strong>TWA in bold</strong>: VMG based strategy
-         </div>
       </div>`;
    tableContainer.innerHTML = tableHTML;
    let reachable = (routeData.destinationReached) 
@@ -488,7 +481,7 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
                    lastStepDuration: ${lastStepDurationFormatted (routeData.lastStepDuration)},\
                    Polar: ${routeData.polar}, Wave Polar:</strong> ${routeData.wavePolar},\
                    Grib: ${routeData.grib}, Current Grib: ${routeData.currentGrib},\
-                   Opt: ${routeData.opt},\
+                   Algo: ${routeData.algo},\
                    ${VRStatus}`
                   ;
    // Display table in a Swal popup
@@ -526,67 +519,6 @@ function showRouteReport(routeData, locDMSType = DMS_DISPLAY.DMS) {
       else if (res.isDenied) {
          rawRouteReport(routeData);
       }
-   });
-}
-
-/**
- * Displays a table of isochrone descriptors from a routing result using SweetAlert2.
- *
- * The table includes the following fields for each isochrone: nIsoc, WayPoint, size, first, 
- * closest, bestVmc, biggestOrthoVmc, focalLat (DMS), and focalLon (DMS).
- *
- * @param {Object} route - The JSON object containing isochrone descriptors under `_isodesc`.
- * @returns {void}
- */
-function dumpIsoDesc(route) {
-   if (!route || !route._isodesc) {
-      Swal.fire("Isodesc not available", "No isochrone descriptor (_isodesc) found in the provided route data.", "warning");
-      return;
-   }
-
-   const headers = ["nIsoc", "WayPoint", "size", "first", "closest", "bestVmc", "biggestOrthoVmc", "focal"];
-
-   const rows = route._isodesc.map(row => {
-      const [nIsoc, wayPoint, size, first, closest, bestVmc, biggestOrthoVmc, focalLat, focalLon ] = row;
-      const latLonStr = latLonToStr (focalLat, focalLon, DMSType).replaceAll ("'", "&apos;");
-
-      return [
-         nIsoc,
-         wayPoint,
-         size,
-         first,
-         closest,
-         bestVmc.toFixed(2),
-         biggestOrthoVmc.toFixed(2),
-         latLonStr
-      ];
-   });
-
-   let html = `<div style="overflow:auto; max-height:70vh;"><table style="border-collapse: collapse; width: 100%; font-family: monospace;">`;
-
-   // Table header
-   html += "<thead><tr>";
-   headers.forEach(h => {
-      html += `<th style="border: 1px solid #ccc; padding: 4px; text-align: center;">${h}</th>`;
-   });
-   html += "</tr></thead><tbody>";
-
-   // Table rows
-   rows.forEach(row => {
-      html += "<tr>";
-      row.forEach(cell => {
-         html += `<td style="border: 1px solid #ccc; padding: 4px; text-align: center;">${cell}</td>`;
-      });
-      html += "</tr>";
-   });
-
-   html += "</tbody></table></div>";
-
-   Swal.fire({
-      title: "Isochrone Descriptors",
-      html: html,
-      width: "80%",
-      showCloseButton: true
    });
 }
 

@@ -4,7 +4,9 @@
  * Displays a SweetAlert2 modal for routing configuration.
  * Loads current values from routeParam and allows reset to defaults.
  */
-function launchRouting() {
+async function launchRouting() {
+   const polarLists = await getRoutingPolarLists();
+   if (!polarLists) return;
    const boatNames = competitors.map(c => c.name);
 
    const getNowISOString = (date = new Date()) => {
@@ -13,7 +15,7 @@ function launchRouting() {
 
    const defaultValues = {
       startTimeStr: getNowISOString(),
-      isoStep: 1800,
+      isoStep: DEFAULT_TIME_STEP,
       iBoat: boatNames.length <= 1 ? 1 : 0,
       forbid: true,
       isoc: false,
@@ -27,7 +29,7 @@ function launchRouting() {
       startTimeStr: routeParam.startTime
          ? getNowISOString(new Date(routeParam.startTime))  // (après correction de la fonction)
          : getNowISOString(), // <-- au premier lancement seulement
-      isoStep: routeParam.isoStep ?? defaultValues.isoStep,
+      isoStep: launchTimeStep(routeParam.isoStep),
       iBoat: routeParam.iBoat ?? defaultValues.iBoat,
       forbid: routeParam.forbid ?? defaultValues.forbid,
       isoc: routeParam.isoc ?? defaultValues.isoc,
@@ -59,6 +61,8 @@ function launchRouting() {
 
       <label for="swal-boatSelect">Boat:</label>
       <select id="swal-boatSelect">${boatOptions}</select>
+
+      ${routingPolarFields("swal", polarLists)}
 
       <label for="swal-model">Model:</label>
       <select id="swal-model">
@@ -126,7 +130,8 @@ function launchRouting() {
 
          document.getElementById("resetBtn").addEventListener("click", () => {
             document.getElementById("swal-startTime").value = getNowISOString();
-            document.getElementById("swal-isoStep").value = "1800";
+            document.getElementById("swal-isoStep").value = String(DEFAULT_TIME_STEP);
+            resetRoutingPolarFields("swal");
             document.getElementById("swal-model").value = "GFS";
             document.getElementById("swal-boatSelect").value = (boatNames.length <= 1) ? "1" : "0";
             document.getElementById("swal-forbidZones").checked = true;
@@ -163,6 +168,10 @@ function launchRouting() {
                   );
                   return;
                }
+
+               const selectedPolars = readRoutingPolarFields("swal");
+               if (!selectedPolars) return;
+               setRoutingPolars(selectedPolars.polar, selectedPolars.wavePolar);
 
                routeParam.startTimeStr = startTimeStr;
                routeParam.startTime = new Date(startTimeStr);

@@ -33,15 +33,13 @@ function changeParam(routeParam) {
             </div>
 
             <div id="technical" class="tab-content">
-               <div class="form-group"><label>COG Step</label><input type="number" id="cogStep" min="2" max="10" value="${routeParam.cogStep || ''}"></div>
-               <div class="form-group"><label>COG Range</label><input type="number" id="cogRange" min="50" max="180" value="${routeParam.cogRange || ''}"></div>
-               <div class="form-group"><label>jFactor</label><input type="number" id="jFactor" step="0.01" value="${routeParam.jFactor || ''}"></div>
-               <div class="form-group"><label>kFactor</label><input type="number" id="kFactor" min="0" max="1" value="${routeParam.kFactor || ''}"></div>
-               <div class="form-group"><label>nSectors</label><input type="number" id="nSectors" min="90" max="1080" value="${routeParam.nSectors || ''}"></div>               
-               <div class="form-group"><label>Algo</label><input type="number" id="algo" min="0" max="5" value="${routeParam.algo || ''}"></div>
-               <div class="form-group">
-                  <label for="isoDesc">IsoDesc Focal</label>
-                  <input type="checkbox" style="margin-left: 0" id="isoDesc" ${routeParam.isoDesc ? 'checked' : ''}>
+               <div class="form-group"><label>COG Step</label><input type="number" id="cogStep" min="1" max="10" value="${routeParam.cogStep || ''}"></div>
+               <div class="form-group"><label>COG Range</label><input type="number" id="cogRange" min="1" max="180" value="${routeParam.cogRange || ''}"></div>
+               <div class="form-group"><label>nSectors</label><input type="number" id="nSectors" min="90" max="7200" value="${routeParam.nSectors || ''}"></div>               
+               <div class="form-group"><label>Algo</label><select id="algo">${[1, 2, 3, 4, 7, 8].map(a => `<option value="${a}" ${a === Number(routeParam.algo) ? "selected" : ""}>${a}</option>`).join("")}</select></div>
+               <div style="text-align:center; margin:10px 0;">
+                  <button type="button" id="recommendedParams" class="swal2-styled" style="background:#ffa500; margin:0; padding:6px 12px;">Recommended parameters</button>
+                  <small id="recommendedInfo" aria-live="polite" style="display:block; margin-top:5px;"></small>
                </div>
                <div class="form-group">
                   <label for="lastPointInfo">Last Point Info</label>
@@ -60,6 +58,44 @@ function changeParam(routeParam) {
       `,
       showCancelButton: true,
       confirmButtonText: 'Save',
+      didOpen: () => {
+         const popup = Swal.getPopup();
+         const button = popup.querySelector('#recommendedParams');
+         const info = popup.querySelector('#recommendedInfo');
+         button.addEventListener('click', async () => {
+            button.disabled = true;
+            info.textContent = 'Reading polar...';
+            let range = 140;
+            let message;
+            try {
+               const name = polarName;
+               const path = name.startsWith('pol/') ? name : `pol/${name}`;
+               console.log(`Recommended parameters: type=${REQ.POLAR}&polar=${path}`);
+               const response = await fetch(apiUrl, {
+                  method: 'POST',
+                  headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                  body: `type=${REQ.POLAR}&polar=${path}`,
+                  cache: 'no-store'
+               });
+               if (!response.ok) throw new Error(`HTTP ${response.status}`);
+               const data = await response.json();
+               if (data._Error) throw new Error(data._Error);
+               if (!Number.isInteger(data.cogRangeReco) || data.cogRangeReco < 1 || data.cogRangeReco > 180)
+                  throw new Error('No valid recommendation');
+               range = data.cogRangeReco;
+               message = `COG Range: ${range}° (${name})`;
+            } catch (error) {
+               console.error('Polar recommendation:', error);
+               message = `${error.message || error}; fallback: 140°`;
+            }
+            popup.querySelector('#cogStep').value = 1;
+            popup.querySelector('#cogRange').value = range;
+            popup.querySelector('#nSectors').value = 3600;
+            popup.querySelector('#algo').value = 8;
+            info.textContent = message;
+            button.disabled = false;
+         });
+      },
       preConfirm: () => {
          return {
             xWind: parseFloat(document.getElementById('xWind').value),
@@ -73,11 +109,8 @@ function changeParam(routeParam) {
             nightEfficiency: parseFloat(document.getElementById('nightEfficiency').value),
             cogStep: parseInt(document.getElementById('cogStep').value),
             cogRange: parseInt(document.getElementById('cogRange').value),
-            jFactor: parseFloat(document.getElementById('jFactor').value),
-            kFactor: parseInt(document.getElementById('kFactor').value),
             nSectors: parseInt(document.getElementById('nSectors').value),            
             algo: parseInt(document.getElementById('algo').value),
-            isoDesc: document.getElementById("isoDesc").checked,
             lastPointInfo: document.getElementById("lastPointInfo").checked,
             constWindTws: parseFloat(document.getElementById('constWindTws').value),
             constWindTwd: parseInt(document.getElementById('constWindTwd').value),
@@ -192,36 +225,6 @@ function parDump() {
          confirmButtonText: "OK",
          confirmButtonColor: "#FFA500"
       });
-   });
-}
-
-/**
- * get a subset of parameters on server, after launching fetch request to server
-   initialize associated values 
- *
- */
-function getParam () {
-   const formData = `type=${REQ.PAR_JSON}`;
-   console.log ("Request sent:", formData);
-
-   fetch (apiUrl, {
-      method: "POST",
-      headers: {
-         "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: formData
-   })
-   .then (response => response.json())
-   .then (data => {
-      console.log ("JSON data received:", data);
-      gribLimits.name = data.grib;
-      gribLimits.currentName = data.currentGrib;
-      polarName = data.polar;
-      polWaveName = data.wavePolar;
-   })
-   .catch (error => {
-      console.error("Error requesting grib:", error);
-      Swal.fire("Erreur", "Impossible de get file list", "error");
    });
 }
 

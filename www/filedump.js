@@ -48,25 +48,6 @@ function dumpFile(dir, fileName) {
 }
 
 /**
- * Download a text file
- * @param {string} filename
- * @param {string} content
- */
-function downloadTextFile(filename, content) {
-   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-   const url = URL.createObjectURL(blob);
-
-   const a = document.createElement("a");
-   a.href = url;
-   a.download = filename;
-   document.body.appendChild(a);
-   a.click();
-   document.body.removeChild(a);
-
-   URL.revokeObjectURL(url); // cleaning
-}
-
-/**
  * Choose a file then launch dumpFile
  * @param {string} dir
  */

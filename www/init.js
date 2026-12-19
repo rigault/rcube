@@ -267,7 +267,6 @@ function initMapOSM(containerId) {
 
    // Tip: If you prefer to fit to the route instead of the bbox, use:
    // map.fitBounds(routeLine.getBounds());
-   // updateRouteDisplay(0);
 }
 
 /**
@@ -368,7 +367,6 @@ function initMapGeoJson(containerId) {
  * - Calls `windyInit(options, ...)`,
  * - Stores the Windy API object in the global `windy`,
  * - Retrieves the Leaflet map and store (`windy.map`, `windy.store`) into globals,
- * - Normalizes the timestamp and subscribes to timestamp changes,
  * - Calls `additionalInit()` to perform generic map setup (markers, layers, events...).
  *
  * If the script cannot be loaded (offline or network issue), a SweetAlert error is shown.
@@ -384,19 +382,6 @@ function loadWindyAndInit() {
          windy = windyAPI;
          map = windy.map;
          store = windy.store;
-
-         let initialTimestamp = store.get('timestamp');
-         if (initialTimestamp > 1e10) {
-            initialTimestamp = Math.floor(initialTimestamp / 1000);
-         }
-
-         store.on('timestamp', (newTimestamp) => {
-            if (newTimestamp > 1e10) {
-               newTimestamp = Math.floor(newTimestamp / 1000);
-            }
-            // updateRouteDisplay(newTimestamp);
-         });
-
          additionalInit();
       });
    };

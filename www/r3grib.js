@@ -312,12 +312,53 @@ async function chooseGrib (dir, gribName) {
 /**
  * request Grib check from server
  */
-function gribCheck () {
-   if (!gribLimits || (!gribLimits.name && !gribLimits.currentName) || (gribLimits.name.length == 0 && gribLimits.currentName.length == 0)) {
-      Swal.fire('Error Grib or Current', 'Wind or Current should be defined' , 'error');
-      return;
+async function gribCheck () {
+   // Check is diagnostic: use the last routing GRIBs or server defaults,
+   // without changing the files selected for future routing requests.
+   const fileName = value => {
+      if (typeof value !== "string") return "";
+      const name = value.trim().split("/").pop();
+      return (name === "." || name === "..") ? "" : name;
+   };
+   let windName = fileName(gribLimits?.name);
+   let currentName = fileName(gribLimits?.currentName);
+
+   if (typeof route !== "undefined" && route) {
+      const lastRoute = Object.values(route).find(data =>
+         fileName(data?.grib) === windName && fileName(data?.currentGrib));
+      if (lastRoute) currentName = fileName(lastRoute.currentGrib);
    }
-   const formData = `type=${REQ.GRIB_CHECK}&grib=grib/${gribLimits.name}&currentGrib=currentgrib/${gribLimits.currentName}`;
+
+   if (!windName || !currentName) {
+      // type=8 also returns currentGrib, which getServerInit does not use.
+      // Read it at check time to avoid relying on an outdated startup value.
+      try {
+         const response = await fetch(apiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: `type=${REQ.PAR_JSON}`,
+            cache: "no-store"
+         });
+         if (response.ok) {
+            const data = await response.json();
+            windName ||= fileName(data.grib);
+            currentName ||= fileName(data.currentGrib);
+         }
+      } catch (error) {
+         console.warn("Cannot retrieve current GRIB parameters:", error);
+      }
+   }
+
+   if (!windName) {
+      windName = fileName(await chooseFile("grib", "", false, "Select Wind GRIB to check"));
+      if (!windName) return;
+   }
+   if (!currentName) {
+      currentName = fileName(await chooseFile("currentgrib", "", false, "Select Current GRIB to check"));
+      if (!currentName) return;
+   }
+
+   const formData = `type=${REQ.GRIB_CHECK}&grib=grib/${encodeURIComponent(windName)}&currentGrib=currentgrib/${encodeURIComponent(currentName)}`;
    console.log ("Request sent:", formData);
    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
    Swal.fire({
@@ -329,7 +370,7 @@ function gribCheck () {
       }
    });
 
-   fetch(apiUrl, {
+   return fetch(apiUrl, {
       method: "POST",
       headers,
       body: formData,
@@ -354,7 +395,7 @@ function gribCheck () {
             title: "Check Grib and Current Grib Report",
             html: content,
             width: "60%",
-            footer: `grib: ${gribLimits.name}, currentGrib: ${gribLimits.currentName}`
+            footer: `grib: ${esc(windName)}, currentGrib: ${esc(currentName)}`
          });
       }
    })

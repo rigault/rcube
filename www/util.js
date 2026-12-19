@@ -50,34 +50,6 @@ function esc(s) {
 }
 
 /**
- * Extracts a short display name from a polar path:
- * - keeps only what follows the first "/"
- * - removes file extension
- * - limits length to maxLen characters
- *
- * @param {string} polarPath
- * @param {number} maxLen
- * @returns {string}
- */
-function formatPolarName(polarPath, maxLen = 15) {
-  if (!polarPath) return "";
-
-  // Keep what follows the first "/"
-  const i = polarPath.indexOf("/");
-  let name = (i >= 0) ? polarPath.slice(i + 1) : polarPath;
-
-  // Remove extension (last ".xxx")
-  name = name.replace(/\.[^.]+$/, "");
-
-  // Limit length
-  if (name.length > maxLen) {
-    name = name.slice(0, maxLen - 1) + "…";
-  }
-
-  return name;
-}
-
-/**
  * Convert epoch time (seconds) to a local date string.
  * @param {number} epoch - Epoch time in seconds.
  * @returns {string} Formatted local datetime.
@@ -108,21 +80,6 @@ function dateToStr (date) {
   const minutes = String(date.getMinutes()).padStart(2, '0');
 
   return `${year}-${month}-${day} ${hours}:${minutes}`;
-}
-
-/**
- * Returns the current local time offset from UTC in seconds.
- *
- * This function calculates the difference between the local time
- * and Coordinated Universal Time (UTC), taking into account
- * daylight saving time if applicable.
- *
- * @returns {number} The offset in seconds. Positive if local time is ahead of UTC,
- *                   negative if behind.
- */
-function getLocalUtcOffsetInSeconds() {
-  const now = new Date();
-  return -now.getTimezoneOffset() * 60;
 }
 
 /**
@@ -374,13 +331,12 @@ function orthoDist (lat0, lon0, lat1, lon1) {
    lon0 *= DEG_TO_RAD;
    lat1 *= DEG_TO_RAD;
    lon1 *= DEG_TO_RAD;
-   
-   const deltaSigma = Math.acos(
-      Math.sin(lat0) * Math.sin(lat1) +
-      Math.cos(lat0) * Math.cos(lat1) * Math.cos(lon1 - lon0)
-   );
 
-   return EARTH_RADIUS_NM * deltaSigma;
+   const cosSigma =
+      Math.sin(lat0) * Math.sin(lat1) +
+      Math.cos(lat0) * Math.cos(lat1) * Math.cos(lon1 - lon0);
+
+   return EARTH_RADIUS_NM * Math.acos(Math.max(-1, Math.min(1, cosSigma)));
 }
 
 /**

@@ -195,36 +195,6 @@ function findMaxSpeed(twaValues, speeds) {
    return { angle: bestAngle, speed: bestSpeed };
 }
 
-/** calculate best VMG (Velocity Made Good) when wind is front */ 
-function bestVmg(twaValues, speeds) {
-   let bestSpeed = -1, bestAngle = -1;
-   for (let i = 0; i < twaValues.length; i++) {
-      if (twaValues[i] > 90) break;
-      let vmg = speeds[i] * Math.cos(twaValues[i] * Math.PI / 180);
-      if (vmg > bestSpeed) {
-         bestSpeed = vmg;
-         bestAngle = twaValues[i];
-      }
-   }
-   return { angle: bestAngle, speed: bestSpeed };
-}
-
-/** calculate best VMG (Velocity Made Good) when wind is back */ 
-function bestVmgBack(twaValues, speeds) {
-   let bestSpeed = -1, bestAngle = -1;
-   for (let i = 0; i < twaValues.length; i++) {
-      let angle = twaValues [i];
-      if (angle < 90) continue;
-      if (angle > 180) break;
-      let vmg = Math.abs(speeds[i] * Math.cos(angle * Math.PI / 180));
-      if (vmg > bestSpeed) {
-         bestSpeed = vmg;
-         bestAngle = angle; 
-      }
-   }
-   return { angle: bestAngle, speed: bestSpeed };
-}
-
 function lerp(a, b, t) { return a + (b - a) * t; }
 
 /**
@@ -507,14 +477,87 @@ async function choosePolar(dir, currentPolar) {
 
   if (polType === POL_TYPE.WIND_POLAR) {
     const initialTws = findInitialTws (route, index); 
-    polarName = fileName;        // update global variable
-    saveAppState();              // save in local context
-    polarInfo(polType, polarName, initialTws); 
+    polarInfo(polType, fileName, initialTws);
   } else {
-    polWaveName = fileName;
-    polarInfo(polType, polWaveName);
+    polarInfo(polType, fileName);
   }
-
-  updateStatusBar();
 }
 
+
+
+/**
+ * Return available routing polar filenames using the existing directory API.
+ * No global preferences are modified while loading or showing either dialog.
+ */
+async function getRoutingPolarLists(withWavePolar = true) {
+   async function getNames(dir) {
+      const response = await fetch(apiUrl, {
+         method: "POST",
+         headers: {"Content-Type": "application/x-www-form-urlencoded"},
+         body: `type=${REQ.DIR}&dir=${dir}&sortByName=true`,
+         cache: "no-store"
+      });
+      if (!response.ok) throw new Error(`${dir}: HTTP ${response.status}`);
+      const rows = await response.json();
+      if (!Array.isArray(rows)) throw new Error(`Invalid file list: ${dir}`);
+      const names = [...new Set(rows
+         .filter(row => Array.isArray(row) && typeof row[0] === "string")
+         .map(row => row[0])
+         .filter(name => name && !name.endsWith(".tmp") && !name.endsWith(".part")))];
+      if (names.length === 0) throw new Error(`No file found in ${dir}`);
+      return names;
+   }
+
+   try {
+      const [polars, wavePolars] = await Promise.all([
+         getNames("pol"),
+         withWavePolar ? getNames("wavepol") : Promise.resolve(null)
+      ]);
+      return {polars, wavePolars};
+   } catch (error) {
+      console.error("Error requesting routing polars:", error);
+      await Swal.fire("Polar List", "Unable to load the routing polar lists. Please retry.", "error");
+      return null;
+   }
+}
+
+/** Shared HTML: wind polar in both dialogs, wave polar only in Launch. */
+function routingPolarFields(prefix, lists) {
+   const options = (names, current) => {
+      const missing = !names.includes(current);
+      return (missing
+         ? '<option value="" selected disabled>Select a polar</option>' : "") +
+         names.map(name =>
+            `<option value="${esc(name)}"${name === current ? " selected" : ""}>${esc(name)}</option>`
+         ).join("");
+   };
+
+   return `
+      <label for="${prefix}-polar">Polar:</label>
+      <select id="${prefix}-polar">${options(lists.polars, polarName)}</select>
+      ${lists.wavePolars ? `
+      <label for="${prefix}-wavePolar">Wave Polar:</label>
+      <select id="${prefix}-wavePolar">${options(lists.wavePolars, polWaveName)}</select>
+      ` : ""}
+   `;
+}
+
+/** Reset the selectors to the last confirmed choices, not arbitrary defaults. */
+function resetRoutingPolarFields(prefix, withWavePolar = true) {
+   document.getElementById(`${prefix}-polar`).value = polarName;
+   if (withWavePolar)
+      document.getElementById(`${prefix}-wavePolar`).value = polWaveName;
+}
+
+/** Read the choices only when the user confirms the routing form. */
+function readRoutingPolarFields(prefix, withWavePolar = true) {
+   const polar = document.getElementById(`${prefix}-polar`).value;
+   const wavePolar = withWavePolar
+      ? document.getElementById(`${prefix}-wavePolar`).value : undefined;
+   if (!polar || (withWavePolar && !wavePolar)) {
+      Swal.showValidationMessage(withWavePolar
+         ? "Please select a polar and a wave polar." : "Please select a polar.");
+      return null;
+   }
+   return {polar, wavePolar};
+}

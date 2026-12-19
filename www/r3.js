@@ -20,7 +20,13 @@ let moduloIsoc = 1;
 let gribRectangle = null;
 let polarName = "Ultim.csv";
 let polWaveName = "polwave.csv";
-let isoDescMarkers = [];
+const DEFAULT_TIME_STEP = 1800;
+
+// Values offered by the routing launch dialogs.
+function launchTimeStep(value) {
+   const step = Number(value);
+   return [900, 1800, 3600, 10800].includes(step) ? step : DEFAULT_TIME_STEP;
+}
 
 let competitors = [
   { name: "pistache", lat: 46, lon: -3, color: 0, marker: {}},
@@ -30,15 +36,15 @@ let competitors = [
 
 let routeParam = {
    iBoat: 1,               // 0 reserved for all boats
-   isoStep: 900,           // 15 mn
+   isoStep: DEFAULT_TIME_STEP, // 30 mn
    startTime: new Date (),
    nTry: 0,                // 0 equivalent to 1 try
    timeInterval: 0,        // 0 means not used
    epochStart: 0,          // Unix time in seconds
    polar: `pol/${polarName}`,
+   wavePolar: `wavepol/${polWaveName}`,
    forbid: true,
    isoc: true,
-   isoDesc: false,
    xWind: 1,
    maxWind: 100,
    penalty0: 180,
@@ -49,20 +55,18 @@ let routeParam = {
    dayEfficiency: 1.0,
    nightEfficiency: 1.0,
    initialAmure: 0,
-   cogStep: 2,
-   cogRange: 90,
-   jFactor: 50,
-   kFactor: 40,
-   nSectors: 720,
-   algo: 1,
+   cogStep: 1,
+   cogRange: 140,
+   nSectors: 3600,
+   algo: 8,
    model: "GFS",
+   grib: "",
    staminaVR: 100,
    VR: false,
    alphaVR: 0,
    constWindTws: 0, constWindTwd:0, constWave:0, constCurrentS:0, constCurrentD: 0
 };
 
-const rCubeInfo = "© René Rigault";
 let index = 0;
 const options = {
    key: rCubeKey,
@@ -73,7 +77,6 @@ const options = {
    timeControl: true,
    model: 'gfs'
 };
-let bounds;
 let marker;
 let map;
 let portsLayer = null; // for addPorts
@@ -81,7 +84,6 @@ let layersControl = null; // for addPorts
 
 let store;
 let destination = null;
-let orthoRoute = null;
 let orthoRouteGroup;
 // tables init
 let POIs = [];
@@ -119,32 +121,6 @@ const BoatIcon = L.icon ({
    popupAnchor: [0, 0],
 });
 
-const MAX_N = 400; // number max of isochrone for requestTwo and adjustIsoStep
-const timeSteps = [900, 1800, 3600, 7200, 10800]; // for adjustIsoStep
-
-/** adjust isoStep value of routparam object
-  * return true if value has been changed, false otherwise
-  * new isoStep value is choosen in order that:
-    new >= routeParam.isoStep and new >= t = duration / MAX_N.
-  */
-function adjustIsoStep(routeParam, duration) {
-   const t = duration / MAX_N;
-   const oldTimeStep = routeParam.isoStep;
-   const minRequired = Math.max(oldTimeStep, t);
-
-   // By default, the biggest
-   let chosen = timeSteps[timeSteps.length - 1];
-
-   for (const step of timeSteps) {
-      if (step >= minRequired) {
-         chosen = step;   // premier qui satisfait
-         break;
-      }
-   }
-   routeParam.isoStep = chosen;
-   return routeParam.isoStep !== oldTimeStep;
-}
-
 /**
  *Give the date associated with index
  * @param {number} index - Inde
@@ -156,8 +132,7 @@ function getDateFromIndex (index, boatName) {
       console.error ("Invalid data route !");
       return;
    }
-   let [wp, lat, lon, time, dist, sog, twd, tws, hdg, twa, g, w, stamina, sail, motor] = route [boatName].track [index];
-   //let theTime = new Date(routeParam.startTime.getTime() + index * routeParam.isoStep * 1000);
+   const [, , , time] = route [boatName].track [index];
    let theTime = new Date(routeParam.startTime.getTime() + time * 1000);
    return theTime;
 }
@@ -187,7 +162,20 @@ function setTimelineVisible(visible) {
 }
 
 /**
- * Saves the current state of competitors and polarName to localStorage.
+ * Change routing polars, not the polars opened for viewing.
+ * Keep bare filenames and the corresponding request paths consistent.
+ */
+function setRoutingPolars(polar, wavePolar) {
+   if (typeof polar === "string" && polar)
+      polarName = polar.replace(/^pol\//, "") || polarName;
+   if (typeof wavePolar === "string" && wavePolar)
+      polWaveName = wavePolar.replace(/^wavepol\//, "") || polWaveName;
+   routeParam.polar = `pol/${polarName}`;
+   routeParam.wavePolar = `wavepol/${polWaveName}`;
+}
+
+/**
+ * Saves competitors, routing polars and other application state to localStorage.
  * Only simple serializable fields are stored (name, lat, lon, color).
  */
 function saveAppState() {
@@ -200,10 +188,12 @@ function saveAppState() {
 
    localStorage.setItem("competitors", JSON.stringify(cleanCompetitors));
    localStorage.setItem("polarName", polarName);
+   localStorage.setItem("polWaveName", polWaveName);
    localStorage.setItem("POIs", JSON.stringify(getSerializablePOIs()));
    localStorage.setItem("myWayPoints", JSON.stringify(myWayPoints));
    localStorage.setItem("mapMode", mapMode);
    localStorage.setItem("routeParam", JSON.stringify(routeParam));
+   localStorage.setItem("routingTimeStepVersion", "1");
 }
 
 /**
@@ -341,12 +331,13 @@ function addPOI(lat, lon) {
 }
 
 /**
- Loads competitors and polarName from localStorage, if available.
+ Loads competitors, routing polars and application state from localStorage, if available.
  Recreates dynamic Leaflet objects like markers and polylines. 
  */
 function loadAppState() {
    const saved = localStorage.getItem ("competitors");
    const savedPolar = localStorage.getItem ("polarName");
+   const savedWavePolar = localStorage.getItem ("polWaveName");
    const savedPOIs = localStorage.getItem ("POIs");
    const savedWaypoints = localStorage.getItem ("myWayPoints");
    const savedMapMode = localStorage.getItem ("mapMode");
@@ -362,11 +353,21 @@ function loadAppState() {
          routePolyline: []
      }));
    }
-   if (savedPolar) polarName = savedPolar;
    if (savedPOIs) POIs = JSON.parse (savedPOIs);
    if (savedWaypoints) myWayPoints = JSON.parse(savedWaypoints);
    if (savedMapMode) mapMode = savedMapMode;
-   if (savedRouteParam) routeParam = JSON.parse (savedRouteParam);
+   if (savedRouteParam) routeParam = {...routeParam, ...JSON.parse (savedRouteParam)};
+   setRoutingPolars(
+      savedPolar || routeParam.polar,
+      savedWavePolar || routeParam.wavePolar
+   );
+
+   // Older versions accidentally saved the 3-hour preliminary calculation step.
+   // Repair that legacy value once; future deliberate 3-hour selections are retained.
+   const savedStep = Number(routeParam.isoStep);
+   const legacyStep = localStorage.getItem("routingTimeStepVersion") !== "1" && savedStep === 10800;
+   routeParam.isoStep = legacyStep ? DEFAULT_TIME_STEP : launchTimeStep(savedStep);
+   if (![1, 2, 3, 4, 7, 8].includes(Number(routeParam.algo))) routeParam.algo = 2;
 }
 
 /**
@@ -453,43 +454,6 @@ function drawGribLimits (gribLimits) {
 }
 
 /**
- * Simplifies a list of coordinates by removing points that are too close to each other.
- * This uses a simple radial distance simplification method.
- *
- * @param {Array.<Array.<number>>} coords - Array of coordinates [latitude, longitude].
- * @param {number} tolerance - The distance tolerance for simplification (in degrees).
- * @returns {Array.<Array.<number>>} A simplified array of coordinates.
- */
-function simplify (coords, tolerance) {
-   if (coords.length <= 2) return coords;
-
-   const sqTolerance = tolerance * tolerance;
-
-   function getSqDist (p1, p2) {
-      const dx = p1[1] - p2[1];
-      const dy = p1[0] - p2[0];
-      return dx * dx + dy * dy;
-   }
-
-   function simplifyRadialDist(points, sqTolerance) {
-      let prevPoint = points[0];
-      const newPoints = [prevPoint];
-      let point;
-
-      for (let i = 1, len = points.length; i < len; i++) {
-         point = points[i];
-         if (getSqDist(point, prevPoint) > sqTolerance) {
-            newPoints.push(point);
-            prevPoint = point;
-         }
-      }
-      if (prevPoint !== point) newPoints.push(point);
-      return newPoints;
-   }
-   return simplifyRadialDist(coords, sqTolerance);
-}
-
-/**
  * Draws a polyline on the map using Leaflet.
  *
  * @param {Array<Array<number>>} coords - An array of coordinates where each element is a tuple [latitude, longitude].
@@ -497,24 +461,12 @@ function simplify (coords, tolerance) {
  */
 function drawPolyline(coords, color, withPoints = false) {
    if (!coords || coords.length < 2) return;
-   // 1. Original polyline 
    L.polyline(coords, {
       color: color,
       weight: 1,
       opacity: 0.8
-      //dashArray: '4, 4'
    }).addTo(isochroneLayerGroup);
    if (withPoints) drawPoints (coords, color);
-
-   /* 2. Simplification
-   const simplifiedCoords = simplify(coords, 0.010);
-
-   // 3. Draw simplified
-   L.polyline(simplifiedCoords, {
-      color: color,
-      weight: 2,
-      opacity: 0.8
-   }).addTo(isochroneLayerGroup);*/
 }
 
 function drawPoints(coords, color) {
@@ -586,38 +538,18 @@ function updateWindyMap (route) {
    isochroneLayerGroup.clearLayers ();
    const len = isocArray.length;
 
-   if ((Array.isArray (isocArray)) && (moduloIsoc !== 0))
-      for (let i = 0; i < len; i += 1) 
-         if ((i % moduloIsoc) === 0) {
-            const coords = isocArray[i].map(entry => [entry[0], entry[1]]);
-            let color = "blue";
-            if (i == debugIsocIndex) color = "red";
-            drawPolyline (coords, color, i >= len - 1 || i == debugIsocIndex);
-         }
 
-   let isoDescArray = [];
-   isoDescMarkers.forEach(marker => map.removeLayer(marker));
-   isoDescMarkers = [];
-   const isoDescIcon = L.divIcon({
-      className: 'iso-desc-icon',
-      iconSize: [6, 6],     // taille réelle
-      iconAnchor: [3, 3]    // centre sur la coordonnée
-   });
-   if (routeParam.isoDesc) {
-      if ("_isodesc" in route) isoDescArray = route["_isodesc"];
-      if (Array.isArray(isoDescArray)) {
-         for (let i = 0; i < isoDescArray.length; i++) {
-               const [nIsoc, wayPoint, size, first, closest, bestVmc, biggestOrthoVmc, focalLat, focalLon] = isoDescArray[i];
-               const marker = L.marker([focalLat, focalLon], {icon: isoDescIcon})
-                  .addTo(map)
-                  .bindPopup(`nIsoc: ${nIsoc}<br>size: ${size}<br>closest: ${closest}<br>bestVmc: ${bestVmc}`);
-               isoDescMarkers.push(marker);
-         }
+   if (Array.isArray (isocArray) && moduloIsoc !== 0) {
+      for (let i = 0; i < len; i++) {
+         if ((i % moduloIsoc) !== 0) continue;
+         const coords = isocArray[i].map (entry => [entry[0], entry[1]]);
+         const debug = (i === debugIsocIndex);
+         const color = debug ? "red" : "blue";
+         drawPolyline (coords, color, i >= len - 1 || debug);
       }
    }
-
    competitors.forEach (refreshMarker);
-   for (const [name, data] of Object.entries (route)) {
+   for (const name of Object.keys (route)) {
       if (! name.startsWith("_"))
          showRoute (route, name.trim());
    }
@@ -643,13 +575,12 @@ function buildBodyRequest (c, myWayPoints, routeParam) {
       type: REQ.ROUTING,
       boat: `${c.name},${c.lat},${c.lon};`,
       waypoints: waypoints,
-      timeStep: (routeParam.isoStep ?? 1800),
+      timeStep: (routeParam.isoStep ?? DEFAULT_TIME_STEP),
       epochStart: Math.floor(routeParam.startTime.getTime() / 1000),
       polar: `pol/${polarName}`,
       wavePolar: `wavepol/${polWaveName}`,
       forbid: (routeParam.forbid ?? "true"),
       isoc: (routeParam.isoc ?? "false"),
-      isodesc: (routeParam.isoDesc ?? "false"),
       withWaves: (routeParam.withWaves ?? "false"),
       withCurrent: (routeParam.withCurrent ?? "false"),
       // timeInterval: (routeParam.timeInterval ?? 0), // useless for sever
@@ -668,11 +599,8 @@ function buildBodyRequest (c, myWayPoints, routeParam) {
       alphaVR: routeParam.alphaVR ?? 0.5,
       cogStep: isNaN(routeParam.cogStep ?? NaN) ? 5 : routeParam.cogStep,
       cogRange: isNaN(routeParam.cogRange ?? NaN) ? 90 : routeParam.cogRange,
-      jFactor: isNaN(routeParam.jFactor ?? NaN) ? 0 : routeParam.jFactor,
-      kFactor: isNaN(routeParam.kFactor ?? NaN) ? 0 : routeParam.kFactor,
-      nSectors: isNaN(routeParam.nSectors ?? NaN) ? 1 : routeParam.nSectors,      
-      algo: isNaN(routeParam.algo ?? NaN) ? 1 : routeParam.algo,
-      model: routeParam.model,
+      nSectors: isNaN(routeParam.nSectors ?? NaN) ? 720 : routeParam.nSectors,      
+      algo: routeParam.algo,
       constWindTws: isNaN(routeParam.constWindTws ?? NaN) ? 0 : routeParam.constWindTws,
       constWindTwd: isNaN(routeParam.constWindTwd ?? NaN) ? 0 : routeParam.constWindTwd,
       constWave: isNaN(routeParam.constWave ?? NaN) ? 0 : routeParam.constWave,
@@ -689,6 +617,8 @@ function buildBodyRequest (c, myWayPoints, routeParam) {
       if (gribLimits.currentName.trim().length > 1)
          requestBody +=`&currentGrib=currentgrib/${gribLimits.currentName}`;
    }
+   if (routeParam.grib) requestBody += `&grib=${routeParam.grib}`;
+   else if (routeParam.model) requestBody += `&model=${routeParam.model}`;
    
    return requestBody;
 }
@@ -697,7 +627,6 @@ function buildBodyRequest (c, myWayPoints, routeParam) {
  show information around last point on map
  */
 function showLastPointInfo(lastPointInfo) {
-   lastPointLayer.clearLayers();
    let str;
 
    // Foot0
@@ -738,7 +667,6 @@ function showLastPointInfo(lastPointInfo) {
    if ((lastPointInfo.latNext === lastPointInfo.latFoot1) && (lastPointInfo.lonNext === lastPointInfo.lonFoot1))
       str += " idem Foot1"  
    markNext.bindPopup(str).addTo(lastPointLayer);
-   
 }
 
 /**
@@ -774,6 +702,7 @@ async function handleRequest (requestBody, showWarnings = true) {
          if ("_Warning_1" in data) await Swal.fire("Warning from server", data["_Warning_1"], "warning");
          if ("_Warning_2" in data) await Swal.fire("Warning from server", data["_Warning_2"], "warning");
          const lastPointInfo = data [firstKey].lastPointInfo;
+         lastPointLayer.clearLayers();
          if (lastPointInfo && routeParam.lastPointInfo) await showLastPointInfo (lastPointInfo);
       }
 
@@ -809,7 +738,6 @@ function consistentDataGrib (gribLimits, dataGrib) {
  */
 async function finalUpdate (boatName) {
    if (debugIsocIndex >= 0) debugIsocIndex = await parseInt (prompt ("Debug Isoc Index:"));
-   const iComp = competitors.findIndex (c => c.name === boatName); // index of current boat
    goBegin ();
    updateWindyMap (route);
 
@@ -1012,74 +940,6 @@ async function requestAllCompetitors () {
 }
 
 /**
- * Constructs and prepares the request body for two outing API call.
- * First is an estimation with big time step
- * Second is with timestep  as requested by user
- *
- * Request for only one boat, one time
- */
-async function requestTwo () {
-   const BIG_TIME_STEP = 10800; // 3 hours
-   const spinnerOverlay = document.getElementById ("spinnerOverlay");
-   let duration;
-   let OK0 = false;
-   let OK1 = false;
-   spinnerOverlay.style.display = "flex"; // display spinner
-   compResult.length = 0; // inhibate display of competitor dashboard
-   const savedIsoStep = routeParam.isoStep;
-   routeParam.isoStep = BIG_TIME_STEP;
-
-   let requestBody = buildBodyRequest (competitors[routeParam.iBoat - 1], myWayPoints, routeParam);
-   if (clipBoard) navigator.clipboard.writeText (requestBody);
-   
-   let response = await handleRequest (requestBody, false);
-   if (response) {
-      const { boatName, routeData } = response;
-      console.log ("requestTwo 1/2:" + JSON.stringify(routeData, null, 2));
-      route = routeData; // global variable
-      OK0 = routeData[boatName].destinationReached;
-      duration = routeData[boatName].duration;
-   } else {
-      console.error('Request failed');
-      spinnerOverlay.style.display = "none";
-      return;
-   }
-   
-   routeParam.isoStep = savedIsoStep; // idem with requested timestep
-   /*if (adjustIsoStep (routeParam, duration)) {
-      const mn = routeParam.isoStep / 60;
-      await Swal.fire ("Time Step Modified", 
-                 `The time step has been set to higher value: ${mn} mn`, 
-                 "Info"); 
-   }
-   */ 
-   requestBody = buildBodyRequest (competitors[routeParam.iBoat - 1], myWayPoints, routeParam);
-   if (clipBoard) navigator.clipboard.writeText (requestBody);
-   response = await handleRequest (requestBody);
-   if (response) {
-      ({ boatName, routeData } = response);
-      console.log ("requestTwo 2/2:" + JSON.stringify(routeData, null, 2));
-      route = routeData; // global variable
-      OK1 = routeData[boatName].destinationReached;
-   } else {
-      spinnerOverlay.style.display = "none";
-      console.error('Request failed');
-      OK1 = false;
-   }
-   spinnerOverlay.style.display = "none";
-   if (OK0 && !OK1) {
-      await Swal.fire({
-         icon: "error",
-         title: "Reachable but failed with proposed timeStep",
-         text: "Try Higher timestep",
-         confirmButtonText: "OK"
-      });
-   }
-   showRouteReport (routeData[boatName], DMSType);  
-   finalUpdate (boatName);
-}
-
-/**
  * Constructs and prepares the request body for a routing API call.
  *
  * Request for anly one boat, one time
@@ -1110,6 +970,7 @@ async function requestOne () {
  * Depending on routeParameter, select between requestBestTime, requestAllCompetitors or requestOne
  */
 function request () {
+   saveAppState (); // save the selected parameters before any routing calculation
    if (myWayPoints === null || myWayPoints === undefined || myWayPoints.length === 0) {
       Swal.fire({
          icon: "error",
@@ -1127,8 +988,7 @@ function request () {
    else if (routeParam.iBoat === 0) { // iboat == 0 means all competitors
       requestAllCompetitors ();
    }
-   else requestTwo ();
-   saveAppState ();
+   else requestOne ();
 }
 
 /**
@@ -1206,7 +1066,6 @@ async function replay () {
          wavePolar: raw.wavePolar || "",                                 // ex: "pol/first260.pol"
          forbid: toBool(raw.forbid),
          isoc: toBool(raw.isoc),
-         isoDesc: toBool(raw.isodesc),
          withWaves: toBool(raw.withWaves),
          withCurrent: toBool(raw.withCurrent),
          xWind: Number(raw.xWind),
@@ -1221,17 +1080,18 @@ async function replay () {
          initialAmure: Number(raw.initialAmure),
          cogStep: Number(raw.cogStep),
          cogRange: Number(raw.cogRange),
-         jFactor: Number(raw.jFactor),
-         kFactor: Number(raw.kFactor),
          nSectors: Number(raw.nSectors),
          algo: Number(raw.algo),
-         model: raw.model || "GFS",
-         staminaVR: Number(raw.staminaVR),
+         model: raw.model || "",
          constWindTws: Number(raw.constWindTws),
          constWindTwd: Number(raw.constWindTwd),
          constWave: Number(raw.constWave),
          constCurrentS: Number(raw.constCurrentS),
-         constCurrentD: Number(raw.constCurrentD)
+         constCurrentD: Number(raw.constCurrentD),
+         grib: raw.grib || "",
+         staminaVR: Number(raw.staminaVR),
+         VR: toBool(raw.VR),
+         alphaVR: Number(raw.alphaVR ?? 0.5)
       };
 
       myWayPoints = parseWaypoints(raw.waypoints); // global variable
@@ -1240,8 +1100,7 @@ async function replay () {
       console.log("routeParam =", routeParam);
       //console.log("wayPoints =", wayPoints);
       console.log("competitors =", competitors);
-      polarName = routeParam.polar.split('/')[1];  // global variable
-      polWaveName =  routeParam.wavePolar.split('/')[1]; // global variable
+      setRoutingPolars(routeParam.polar, routeParam.wavePolar);
       for (let competitor of competitors) {
          if (competitor.marker)
             competitor.marker.remove ();
@@ -1256,6 +1115,8 @@ async function replay () {
    } catch (error) {
       console.error('Replay failed:', error);
       Swal.fire('Error', 'Unable to parse the input or start the route.', 'error');
+   } finally {
+      routeParam.grib = "";
    }
 }
 
@@ -1470,12 +1331,15 @@ function move (iComp, firstTrack, index) {
    }
    let time = getDateFromIndex (index, competitors [iComp].name );
    let newLatLng = firstTrack[index].slice(1, 3);     // New position
-   console.log ("move: ", iComp, "time: " + time);
+   // console.log ("move: ", iComp, "time: " + time);
    competitors [iComp].marker.setLatLng (newLatLng);  // Move the mark
 
    // Center map on new boat position
    // map.setView(newLatLng, map.getZoom());
-   if (mapMode === MAP_MODE.WINDY) store.set ('timestamp', time);                     // update Windy time
+   //  if (mapMode === MAP_MODE.WINDY) store.set ('timestamp', time.getTime());
+
+   // console.log ("move:", mapMode, MAP_MODE.WINDY, time);
+   if (mapMode === MAP_MODE.WINDY) store.set ('timestamp', time.getTime());
    updateHeading (competitors [iComp], firstTrack);
    updateStatusBar (route); 
 }
@@ -1498,7 +1362,7 @@ function updateBindPopup (competitor) {
    const point = track[index];
    if (!point) return;          // end of error management
 
-   let [wp, lat, lon, time, dist, sog, twd, tws, hdg, twa, g, w, stamina, sail, motor] = point;
+   let [, lat, lon, time, , sog, twd, tws, hdg, twa, , , , sail, motor] = point;
    hdg = (360 + hdg) % 360;
    const propulse = (motor ? "Motor": "Sail: " + sail) ?? "-";
    const theDate = new Date (routeParam.startTime.getTime() + time * 1000);
@@ -1657,7 +1521,7 @@ function formatLocalDate (date) {
 }
 
 /**
- * Updates status bar information and calculates bounds.
+ * Updates status bar information.
  * If no route is provided, it updates general parameters such as the polar name and GRIB file.
  *
  * @param {Object|null} [route=null] - The route object containing navigation data, or `null` to update global info.
@@ -1676,7 +1540,8 @@ function updateStatusBar (route = null, warning = null) {
    else if (route) {
       const boatName = Object.keys(route)[0]; // Extract first key from response
       polar = route[boatName].polar;
-      wavePolar = route[boatName].wavePolar;
+      // Some routing responses omit the wave polar, notably when waves are disabled.
+      wavePolar = route[boatName].wavePolar || polWaveName;
       grib = route[boatName].grib;
       currentGrib = route[boatName].currentGrib;
       time = " 📅 " + formatLocalDate (getDateFromIndex (index, boatName));
@@ -1687,34 +1552,14 @@ function updateStatusBar (route = null, warning = null) {
    document.getElementById("infoRoute").innerHTML = "";
    if (time.length > 0) document.getElementById("infoTime").innerHTML = time; 
    if (polar.length > 0) document.getElementById("infoRoute").innerHTML += "    Polar: " + polar; 
-   if (routeParam.withWaves && wavePolar.length > 0) document.getElementById("infoRoute").innerHTML += "    wavePolar: " + wavePolar;
+   if (wavePolar.length > 0) {
+      const waveStatus = routeParam.withWaves ? "" : " (off)";
+      document.getElementById("infoRoute").innerHTML += "    wavePolar: " + wavePolar + waveStatus;
+   }
    if (grib.length > 0) document.getElementById("infoRoute").innerHTML += "    Grib: " + grib;
    if (currentGrib.length > 0) document.getElementById("infoRoute").innerHTML += "    currentGrib: " + currentGrib;
    if (warning) document.getElementById("infoRoute").innerHTML +=` <span class="warning-blink"> ⚠️ ${warning}</span>`;
 }
-
-/**
- * Determines the bounding box for a given set of waypoints.
- *
- * This function calculates the minimum and maximum latitude/longitude values 
- * to define the bounding box that encloses the route.
- *
- * @param {Array<Array<number>>} wayPoints - An array of waypoints as [latitude, longitude] pairs.
- */
-function findBounds (wayPoints) {
-   if (wayPoints.length < 2) return;
-   let lat0 = wayPoints [0][0];
-   let lat1 = wayPoints [wayPoints.length - 1][0];
-   let lon0 = wayPoints [0][1];
-   let lon1 = wayPoints [wayPoints.length - 1][1];
-   
-   bounds = [
-      [Math.floor (Math.min (lat0, lat1)), Math.floor (Math.min (lon0, lon1))],  // Inf left
-      [Math.ceil (Math.max (lat0, lat1)), Math.ceil (Math.max (lon0, lon1))]     // Sup right
-   ];
-   console.log ("bounds: " + bounds);
-   return bounds;
-} 
 
 /**
  * Closes the existing context menu if it is present on the page.
@@ -1844,47 +1689,6 @@ function showContextMenu(e) {
    menu.innerHTML = buttons;
    document.body.appendChild(menu);
    document.addEventListener("click", closeContextMenu, { once: true });
-}
-
-/**
- * Updates the boat's position and marker based on the selected timestamp from Windy.
- *
- * This function calculates the corresponding index in the route data based on 
- * the selected timestamp, updates the boat's position, and moves the marker accordingly.
- *
- * @param {number} selectedTimestamp - The selected timestamp (in seconds) from Windy's timeline.
- */
-function updateRouteDisplay (selectedTimestamp) {
-   //const boatName = Object.keys(route)[0]; // Extract first key from response
-   console.log ('Met à jour la route pour la date :', new Date(selectedTimestamp * 1000).toISOString());
-   if (! route) return;
-   //let firstTrack = route [boatName].track;
-
-   let startTimeSec = Math.floor(routeParam.startTime.getTime() / 1000);
-   index = Math.round((selectedTimestamp - startTimeSec) / routeParam.isoStep);
-   console.log ("index avant: " + index);
-   
-   //if (index >= firstTrack.length) index = firstTrack.length - 1;
-   //else 
-   if (index < 0) index = 0;
-   console.log ("index apres: " + index);
-
-   const boatNames = Object.keys(route);
-   console.log ("boatNames:", boatNames);
-   boatNames.forEach((name, i) => {
-      let iComp = competitors.findIndex (c => c.name === name); // index of current boat
-      if ((iComp >= 0) && (! name.startsWith("_"))) {
-         let track = route [name].track;
-         // console.log ("boatName: ", name, "iComp = ", iComp, "track = " + track);
-         if (track.length !== 0 && index < track.length) {
-            let newLatLng = track [index].slice (1, 3); // New position
-            competitors [iComp].marker.setLatLng (newLatLng);                   // Move the mark
-            if (index !==  track.length -1) updateHeading (competitors [iComp], track);
-            updateStatusBar (route);
-            updateBindPopup (competitors [iComp]);
-         }
-      }
-   });
 }
 
 /**

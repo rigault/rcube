@@ -98,53 +98,6 @@ function parseMarksFile(text) {
 }
 
 /**
- * Fetch marks from the API and initialize marks
- *
- * Expects the server response to be an array of marks,
- * where each mark is an object {what, name, id, lat0, lon0,, lat1, lon1, status}
- *
- * @param {L.Map} map - Leaflet map instance.
- */
-async function oldgetMarks (map) {
-   if (!map) throw new Error("Leaflet map instance is required.");
-   let response;
-   try {
-      response = await fetch(apiUrl, {
-         method: "POST",
-         headers: {
-            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
-         },
-         body: `type=${REQ.MARKS}`,
-         cache: "no-store",
-         credentials: "omit",
-      });
-   } catch (networkErr) {
-      console.error("Network error while fetching marks:", networkErr);
-      throw new Error("Network error while fetching polygons.");
-   }
-
-   if (!response.ok) {
-      const msg = `Server error: ${response.status} ${response.statusText}`;
-      console.error(msg);
-      throw new Error(msg);
-   }
-
-   try {
-      marks = await response.json(); // global variable
-   } catch (parseErr) {
-      console.error("Invalid JSON from server:", parseErr);
-      throw new Error("Invalid JSON from server.");
-   }
-
-   // Basic validation and drawing
-   if (!Array.isArray(marks)) {
-      throw new Error("Unexpected response shape: expected an array of marks.");
-   }
-   console.log (JSON.stringify (marks, null, 2));
-   displayMarks(map, marks);
-}
-
-/**
  * Render marks as a simple HTML table.
  * @param {MarkVR[]} marksArray
  * @returns {string}
