@@ -11,9 +11,10 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script src="https://cdn.plot.ly/plotly-2.11.0.min.js"></script>
-<script src="js/r3polar.js"></script>
-<script src="js/r3grib.js"></script>
-<script src="js/r3util.js"></script>   <!-- pour helpInfo () -->
+<script src="js/util.js?v=20261219e"></script>
+<script src="js/r3polar.js?v=20261219e"></script>
+<script src="js/r3grib.js?v=20261219f"></script>
+<script src="js/r3util.js?v=20261219g"></script>   <!-- pour helpInfo () -->
 <script src="js/stamina.js"></script>  <!-- pour stamina () -->
 <script src="js/feedback.js"></script> <!-- pour feedback () -->
 </head>
@@ -50,31 +51,11 @@ Rcube René Rigault, 2025
 <script>
 const REQ = {TEST:0, POLAR:4, GRIB:5, DIR: 6, FEEDBACK:10}; 
 const apiUrl = `https://rcube.ddns.net/post-api/?_=${Date.now()}`;
-const sailLegend = {
-  NA:        { bg: "black",  luminance: 0 },
-  JIB:       { bg: "gray",   luminance: 128 },
-  SPI:       { bg: "orange", luminance: 170 },
-  SS:        { bg: "red",    luminance: 76 },
-  STAYSAIL:  { bg: "red",    luminance: 76 },
-  LJ:        { bg: "yellow", luminance: 210 },
-  LIGHTJIB:  { bg: "yellow", luminance: 210 },
-  LIGHT_JIB: { bg: "yellow", luminance: 210 },
-  C0:        { bg: "green",  luminance: 85 },
-  CODE0:     { bg: "green",  luminance: 85 },
-  CODE_0:    { bg: "green",  luminance: 85 },
-  HG:        { bg: "purple", luminance: 48 },
-  HEAVYGNK:  { bg: "purple", luminance: 48 },
-  HEAVY_GNK: { bg: "purple", luminance: 48 },
-  LG:        { bg: "blue",   luminance: 29 },
-  LIGHTGNK:  { bg: "blue",   luminance: 29 },
-  LIGHT_GNK: { bg: "blue",   luminance: 29 },
-};
-
-const getTextColorFromLuminance = (luminance) => luminance < 128 ? 'white' : 'black';
-const userId = "admin";    // should be "" to enable authent
-const password = "admin";  // idem
+// Public consultation page: use the shared utilities and anonymous API access.
+let userId = "anonymous";
+let password = "anonymous";
 const updateStatusBar = () => "";
-const isMobile = () => true;
+isMobile = () => true; // Keep the compact polar display on this utility page.
 
 let gribLimits = {};
 
@@ -91,11 +72,7 @@ function getDir (dir) {
    const formData = `type=${REQ.DIR}&dir=${dir}`;
    console.log ("Request sent:", formData);
    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
-   const token = btoa(`${userId}:${password}`);
-   const auth = `Basic ${token}`;
-   console.log ("token: " + token);
-   if (auth && userId !== "") headers.Authorization = auth;     // else stay anonymous level 0
-   fetch(apiUrl, {
+   return fetch(apiUrl, {
       method: "POST",
       headers,
       body: formData,

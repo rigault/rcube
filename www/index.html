@@ -6,7 +6,7 @@
    <link rel="icon" type="image/ico" href="favicon.ico">
 
    <!-- CSS appli -->
-   <link rel="stylesheet" type="text/css" href="css/r3.css">
+   <link rel="stylesheet" type="text/css" href="css/r3.css?v=0.5">
    <link rel="stylesheet" type="text/css" href="css/r3par.css">
    <link rel="stylesheet" type="text/css" href="css/stamina.css">
    <link rel="stylesheet" type="text/css" href="css/launch.css">
@@ -22,33 +22,33 @@
    <script src="lib/swal/sweetalert2.all.min.js"></script>
    <script src="lib/plotly/plotly-2.11.0.min.js"></script>
 
-   <script src="js/init.js"></script>
-   <script src="js/filedump.js"></script>
-   <script src="js/r3grib.js"></script>
-   <script src="js/r3polar.js"></script>
+   <script src="js/init.js?v=20261219e"></script>
+   <script src="js/filedump.js?v=20261219e"></script>
+   <script src="js/r3grib.js?v=20261219f"></script>
+   <script src="js/r3polar.js?v=20261219e"></script>
    <script src="js/r3waypoints.js"></script>
    <script src="js/r3displaycomp.js"></script>
    <script src="js/r3besttime.js"></script>
-   <script src="js/r3routereport.js"></script>
-   <script src="js/util.js"></script>
-   <script src="js/r3util.js"></script>
+   <script src="js/r3routereport.js?v=20261219e"></script>
+   <script src="js/util.js?v=20261219e"></script>
+   <script src="js/r3util.js?v=20261219e"></script>
    <script src="js/r3param.js"></script>
-   <script src="js/r3par.js?v=0.5"></script>
+   <script src="js/r3par.js?v=20261219e"></script>
    <script src="js/feedback.js"></script>
    <script src="js/stamina.js"></script>
-   <script src="js/launch.js"></script>
-   <script src="js/launchVR.js"></script>
+   <script src="js/launch.js?v=20261219"></script>
+   <script src="js/launchVR.js?v=20261219c"></script>
    <script src="js/aisgps.js"></script>
    <script src="js/ports.js"></script>  
    <script src="js/ports4tide.js"></script>   
    <script src="js/showports.js"></script>
    <script src="js/polygons.js"></script>
-   <script src="js/marks.js"></script>
+   <script src="js/marks.js?v=20261219e"></script>
    <script src="js/meters.js"></script>
    <script src="js/track.js"></script>
    <script src="js/gribsync.js"></script>
    <script src="js/windUtil.js"></script>
-   <script src="js/r3.js?v=0.4"></script>   
+   <script src="js/r3.js?v=20261219e"></script>   
    <script src="js/twa.js"></script>
 </head>
 <body>
@@ -145,8 +145,11 @@
          </div>
       </div>
       <div class="dropdownRight">
-         <button class="menu" id = "cadenas" onclick="promptForCreds()" title="Connexion">
-             <i class="fas fa-user"></i> <i class="fas fa-lock"></i></button>
+         <button class="menu" id="cadenas" onclick="promptForCreds()" title="Sign in"
+                 aria-label="Sign in" data-auth-state="unknown">
+            <i id="authIcon" class="fas fa-question-circle" aria-hidden="true"></i>
+            <span id="authLabel">Sign in</span>
+         </button>
       </div>
    </header>
 
@@ -240,6 +243,7 @@
       }
    }
    document.addEventListener('DOMContentLoaded', async () => {
+      refreshAuthIndicator();
       try {
          if (clearAppState) localStorage.clear(); else loadAppState ();
          mapMode = await chooseMapMode(mapMode);
@@ -294,7 +298,6 @@
    }
 
    function openStreetMap(lat, lon) {
-      const zoom = 10; // ajustable
       const url = `https://www.openstreetmap.org/export/embed.html?bbox=${lon-0.02},${lat-0.02},${lon+0.02},${lat+0.02}&layer=mapnik&marker=${lat},${lon}`;
       window.open(url, '_blank');
    }
