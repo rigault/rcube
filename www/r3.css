@@ -328,9 +328,11 @@ select:focus option:checked {
 }
 
 .swal2-html-container {
+  box-sizing: border-box;
+  min-width: 0;
   max-width: 100% !important;
-  overflow-x: hidden !important;
-  padding: 10px 0 !important;
+  overflow-x: auto !important;
+  padding: 10px clamp(8px, 2.5vw, 16px) !important;
 }
 
 /* Select inside Swal (polarChoose etc.) */
