@@ -60,6 +60,7 @@ let routeParam = {
    nSectors: 3600,
    algo: 8,
    model: "GFS",
+   mostComplete: false,
    grib: "",
    staminaVR: 100,
    VR: false,
@@ -105,7 +106,8 @@ const colorMap = ["red", "green", "blue", "orange", "black"];
 // equivalent server side: enum {REQ_TEST, REQ_ROUTING, ...}; // type of request
 const REQ = {TEST: 0, ROUTING: 1, COORD: 2, FORBID_ZONE: 3, POLAR: 4, 
              GRIB: 5, DIR: 6, PAR_RAW: 7, PAR_JSON: 8,
-             INIT: 9, FEEDBACK:10, DUMP_FILE:11, NEAREST_PORT:12, MARKS: 13, GRIB_CHECK: 14, GPX_ROUTE: 15, GRIB_DUMP: 16, TWA: 17, NMEA_GPS: 18, NMEA_AIS: 19, TRACK: 20, SYNC_GRIB: 21}; 
+             INIT: 9, FEEDBACK:10, DUMP_FILE:11, NEAREST_PORT:12, MARKS: 13, GRIB_CHECK: 14, GPX_ROUTE: 15, GRIB_DUMP: 16, 
+             TWA: 17, NMEA_GPS: 18, NMEA_AIS: 19, TRACK: 20, SYNC_GRIB: 21, GRIB_GET: 22}; 
 
 const MARKER = encodeURIComponent(`<?xml version="1.0" encoding="UTF-8" standalone="no"?>
         <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
@@ -618,7 +620,10 @@ function buildBodyRequest (c, myWayPoints, routeParam) {
          requestBody +=`&currentGrib=currentgrib/${gribLimits.currentName}`;
    }
    if (routeParam.grib) requestBody += `&grib=${routeParam.grib}`;
-   else if (routeParam.model) requestBody += `&model=${routeParam.model}`;
+   else if (routeParam.model) {
+      requestBody += `&model=${routeParam.model}`;
+      if (routeParam.VR !== true) requestBody += `&mostComplete=${routeParam.mostComplete === true}`;
+   }
    
    return requestBody;
 }
@@ -677,26 +682,58 @@ function showLastPointInfo(lastPointInfo) {
 async function handleRequest (requestBody, showWarnings = true) {
    console.log ("handleRequest: " + requestBody);
    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+   const start = performance.now();
+   let response, data;
+   let errorTitle = "Request Failed";
+   let errorText = "Unable to connect to server.";
 
    try {
-      const response = await fetch (apiUrl, {
-         method: "POST",
-         headers,
-         body: requestBody,
-         cache: "no-store"
-      });
+      try {
+         response = await fetch (apiUrl, {
+            method: "POST",
+            headers,
+            body: requestBody,
+            cache: "no-store"
+         });
 
-      console.log (response);
-      const data = await response.json();
+         if (!response.ok) {
+            const messages = {
+               401: "Authentication required",
+               403: "Access denied",
+               500: "Internal server error",
+               502: "Routing server unavailable",
+               503: "Server temporarily unavailable",
+               504: "Routing server response timeout"
+            };
+            errorTitle = `HTTP ${response.status} - ${response.statusText || "Request Failed"}`;
+            errorText = messages[response.status] || "The HTTP request failed.";
+            if (response.status === 504)
+               errorText += ". The routing calculation may still be running on the server.";
+            throw new Error (errorTitle);
+         }
+         errorText = "Invalid response from server.";
+         data = await response.json();
+      } finally {
+         // Log the request and JSON download/decoding time, excluding dialogs and map updates.
+         const elapsed = (performance.now() - start) / 1000;
+         console.log (`Routing request: ${response ? "HTTP " + response.status : "No HTTP response"}, ${elapsed.toFixed(3)} s`);
+      }
+
+      if (!data || typeof data !== "object" || Array.isArray(data))
+         throw new Error ("Expected a JSON object");
 
       if ("_Error" in data) {
          console.log("ERROR RECEIVED =", data["_Error"]);
-         await Swal.fire("Error from server", data["_Error"], "error");
+         await Swal.fire({ title: "Error from server", text: String(data["_Error"]), icon: "error" });
          return null;
       }
-      // console.log(JSON.stringify(data, null, 2));
-      const firstKey = Object.keys(data)[0];
 
+      const firstKey = Object.keys(data)[0];
+      if (!firstKey || !data[firstKey] || typeof data[firstKey].destinationReached !== "boolean" ||
+          !Array.isArray(data[firstKey].track))
+         throw new Error ("Invalid routing response");
+
+      errorText = "Unable to process the routing response.";
       if (showWarnings) {
          if ("_Warning_0" in data) await Swal.fire("Warning from server", data["_Warning_0"], "warning");
          if ("_Warning_1" in data) await Swal.fire("Warning from server", data["_Warning_1"], "warning");
@@ -709,11 +746,11 @@ async function handleRequest (requestBody, showWarnings = true) {
       return { boatName: firstKey, routeData: data };
 
    } catch (error) {
-      console.error("Fetch error:", error);
+      console.error("Routing request error:", error);
       await Swal.fire({
          icon: "error",
-         title: "Request Failed",
-         text: "The server is not responding or returned an invalid response.",
+         title: errorTitle,
+         text: errorText,
          confirmButtonText: "OK"
       });
       return null;
@@ -843,6 +880,7 @@ async function requestBestTime () {
    let bestDuration = Infinity;
    let progress = createProgressBar(routeParam.nTry);
    let boatName, routeData;
+   let requestFailed = false;
 
    await new Promise(resolve => setTimeout(resolve, 0));
    compResult.length = 0; // inhibate display of competitor dashboard
@@ -854,7 +892,7 @@ async function requestBestTime () {
          navigator.clipboard.writeText(requestBody);
       }
 
-      const response = await handleRequest (requestBody);
+      const response = await handleRequest (requestBody, false);  // No Warning id several tries...
 
       if (response) {
          ({ boatName, routeData } = response);
@@ -870,6 +908,8 @@ async function requestBestTime () {
         // alert('i = ' + i + ' epochStart = ' + routeParam.startTime + ' boatName: ' + boatName + ' duration = ' + duration);
       } else {
          console.error('Request failed at i =', i);
+         requestFailed = true;
+         break; // The server may still be calculating after a gateway timeout.
       }
       progress.update (i + 1);
    }
@@ -877,7 +917,8 @@ async function requestBestTime () {
    console.log ("All durations:", result);
    progress.remove ();
    bestTimeResult = result;
-   dispBestTimeHistogram (bestTimeResult, initialStartTime, bestStartTime, routeParam.timeInterval);
+   if (!requestFailed || result.length !== 0)
+      dispBestTimeHistogram (bestTimeResult, initialStartTime, bestStartTime, routeParam.timeInterval);
    routeParam.startTime = bestStartTime;
    
    if (result.length !== 0) finalUpdate (boatName);
@@ -947,21 +988,38 @@ async function requestAllCompetitors () {
 async function requestOne () {
    const spinnerOverlay = document.getElementById ("spinnerOverlay");
    spinnerOverlay.style.display = "flex"; // display spinner
-   compResult.length = 0; // inhibate display of competitor dashboard
-   let requestBody = buildBodyRequest (competitors[routeParam.iBoat - 1], myWayPoints, routeParam);
+   try {
+      compResult.length = 0; // inhibate display of competitor dashboard
+      let requestBody = buildBodyRequest (competitors[routeParam.iBoat - 1], myWayPoints, routeParam);
 
-   if (clipBoard) navigator.clipboard.writeText (requestBody);
-   const response = await handleRequest (requestBody);
-   if (response) {
-      const { boatName, routeData } = response;
-      console.log ("requestOne:" + JSON.stringify(routeData, null, 2));
-      route = routeData; // global variable
-      showRouteReport (routeData[boatName], DMSType);  
-      finalUpdate (boatName);
-   } else {
-      console.error('Request failed');
+      if (clipBoard) {
+         try {
+            await navigator.clipboard.writeText (requestBody);
+         } catch (error) {
+            console.warn ("Unable to copy the routing request:", error);
+         }
+      }
+      const response = await handleRequest (requestBody);
+      if (response) {
+         const { boatName, routeData } = response;
+         console.log ("requestOne:" + JSON.stringify(routeData, null, 2));
+         route = routeData; // global variable
+         showRouteReport (routeData[boatName], DMSType);
+         await finalUpdate (boatName);
+      } else {
+         console.error('Request failed');
+      }
+   } catch (error) {
+      console.error ("Routing display error:", error);
+      await Swal.fire({
+         icon: "error",
+         title: "Request Failed",
+         text: "Unable to complete or display the routing request.",
+         confirmButtonText: "OK"
+      });
+   } finally {
+      spinnerOverlay.style.display = "none";
    }
-   spinnerOverlay.style.display = "none";
 }
 
 /**
@@ -1083,6 +1141,7 @@ async function replay () {
          nSectors: Number(raw.nSectors),
          algo: Number(raw.algo),
          model: raw.model || "",
+         mostComplete: toBool(raw.mostComplete),
          constWindTws: Number(raw.constWindTws),
          constWindTwd: Number(raw.constWindTwd),
          constWave: Number(raw.constWave),

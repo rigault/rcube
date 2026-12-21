@@ -245,11 +245,24 @@ async function gribInfo(dir, model, gribName) {
    const centreName = (meta.centreName && meta.centreName.length > 0) ? `${meta.centreName}, ` : "";
    // console.log ("Meta", JSON.stringify (meta));
 
+   // Use the server's actual FlowP size; keep 24 for pre-stage-2 servers.
+   // The ecCodes allocation includes one extra time slot.
+   const pointBytes = Number.isSafeInteger(meta.flowPointBytes) && meta.flowPointBytes > 0
+      ? meta.flowPointBytes : 24;
+   const dimensions = [meta.nTimeStamp, meta.nLat, meta.nLon];
+   const memoryBytes = dimensions.every(n => Number.isSafeInteger(n) && n > 0)
+      ? pointBytes * (meta.nTimeStamp + 1) * meta.nLat * meta.nLon
+      : NaN;
+   const memoryText = Number.isSafeInteger(memoryBytes)
+      ? `${(memoryBytes / 1e6).toFixed(2)} MB (${memoryBytes.toLocaleString("fr-FR")} bytes)`
+      : "N/A";
+
    let rows = [
       ["Centre", `${centreName}ID: ${meta.centreID}, Ed: ${meta.edNumber ?? "NA"}`],
       ["Time Run", `${meta.runStart.slice(11, 13)}Z`],
       ["From To UTC", `${meta.runStart} - ${meta.runEnd}`],
       ["File", `${meta.name} (${meta.fileSize.toLocaleString("fr-FR")} bytes, ${meta.fileTime})`],
+      ["Server RAM (estimated)", memoryText],
       ["latStep lonStep", `${meta.latStep}° / ${meta.lonStep}°`],
       ["Zone", `${meta.nLat} x ${meta.nLon} values: lat: ${formatLat (meta.topLat)} to ${formatLat (meta.bottomLat)}, lon: ${formatLon (meta.leftLon)} to ${formatLon (meta.rightLon)}`],
       ["Short Names", shortNames],

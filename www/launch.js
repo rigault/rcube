@@ -19,6 +19,7 @@ async function launchRouting() {
       iBoat: boatNames.length <= 1 ? 1 : 0,
       forbid: true,
       isoc: false,
+      mostComplete: false,
       withWaves: false,
       withCurrent: false,
       timeInterval: 0,
@@ -33,6 +34,7 @@ async function launchRouting() {
       iBoat: routeParam.iBoat ?? defaultValues.iBoat,
       forbid: routeParam.forbid ?? defaultValues.forbid,
       isoc: routeParam.isoc ?? defaultValues.isoc,
+      mostComplete: routeParam.mostComplete === true,
       withWaves: routeParam.withWaves ?? defaultValues.withWaves,
       withCurrent: routeParam.withCurrent ?? defaultValues.withCurrent,
       timeInterval: routeParam.timeInterval ?? defaultValues.timeInterval,
@@ -69,9 +71,24 @@ async function launchRouting() {
          <option value="GFS">GFS</option>
          <option value="ECMWF">ECMWF</option>
          <option value="ARPEGE">ARPEGE</option>
-         <option value="UCMC">METEOCONSULT</option>
+         <option value="AROME">AROME</option>
          <option value="SYN">SYN</option>
       </select>
+      <label id="swal-gribSelectionLabel">GRIB selection:</label>
+      <div role="radiogroup"
+           aria-labelledby="swal-gribSelectionLabel"
+           style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+         <label style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex-shrink:0;">
+            <input type="radio" name="gribSelection" id="swal-mostRecent"
+               ${current.mostComplete ? "" : "checked"}>
+            Most recent
+         </label>
+         <label style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex-shrink:0;">
+            <input type="radio" name="gribSelection" id="swal-mostComplete"
+               ${current.mostComplete ? "checked" : ""}>
+            Most complete
+         </label>
+      </div>
       <label for="swal-forbidZones">Forbid Zones:</label>
       <div><input type="checkbox" id="swal-forbidZones" ${current.forbid ? "checked" : ""}></div>
 
@@ -133,6 +150,8 @@ async function launchRouting() {
             document.getElementById("swal-isoStep").value = String(DEFAULT_TIME_STEP);
             resetRoutingPolarFields("swal");
             document.getElementById("swal-model").value = "GFS";
+            document.getElementById("swal-mostRecent").checked = !defaultValues.mostComplete;
+            document.getElementById("swal-mostComplete").checked = defaultValues.mostComplete;
             document.getElementById("swal-boatSelect").value = (boatNames.length <= 1) ? "1" : "0";
             document.getElementById("swal-forbidZones").checked = true;
             document.getElementById("swal-isoc").checked = false;
@@ -154,6 +173,7 @@ async function launchRouting() {
                const isoStep = parseInt(document.getElementById("swal-isoStep").value, 10);
                const iBoat = parseInt(document.getElementById("swal-boatSelect").value, 10);
                const model = document.getElementById("swal-model").value;
+               const mostComplete = document.getElementById("swal-mostComplete").checked;
                const forbid = document.getElementById("swal-forbidZones").checked;
                const isoc = document.getElementById("swal-isoc").checked;
                const withWaves = document.getElementById("swal-withWaves").checked;
@@ -184,6 +204,8 @@ async function launchRouting() {
                routeParam.timeInterval = timeInterval;
                routeParam.nTry = nTry;
                routeParam.model = model;
+               routeParam.grib = ""; // normal launch selects by model, not an earlier replay filename
+               routeParam.mostComplete = mostComplete;
                routeParam.VR = false;
 
                updateStatusBar();

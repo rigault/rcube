@@ -55,6 +55,7 @@ function launchTwaRouting() {
       : getNowISOString(),
     isoStep: routeParam.isoStep ?? 1800,
     iBoat: routeParam.iBoat ?? 1,
+    mostComplete: routeParam.mostComplete === true,
     withWaves: routeParam.withWaves ?? false,
     withCurrent: routeParam.withCurrent ?? false,
     dayEfficiency: routeParam.dayEfficiency ?? 1.0,
@@ -112,10 +113,20 @@ function launchTwaRouting() {
       <option value="GFS">GFS</option>
       <option value="ECMWF">ECMWF</option>
       <option value="ARPEGE">ARPEGE</option>
-      <option value="UCMC">METEOCONSULT</option>
+      <option value="AROME">AROME</option>
       <option value="SYN">SYN</option>
     </select>
   
+    <label id="swal-gribSelectionLabel">GRIB selection:</label>
+    <div role="radiogroup" aria-labelledby="swal-gribSelectionLabel" style="display:flex;gap:4px 12px;align-items:center;justify-content:flex-start;flex-wrap:wrap;min-width:0;text-align:left;">
+       <label style="display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;width:auto!important;min-width:0!important;margin:0!important;padding:0!important;white-space:nowrap;">
+          <input type="radio" name="gribSelection" id="swal-mostRecent" style="width:13px!important;min-width:13px!important;max-width:13px!important;height:13px!important;margin:0!important;padding:0!important;flex:0 0 13px;" ${current.mostComplete ? "" : "checked"}>Most recent
+       </label>
+       <label style="display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;width:auto!important;min-width:0!important;margin:0!important;padding:0!important;white-space:nowrap;">
+          <input type="radio" name="gribSelection" id="swal-mostComplete" style="width:13px!important;min-width:13px!important;max-width:13px!important;height:13px!important;margin:0!important;padding:0!important;flex:0 0 13px;" ${current.mostComplete ? "checked" : ""}>Most complete
+       </label>
+    </div>
+
     <label for="swal-dayEff">Day Efficiency:</label>
     <input type="number" id="swal-dayEff" min="0.50" max="1.50" step="0.01" value="${current.dayEfficiency ?? 1}">
   
@@ -278,6 +289,8 @@ function launchTwaRouting() {
         document.getElementById("swal-startTime").value = getNowISOString();
         document.getElementById("swal-isoStep").value = "1800";
         document.getElementById("swal-model").value = "GFS";
+        document.getElementById("swal-mostRecent").checked = true;
+        document.getElementById("swal-mostComplete").checked = false;
         document.getElementById("swal-boatSelect").value = "1";
         document.getElementById("swal-withWaves").checked = false;
         document.getElementById("swal-withCurrent").checked = false;
@@ -302,6 +315,7 @@ function launchTwaRouting() {
           const isoStep = parseInt(document.getElementById("swal-isoStep").value, 10);
           const iBoat = parseInt(document.getElementById("swal-boatSelect").value, 10);
           const model = document.getElementById("swal-model").value;
+          const mostComplete = document.getElementById("swal-mostComplete").checked;
           const withWaves = document.getElementById("swal-withWaves").checked;
           const withCurrent = document.getElementById("swal-withCurrent").checked;
           const dayEfficiency = parseFloat(document.getElementById("swal-dayEff").value) || 1;
@@ -320,12 +334,14 @@ function launchTwaRouting() {
           routeParam.withWaves = withWaves;
           routeParam.withCurrent = withCurrent;
           routeParam.model = model;
+          routeParam.mostComplete = mostComplete;
           routeParam.dayEfficiency = dayEfficiency;
           routeParam.nightEfficiency = nightEfficiency;
 
           // NEW: segments list
           routeParam.segments = segments;
 
+          saveAppState(); // persist the confirmed GRIB selection and TWA parameters
           updateStatusBar();
           console.log("Updated TWA Route Parameters:", routeParam);
 
@@ -371,7 +387,8 @@ function buildBodyTwa(c, routeParam) {
     withCurrent: (routeParam.withCurrent ?? "false"),
     dayEfficiency: isNaN(routeParam.dayEfficiency ?? NaN) ? 1.0 : routeParam.dayEfficiency,
     nightEfficiency: isNaN(routeParam.nightEfficiency ?? NaN) ? 1.0 : routeParam.nightEfficiency,
-    model: routeParam.model
+    model: routeParam.model,
+    mostComplete: routeParam.mostComplete === true
   };
 
   let requestBody = Object.entries(reqParams)
