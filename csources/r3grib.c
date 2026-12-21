@@ -79,8 +79,8 @@ void printGrib (const Zone *zone, const FlowP *gribData) {
          for (int j = 0; j < zone->nbLon; j++) {
 	         iGrib = (k * zone->nbLat * zone->nbLon) + (i * zone->nbLon) + j;
             printf (" %6.2f %6.2f %6.2f %6.2f %6.2f %6.2f\n", \
-               gribData [iGrib].lon, \
-	             gribData [iGrib].lat, \
+               zone->lonLeft + j * zone->lonStep, \
+               zone->latMin + i * zone->latStep, \
                gribData [iGrib].u, \
                gribData [iGrib].v, \
                gribData [iGrib].g, \
@@ -109,13 +109,10 @@ static bool checkGrib (const Zone *zone, int iFlow, CheckGrib *check) {
       if (fabs (tGribData [iFlow] [iGrib].g - MISSING) < EPSILON) check->gMissing += 1;
       else if ((tGribData [iFlow] [iGrib].g > maxUV) || (tGribData [iFlow] [iGrib].g < 0)) check->gStrange += 1;
 
-      if ((tGribData [iFlow] [iGrib].lat > zone->latMax) || (tGribData [iFlow] [iGrib].lat < zone->latMin) ||
-         (tGribData [iFlow] [iGrib].lon > zone->lonRight) || (tGribData [iFlow] [iGrib].lon < zone->lonLeft))
-		   check->outZone += 1;
+
    }
    return (check->uMissing == 0) && (check->vMissing == 0) && (check->gMissing == 0) /* && (check->wMissing == 0)*/ && 
-          (check->uStrange == 0) && (check->vStrange == 0) && (check->gStrange == 0) && (check->wStrange == 0) && 
-          (check->outZone == 0);
+          (check->uStrange == 0) && (check->vStrange == 0) && (check->gStrange == 0) && (check->wStrange == 0);
 }
 
 /*! true if (wind) zone and currentZone intersect in geography */
@@ -129,6 +126,7 @@ static bool geoIntersectGrib (const Zone *zone1, const Zone *zone2) {
 
 /*! true if (wind) zone and zone 2 intersect in time */
 static bool timeIntersectGrib (const Zone *zone1, const Zone *zone2) {
+   if (zone1->nTimeStamp == 0 || zone2->nTimeStamp == 0) return false;
 	const time_t timeMin1 = gribDateTimeToEpoch (zone1->dataDate [0], zone1->dataTime [0]);
 	const time_t timeMin2 = gribDateTimeToEpoch (zone2->dataDate [0], zone2->dataTime [0]);
 	const time_t timeMax1 = timeMin1 + 3600 * (zone1-> timeStamp [zone1 -> nTimeStamp -1]);
@@ -174,42 +172,10 @@ bool isPresentGrib (const Zone *zone, const char *name) {
    return false;
 }
 
-/*! check lat, lon are consistent with indice 
-	return number of values */
-static int consistentGrib (const Zone *zone, int iFlow, double epsilon, int *nLatSuspects, int *nLonSuspects) {
-   int n = 0;
-   long iGrib;
-   double lat, lon;
-   *nLatSuspects = 0;
-   *nLonSuspects = 0;
-   for (size_t k = 0; k < zone->nTimeStamp; k++) {
-      for (int i = 0; i < zone->nbLat; i++) {
-         for (int j = 0; j < zone->nbLon; j++) {
-            n += 1;
-	          iGrib = (k * zone->nbLat * zone->nbLon) + (i * zone->nbLon) + j;
-            lat = zone->latMin + i * zone->latStep;  
-            lon = zone->lonLeft + j * zone->lonStep;
-            if (! zone->anteMeridian) 
-               lon = norm180 (lon);
-            if (fabs (lat - tGribData [iFlow][iGrib].lat) > epsilon) {
-               *nLatSuspects += 1;
-            }
-            if (fabs (lon - tGribData [iFlow][iGrib].lon) > epsilon) {
-               *nLonSuspects += 1;
-            }
-         }
-      }
-   }
-   return n;
-}
-
 /*! check Grib information and write (add) report in the buffer
     return false if something wrong  */
 static bool checkGribInfoToStr (int type, Zone *zone, char *buffer, size_t maxLen) {
-   const double windEpsilon = 0.01;
-   const double currentEpsilon = 0.1;
    CheckGrib sCheck;
-   int nVal = 0, nLatSuspects, nLonSuspects;
    bool OK = true;
    char str [MAX_SIZE_LINE] = "";
    const char *separator = "----------------------------------------------------------------------------------"; 
@@ -249,23 +215,18 @@ static bool checkGribInfoToStr (int type, Zone *zone, char *buffer, size_t maxLe
          (zone->latStep * (zone->nbLat - 1)), zone->latMax - zone->latMin);
       strlcat (buffer, str, maxLen);
    }
-   if ((zone->nTimeStamp) < 1 ) {
-	   OK = false;
-      snprintf (str, MAX_SIZE_LINE, "Expected nTimeStamp >= 1, nTimeStamp =  %zu\n", zone->nTimeStamp);
+   if (zone->nTimeStamp < 1 || zone->nbLon <= 0 ||
+       !zone->wellDefined || tGribData[type] == NULL) {
+      snprintf (str, MAX_SIZE_LINE, "GRIB data unavailable or undefined\n");
       strlcat (buffer, str, maxLen);
+      return false;
    }
 
-   nVal = consistentGrib (zone, type, (type == WIND) ? windEpsilon : currentEpsilon, &nLatSuspects, &nLonSuspects);
-   if ((nLatSuspects > 0) || (nLonSuspects > 0)) {
-	   OK = false;
-      snprintf (str, MAX_SIZE_LINE, "n Val suspect Lat: %d, ratio: %.2lf %% \n", nLatSuspects, 100 * (double)nLatSuspects/(double) (nVal));
-      strlcat (buffer, str, maxLen);
-      snprintf (str, MAX_SIZE_LINE, "n Val suspect Lon: %d, ratio: %.2lf %% \n", nLonSuspects, 100 * (double)nLonSuspects/(double) (nVal));
-      strlcat (buffer, str, maxLen);
-   }
-   snprintf (str, MAX_SIZE_LINE, "n Val Values: %d\n", nVal); // at least this line
+   const size_t nVal = zone->nTimeStamp * (size_t)zone->nbLat * (size_t)zone->nbLon;
+   snprintf (str, MAX_SIZE_LINE, "n Val Values: %zu\n", nVal);
    strlcat (buffer, str, maxLen);
-   snprintf (str, MAX_SIZE_LINE, "%s\n", (zone->wellDefined) ? (zone->allTimeStepOK) ? "Wind Zone Well defined" : "All Zone TimeSteps are not defined" : "Zone Undefined");
+   snprintf (str, MAX_SIZE_LINE, "%s\n", zone->allTimeStepOK ? "Zone well defined" : "All Zone TimeSteps are not defined");
+
    strlcat (buffer, str, maxLen);
    
    if (!uvPresentGrib (zone)) { 
@@ -280,12 +241,9 @@ static bool checkGribInfoToStr (int type, Zone *zone, char *buffer, size_t maxLe
       strlcat (buffer, str, maxLen);
    }
    
-   // check grib missing or strange values and out of zone for wind
+   // Check meteorological values; spatial indices are checked during loading.
    if (! checkGrib (zone, type, &sCheck)) {
       OK = false;
-      snprintf (str, MAX_SIZE_LINE, "out zone Values: %d, ratio: %.2lf %% \n", sCheck.outZone, 100 * (double)sCheck.outZone/(double) (nVal));
-      strlcat (buffer, str, maxLen);
-
       snprintf (str, MAX_SIZE_LINE, "u missing Values: %d, ratio: %.2lf %% \n", sCheck.uMissing, 100 * (double)sCheck.uMissing/(double) (nVal));
       strlcat (buffer, str, maxLen);
       snprintf (str, MAX_SIZE_LINE, "u strange Values: %d, ratio: %.2lf %% \n", sCheck.uStrange, 100 * (double)sCheck.uStrange/(double) (nVal));
@@ -365,123 +323,130 @@ static inline void findTimeAround (double t, int *iTInf, int *iTSup, const Zone 
    *iTSup = zone->nTimeStamp -1;
 }
 
-/*! ex arrondiMin (46.4, 0.25) = 46.25 */
-static inline double arrondiMin (double v, double step) {
-   return ((double) floor (v/step)) * step;
-} 
- 
-/*! ex arrondiMax (46.4, 0.25) = 46.50 */
-static inline double arrondiMax (double v, double step) {
-   return ((double) ceil (v/step)) * step;
+/*! Locate a coordinate on one regular grid axis, relative to its origin.
+    The two indices always stay inside [0, n-1], including at grid edges.
+    A singleton axis needs no interpolation (its increment may be zero). */
+static inline void flowAxis (double coord, double origin, double last,
+   double step, size_t n, size_t *i0, size_t *i1, double *f) {
+
+   *f = 0.0;
+   if (n == 1 || coord <= origin) {
+      *i0 = *i1 = 0;
+      return;
+   }
+   if (coord >= last) {
+      *i0 = *i1 = n - 1;
+      return;
+   }
+
+   const double pos = (coord - origin) / step;
+   if (pos >= (double) (n - 1)) {
+      *i0 = *i1 = n - 1;
+      return;
+   }
+
+   *i0 = (size_t) pos; // pos is nonnegative, so truncation is floor()
+   *f = pos - (double) *i0;
+
+   // Remove rounding noise at exact grid nodes (especially decimal increments).
+   const double nodeEpsilon = 1e-9; // in grid-index units, not degrees
+   if (*f >= 1.0 - nodeEpsilon) {
+      *i0 += 1;
+      *f = 0.0;
+   }
+   else if (*f <= nodeEpsilon) {
+      *f = 0.0;
+   }
+   *i1 = (*f == 0.0) ? *i0 : *i0 + 1;
 }
 
-/*! provide 4 wind points around point lat, lon */
-static inline void find4PointsAround (double lat, double lon,  double *latMin, 
-   double *latMax, double *lonMin, double *lonMax, Zone *zone) {
-
-   *latMin = arrondiMin (lat, zone->latStep);
-   *latMax = arrondiMax (lat, zone->latStep);
-   *lonMin = arrondiMin (lon, zone->lonStep);
-   *lonMax = arrondiMax (lon, zone->lonStep);
-  
-   // check limits
-   if (zone->latMin > *latMin) *latMin = zone->latMin;
-   if (zone->latMax < *latMax) *latMax = zone->latMax; 
-   if (zone->lonLeft > *lonMin) *lonMin = zone->lonLeft; 
-   if (zone->lonRight < *lonMax) *lonMax = zone->lonRight;
-   
-   if (zone->latMax < *latMin) *latMin = zone->latMax; 
-   if (zone->latMin > *latMax) *latMax = zone->latMin; 
-   if (zone->lonRight < *lonMin) *lonMin = zone->lonRight; 
-   if (zone->lonLeft > *lonMax) *lonMax = zone->lonLeft;
+/*! Linear interpolation with an already computed fraction. */
+static inline double flowLerp (double a, double b, double f) {
+   return (f == 0.0) ? a : a + f * (b - a);
 }
 
-/*! return indice of lat in gribData wind or current  */
-static inline long indLat (double lat, const Zone *zone) {
-   return (long) round ((lat - zone->latMin)/zone->latStep);
+/*! Bilinear interpolation on one grid cell (00: SW, 10: SE, 01: NW, 11: NE). */
+static inline double flowBilinear (double p00, double p10, double p01,
+   double p11, double fx, double fy) {
+   return flowLerp (flowLerp (p00, p10, fx), flowLerp (p01, p11, fx), fy);
 }
 
-/*! return indice of lon in gribData wind or current */
-static inline long indLon (double lon, const Zone *zone) {
-   if (lon < zone->lonLeft) lon += 360.0;
-   return (long) round ((lon - zone->lonLeft)/zone->lonStep);
+typedef struct {
+   double u, v, g, w;
+} FlowValues;
+
+/*! Spatial interpolation on a single forecast time plane.
+    Only the meteorological components of FlowP are used. */
+static inline FlowValues flowAtTime (const FlowP *data, size_t i00, size_t i10,
+   size_t i01, size_t i11, double fx, double fy) {
+
+   const FlowP *p00 = &data[i00];
+   const FlowP *p10 = &data[i10];
+   const FlowP *p01 = &data[i01];
+   const FlowP *p11 = &data[i11];
+
+   return (FlowValues) {
+      .u = flowBilinear (p00->u, p10->u, p01->u, p11->u, fx, fy),
+      .v = flowBilinear (p00->v, p10->v, p01->v, p11->v, fx, fy),
+      .g = flowBilinear (p00->g, p10->g, p01->g, p11->g, fx, fy),
+      .w = flowBilinear (p00->w, p10->w, p01->w, p11->w, fx, fy)
+   };
 }
 
-/*! interpolation to get u, v, g (gust), w (waves) at point (lat, lon)  and time t */
-static bool findFlow (double lat, double lon, double t, double *rU, double *rV, \
+/*! Interpolate u, v, g (gust), w (waves) at lat, lon and time t.
+    Spatial indices and fractions depend only on Zone geometry.
+    Keep the existing zone and forecast-time boundary policies. */
+static bool findFlow (double lat, double lon, double t, double *rU, double *rV,
    double *rG, double *rW, Zone *zone, const FlowP *gribData) {
 
-   double t0,t1;
-   double latMin, latMax, lonMin, lonMax;
-   double a, b, u0, u1, v0, v1, g0, g1, w0, w1;
-   int iT0, iT1;
-   FlowP windP00, windP01, windP10, windP11;
-   if ((!zone->wellDefined) || (zone->nbLat == 0) || (! isInZone (lat, lon, zone) && par.constWindTws == 0) || (t < 0)){
+   if (!zone->wellDefined || gribData == NULL ||
+       zone->nbLat <= 0 || zone->nbLon <= 0 ||
+       zone->nTimeStamp == 0 || zone->nTimeStamp > MAX_N_TIME_STAMPS ||
+       !isfinite (lat) || !isfinite (lon) || !isfinite (t) || t < 0 ||
+       !isfinite (zone->latMin) || !isfinite (zone->latMax) ||
+       !isfinite (zone->lonLeft) || !isfinite (zone->lonRight) ||
+       zone->latMax < zone->latMin || zone->lonRight < zone->lonLeft ||
+       (zone->nbLat > 1 && (!isfinite (zone->latStep) || zone->latStep <= 0)) ||
+       (zone->nbLon > 1 && (!isfinite (zone->lonStep) || zone->lonStep <= 0)) ||
+       (!isInZone (lat, lon, zone) && par.constWindTws == 0)) {
       *rU = 0; *rV = 0; *rG = 0; *rW = 0;
       return false;
    }
-   
+
+   // Longitude convention is that of Zone/isInZone (unchanged).
+   // In particular, do not introduce a new cyclic/antimeridian policy here.
+   const size_t nLat = (size_t) zone->nbLat, nLon = (size_t) zone->nbLon;
+   const size_t planeSize = nLat * nLon;
+   size_t iLat0, iLat1, iLon0, iLon1;
+   double fx, fy;
+   flowAxis (lat, zone->latMin, zone->latMax, zone->latStep, nLat, &iLat0, &iLat1, &fy);
+   flowAxis (lon, zone->lonLeft, zone->lonRight, zone->lonStep, nLon, &iLon0, &iLon1, &fx);
+
+   const size_t i00 = iLat0 * nLon + iLon0;
+   const size_t i10 = iLat0 * nLon + iLon1;
+   const size_t i01 = iLat1 * nLon + iLon0;
+   const size_t i11 = iLat1 * nLon + iLon1;
+
+   int iT0, iT1;
    findTimeAround (t, &iT0, &iT1, zone);
-   find4PointsAround (lat, lon, &latMin, &latMax, &lonMin, &lonMax, zone);
-   //printf ("lat %lf iT0 %d, iT1 %d, latMin %lf latMax %lf lonMin %lf lonMax %lf\n", p.lat, iT0, iT1, latMin, latMax, lonMin, lonMax);  
-   // 4 points at time t0
-   windP00 = gribData [iT0 * zone->nbLat * zone->nbLon + indLat(latMax, zone) * zone->nbLon + indLon(lonMin, zone)];  
-   windP01 = gribData [iT0 * zone->nbLat * zone->nbLon + indLat(latMax, zone) * zone->nbLon + indLon(lonMax, zone)];
-   windP10 = gribData [iT0 * zone->nbLat * zone->nbLon + indLat(latMin, zone) * zone->nbLon + indLon(lonMax, zone)];
-   windP11 = gribData [iT0 * zone->nbLat * zone->nbLon + indLat(latMin, zone) * zone->nbLon + indLon(lonMin, zone)];
+   const FlowValues p0 = flowAtTime (gribData + (size_t) iT0 * planeSize,
+      i00, i10, i01, i11, fx, fy);
 
-   // printf ("00lat %lf  01lat %lf  10lat %lf 11lat %lf\n", windP00.lat, windP01.lat,windP10.lat,windP11.lat); 
-   // printf ("00tws %lf  01tws %lf  10tws %lf 11tws %lf\n", windP00.tws, windP01.tws,windP10.tws,windP11.tws); 
-   // speed longitude interpolation at northern latitudes
-  
-   // interpolation  for u, v, w, g
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.u, windP01.u);
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.u, windP11.u); 
-   u0 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-   
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.v, windP01.v); 
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.v, windP11.v); 
-   v0 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-   
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.g, windP01.g); 
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.g, windP11.g); 
-   g0 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-    
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.w, windP01.w); 
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.w, windP11.w); 
-   w0 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-    
-   // 4 points at time t1
-   windP00 = gribData [iT1 * zone->nbLat * zone->nbLon + indLat(latMax, zone) * zone->nbLon + indLon(lonMin, zone)];  
-   windP01 = gribData [iT1 * zone->nbLat * zone->nbLon + indLat(latMax, zone) * zone->nbLon + indLon(lonMax, zone)];
-   windP10 = gribData [iT1 * zone->nbLat * zone->nbLon + indLat(latMin, zone) * zone->nbLon + indLon(lonMax, zone)];
-   windP11 = gribData [iT1 * zone->nbLat * zone->nbLon + indLat(latMin, zone) * zone->nbLon + indLon(lonMin, zone)];
+   // Exact timestamp (also first/last timestamp clamping): no second read.
+   if (iT0 == iT1 || zone->timeStamp[iT0] == zone->timeStamp[iT1]) {
+      *rU = p0.u; *rV = p0.v; *rG = p0.g; *rW = p0.w;
+      return true;
+   }
 
-   // interpolatuon for  for u, v
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.u, windP01.u);
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.u, windP11.u); 
-   u1 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-   
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.v, windP01.v); 
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.v, windP11.v); 
-   v1 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-    
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.g, windP01.g); 
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.g, windP11.g); 
-   g1 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-   
-   a = interpolate (lon, windP00.lon, windP01.lon, windP00.w, windP01.w); 
-   b = interpolate (lon, windP10.lon, windP11.lon, windP10.w, windP11.w); 
-   w1 = interpolate (lat, windP00.lat, windP10.lat, a, b);
-   
-   // finally, interpolation twd tws between t0 and t1
-   t0 = zone->timeStamp [iT0];
-   t1 = zone->timeStamp [iT1];
-   *rU = interpolate (t, t0, t1, u0, u1);
-   *rV = interpolate (t, t0, t1, v0, v1);
-   *rG = interpolate (t, t0, t1, g0, g1);
-   *rW = interpolate (t, t0, t1, w0, w1);
-
+   // Reuse both spatial fractions and the four indices at the next time.
+   const FlowValues p1 = flowAtTime (gribData + (size_t) iT1 * planeSize,
+      i00, i10, i01, i11, fx, fy);
+   const double t0 = zone->timeStamp[iT0], t1 = zone->timeStamp[iT1];
+   const double ft = (t - t0) / (t1 - t0);
+   *rU = flowLerp (p0.u, p1.u, ft);
+   *rV = flowLerp (p0.v, p1.v, ft);
+   *rG = flowLerp (p0.g, p1.g, ft);
+   *rW = flowLerp (p0.w, p1.w, ft);
    return true;
 }
 
@@ -687,7 +652,7 @@ char *gribToStrJson (const char *fileName, char *out, size_t maxLen) {
       snprintf (out, maxLen, "{}\n");
       return out;
    }
-   if (gZone.nbLat == 0) {
+   if (gZone.nbLat <= 0 || gZone.nbLon <= 0 || gZone.nTimeStamp == 0) {
       fprintf (stderr, "In gribToStrJson Error no value available in: %s\n", gribName);
       snprintf (out, maxLen, "{}\n");
       return out;
@@ -710,6 +675,7 @@ char *gribToStrJson (const char *fileName, char *out, size_t maxLen) {
       "  \"topLat\": %.6f, \"leftLon\": %.6f, \"bottomLat\": %.6f, \"rightLon\": %.6f, \n"
       "  \"latStep\": %.4f, \"lonStep\": %.4f, \n"
       "  \"nLat\": %ld, \"nLon\": %ld, \"nValues\": %ld, \"nTimeStamp\": %zu,\n"
+      "  \"flowPointBytes\": %zu,\n"
       "  \"timeStamps\": [",
       gZone.centreId, centreName, gZone.editionNumber,
       str0, str1,
@@ -717,7 +683,7 @@ char *gribToStrJson (const char *fileName, char *out, size_t maxLen) {
       epochGribEnd,
       gZone.latMax, gZone.lonLeft, gZone.latMin, gZone.lonRight,
       gZone.latStep, gZone.lonStep,
-      gZone.nbLat, gZone.nbLon, gZone.numberOfValues, gZone.nTimeStamp
+      gZone.nbLat, gZone.nbLon, gZone.numberOfValues, gZone.nTimeStamp, sizeof (FlowP)
    );
 
   for (size_t i = 0; i < gZone.nTimeStamp; i += 1) {

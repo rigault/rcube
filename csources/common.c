@@ -533,6 +533,47 @@ static bool validateClientRequest (const ClientRequest *req) {
    return true;
 }
 
+/*! API 22 requires strict decimal coordinates and integer hours. */
+static bool validateGribGetForm (char **parts, const ClientRequest *req) {
+   int nCount = 0, wpCount = 0, modelCount = 0, actionCount = 0;
+   for (int i = 0; parts[i]; i++) {
+      const char *p = parts[i];
+      if (g_str_has_prefix (p, "n=")) {
+         if (++nCount != 1) return false;
+         char *end;
+         errno = 0;
+         long n = strtol (p + 2, &end, 10);
+         if (end == p + 2 || *end || errno == ERANGE || n < 0 || n > INT_MAX || n != req->n)
+            return false;
+      }
+      else if (g_str_has_prefix (p, "model=")) {
+         if (++modelCount != 1 || strcmp(p + 6, req->model) != 0) return false;
+      }
+      else if (g_str_has_prefix (p, "action=")) {
+         if (++actionCount != 1 || strcmp(p + 7, req->action) != 0) return false;
+      }
+      else if (g_str_has_prefix (p, "waypoints=")) {
+         if (++wpCount != 1) return false;
+         const char *value = p + 10;
+         for (int j = 0; j < 2; j++) {
+            double lat, lon;
+            int used = 0;
+            if (sscanf(value, "%lf , %lf %n", &lat, &lon, &used) != 2 || used <= 0 ||
+                !validCoordinates(lat, lon)) return false;
+            value += used;
+            if (j == 0) {
+               if (*value != ';') return false;
+               value++;
+            }
+         }
+         if (*value || req->nWp != 2) return false;
+      }
+   }
+   if (strcmp(req->action, "start") == 0)
+      return nCount == 1 && modelCount == 1 && wpCount == 1 && actionCount == 1;
+   return actionCount == 1; // check/status do not need a bounding box
+}
+
 /*! decode request from client and fill ClientRequest structure 
    return true if correct false if impossible to decode */
 bool decodeFormReq (const char *req, ClientRequest *clientReq) {
@@ -669,6 +710,8 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       }
       else if (sscanf (parts[i], "model=%255s", clientReq->model) == 1);                        // grib model
       else if (sscanf (parts[i], "grib=%255s", clientReq->gribName) == 1);                      // grib name
+      else if (g_str_has_prefix (parts[i], "mostComplete=true")) clientReq->mostComplete = true;   // choice of most complete Grib
+      else if (g_str_has_prefix (parts[i], "mostComplete=false")) clientReq->mostComplete = false; // default is most recent
       else if (sscanf (parts[i], "currentGrib=%255s", clientReq->currentGribName) == 1);        // current grib name may be empty
       else if (sscanf (parts[i], "dir=%255s",   clientReq->dirName) == 1);                      // directory name
       else if (g_str_has_prefix (parts[i], "dir=")) 
@@ -694,7 +737,7 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (sscanf (parts[i], "alphaVR=%lf",          &clientReq->alphaVR) == 1);            // For VR: blending GFS coefficient       
       else if (sscanf (parts[i], "staminaVR=%lf",        &clientReq->staminaVR) == 1);          // stamina Virtual Regatta
       else if (sscanf (parts[i], "motorSpeed=%lf",       &clientReq->motorSpeed) == 1);         // motor speed
-      else if (sscanf (parts[i], "threshold=%lf",        &clientReq->threshold) == 1);          // threshold for motoe
+      else if (sscanf (parts[i], "threshold=%lf",        &clientReq->threshold) == 1);          // threshold for motor
       else if (sscanf (parts[i], "nightEfficiency=%lf",  &clientReq->nightEfficiency) == 1);    // efficiency at night
       else if (sscanf (parts[i], "dayEfficiency=%lf",    &clientReq->dayEfficiency) == 1);      // efficiency daylight
       else if (sscanf (parts[i], "xWind=%lf",            &clientReq->xWind) == 1);              // xWind factor
@@ -706,11 +749,21 @@ bool decodeFormReq (const char *req, ClientRequest *clientReq) {
       else if (sscanf (parts[i], "constCurrentD=%lf",    &clientReq->constCurrentD) == 1);      // const current direction 
       else if (sscanf (parts[i], "constCurrentD=%lf",    &clientReq->constCurrentD) == 1);      // const current direction      
       else if (sscanf (parts[i], "constCurrentD=%lf",    &clientReq->constCurrentD) == 1);      // const current direction 
-      else if (sscanf (parts[i], "n=%d",                 &clientReq->n) == 1);                  // Type 2 request. Max duration in hours             
+      else if (g_str_has_prefix (parts[i], "n=")) {
+         char *end;
+         errno = 0;
+         long n = strtol (parts[i] + 2, &end, 10);
+         if (end == parts[i] + 2 || *end || errno == ERANGE || n < INT_MIN || n > INT_MAX) {
+            g_strfreev(parts);
+            return false;
+         }
+         clientReq->n = (int)n; // Type 2 or 22
+      }
       else fprintf (stderr, "In decodeFormReq Unknown value: %s\n", parts [i]);
    }
+   const bool validGribGet = clientReq->type != REQ_GRIB_GET || validateGribGetForm(parts, clientReq);
    g_strfreev (parts);
-   return validateClientRequest (clientReq);
+   return validGribGet && validateClientRequest (clientReq);
 }
 
 /*! Generate Json array for polygon */
@@ -848,8 +901,9 @@ void infoCoordToJson (double lat, double lon, ClientRequest *clientReq, char *re
    else {
       if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
          snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
-         if (!mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName)) {
-             snprintf (res, maxLen, "{\"_Error\": \"No grib file with model: %s\"}\n", clientReq->model);
+         if (!selectModelGrib (directory, clientReq->model, clientReq->mostComplete, clientReq->gribName, sizeof clientReq->gribName)) {
+             snprintf (res, maxLen, "{\"_Error\": \"No %sgrib file with model: %s\"}\n",
+                       clientReq->mostComplete ? "dated forecast " : "", clientReq->model);
              return;
          };
        }
@@ -1029,8 +1083,9 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    else {
       if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
          snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
-         if (!mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName)) {
-             snprintf (checkMessage, maxLen, "0: No grib file with model: %s", clientReq->model);
+         if (!selectModelGrib (directory, clientReq->model, clientReq->mostComplete, clientReq->gribName, sizeof clientReq->gribName)) {
+             snprintf (checkMessage, maxLen, "0: No %sgrib file with model: %s",
+                       clientReq->mostComplete ? "dated forecast " : "", clientReq->model);
              return false;
          };
        }

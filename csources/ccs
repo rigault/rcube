@@ -8,7 +8,7 @@ gcc $CFLAGS -c common.c
 gcc $CFLAGS -c -Wno-format-nonliteral r3util.c
 gcc $CFLAGS -c readgriballeccodes.c
 gcc $CFLAGS -c -march=native -ffast-math -fno-math-errno -fno-trapping-math option.c
-gcc $CFLAGS -c gribsync.c
+gcc $CFLAGS -c gribsync.c -Wno-unused-result
 gcc $CFLAGS -c track.c
 gcc $CFLAGS -c nmea.c
 gcc $CFLAGS -c r3server.c

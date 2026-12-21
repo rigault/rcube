@@ -209,7 +209,7 @@ static int buildNextIsochrone(const Pp *pOr, const Pp *pDest, const Pp *isoList,
         if (par.withCurrent) findCurrentGrib(isoPt->lat, isoPt->lon, t - tDeltaCurrent, &uCurr, &vCurr, &currTwd, &currTws);
         vDirectCap = orthoCap(isoPt->lat, isoPt->lon, pDest->lat, pDest->lon);
 
-        const bool useMotor = (maxSpeedInPolarAt(tws * par.xWind, &polMat) < par.threshold) && (par.motorSpeed > 0);
+        const bool useMotor = (maxSpeedInPolarAt(tws * par.xWind, &polMat) <= par.threshold) && (par.motorSpeed > 0);
 
         invDenominator = 1.0 / MAX(epsilon, cos(DEG_TO_RAD * isoPt->lat));
 
@@ -506,7 +506,7 @@ static inline bool simpleGoalP (const Pp *pA, const Pp *pDest, double t, double 
    *amure = (twa > 0) ? TRIBORD : BABORD;
 
    // Motor if speed with polar under threshold 
-   const bool useMotor = ((maxSpeedInPolarAt(tws * par.xWind, &polMat) < par.threshold) && (par.motorSpeed > 0.0));
+   const bool useMotor = ((maxSpeedInPolarAt(tws * par.xWind, &polMat) <= par.threshold) && (par.motorSpeed > 0.0));
    *motor = useMotor;
 
    // Day/Night efficiency 
@@ -843,6 +843,7 @@ void *routingLaunch (void) {
    }
    else {
       for (int i = 0; i < wayPoints.n; i ++) {
+         const int nIsocBefore = nIsoc;
          Pp pNext = {
             .lat = wayPoints.t[i].lat,
             .lon = wayPoints.t[i].lon,
@@ -862,7 +863,8 @@ void *routingLaunch (void) {
                ret = ROUTING_ERROR;
                break;
             }
-            wayPointStartTime = par.startTimeInHours + (nIsoc * par.tStep) + lastStepDuration;
+            // Accumulate full steps of this leg and the actual final partial step.
+            wayPointStartTime += (nIsoc - nIsocBefore) * par.tStep + lastStepDuration;
             Pp *wp = &isocArray [nIsoc * MAX_SIZE_ISOC_OPT];
             *wp = (Pp) {
               .lat = pNext.lat,
@@ -913,7 +915,7 @@ bool exportRouteToGpx (const SailRoute *route, const char *fileName) {
 
    if ((f = fopen (fileName, "w")) == NULL) {
       fprintf (stderr, "In exportRouteToGpx: Impossible to write open %s:", fileName);
-      return true;
+      return false;
    }
    // GPX header
    fprintf (f, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");

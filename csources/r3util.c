@@ -75,6 +75,15 @@ bool fileExists (const char *filename) {
    return (stat (filename, &buffer) == 0 && buffer.st_size > 0);
 }
 
+/* Size of file */
+size_t getFileSize (const char *filename) {
+    struct stat st;
+    if (stat(filename, &st) == 0) {
+        return st.st_size; // Taille en octets
+    }
+    return 0; // Error
+}
+
 /*! wipe all spaces within str */
 void wipeSpace(char *str) {
    if (!str) return;
@@ -175,6 +184,68 @@ bool mostRecentFile (const char *directory, const char *pattern0, const char *pa
    }
    closedir(dir);
    return (latestTime > 0);
+}
+
+/*! Decode MODEL_YYYYMMDD_HHZ_NNN.grb[2] (forecast horizon in hours). */
+static bool decodeModelGribName (const char *name, const char *model, time_t *cycle, time_t *end) {
+   const size_t modelLen = strlen (model);
+   if (modelLen == 0 || strncmp (name, model, modelLen) != 0 || name[modelLen] != '_') return false;
+   const char *date = name + modelLen + 1;
+   if (strlen (date) < 18 || strspn (date, "0123456789") != 8 || date[8] != '_' ||
+       strspn (date + 9, "0123456789") != 2 || date[11] != 'Z' || date[12] != '_') return false;
+   const size_t nDigits = strspn (date + 13, "0123456789");
+   if (nDigits == 0 || nDigits > 4) return false;
+   const char *suffix = date + 13 + nDigits;
+   if (strcmp (suffix, ".grb") != 0 && strcmp (suffix, ".grb2") != 0) return false;
+
+   int year, month, day, hour, horizon;
+   if (sscanf (date, "%4d%2d%2d_%2dZ_%4d", &year, &month, &day, &hour, &horizon) != 5 ||
+       year < 2000 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23) return false;
+   struct tm utc = {.tm_year = year - 1900, .tm_mon = month - 1, .tm_mday = day, .tm_hour = hour};
+   *cycle = timegm (&utc);
+   if (*cycle == (time_t) -1 || utc.tm_year != year - 1900 || utc.tm_mon != month - 1 ||
+       utc.tm_mday != day || utc.tm_hour != hour) return false;
+   *end = *cycle + (time_t) horizon * 3600;
+   return true;
+}
+
+/*! Select a model GRIB. Most recent preserves the existing mtime-based selection.
+ * Most complete compares absolute forecast ends; ties favor the newest cycle.
+ * Only recognized filenames, regular non-empty files and paths fitting the output are eligible.
+ */
+bool selectModelGrib (const char *directory, const char *model, bool mostComplete, char *name, size_t maxLen) {
+   if (!directory || !model || !*model || !name || maxLen == 0) return false;
+   if (!mostComplete) return mostRecentFile (directory, ".gr", model, name, maxLen);
+   name[0] = '\0';
+   DIR *dir = opendir (directory);
+   if (dir == NULL) {
+      fprintf (stderr, "In selectModelGrib, Error opening: %s\n", directory);
+      return false;
+   }
+   struct dirent *entry;
+   struct stat st;
+   char filepath [MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME];
+   time_t bestEnd = 0, bestCycle = 0, bestMtime = 0;
+   bool found = false;
+   while ((entry = readdir (dir)) != NULL) {
+      time_t cycle, end;
+      if (!decodeModelGribName (entry->d_name, model, &cycle, &end)) continue;
+      const int len = snprintf (filepath, sizeof filepath, "%s%s%s", directory,
+                                hasSlash (directory) ? "" : "/", entry->d_name);
+      if (len < 0 || (size_t) len >= sizeof filepath || (size_t) len >= maxLen ||
+          lstat (filepath, &st) != 0 || !S_ISREG (st.st_mode) || st.st_size <= 0) continue;
+      if (!found || end > bestEnd || (end == bestEnd && (cycle > bestCycle ||
+          (cycle == bestCycle && (st.st_mtime > bestMtime ||
+           (st.st_mtime == bestMtime && strcmp (filepath, name) > 0)))))) {
+         strcpy (name, filepath);  // length checked above
+         bestEnd = end;
+         bestCycle = cycle;
+         bestMtime = st.st_mtime;
+         found = true;
+      }
+   }
+   closedir (dir);
+   return found;
 }
 
 /*! true if name contains a number */
@@ -553,26 +624,9 @@ static bool readSecret (const char *fileName, char *buf, size_t size) {
    return ok;
 }
 
-/*! Older parameter files remain readable after removal of GTK4 settings. */
-static bool obsoleteParam (const char *line) {
-   static const char *const keys[] = {
-      "VR_DASHB_UTC:", "GRIB_RESOLUTION:", "GRIB_TIME_STEP:", "GRIB_TIME_MAX:", "DUMPI:",
-      "DUMPR:", "HELP:", "POI:", "PORT:", "PAR_INFO:",
-      "TRACE:", "MID_COUNTRY:", "WP_GPX_FILE:", "VR_DASHBOARD:", "POR_NAME:",
-      "PDEST_NAME:", "DESC:", "SMTP_SCRIPT:", "IMAP_TO_SEEN:", "IMAP_SCRIPT:",
-      "WEBKIT:", "WINDY_API_KEY:", "GOOGLE_API_KEY:", "CURL_SYS:", "PYTHON:",
-      "IMAP_SERVER:", "IMAP_USER_NAME:", "IMAP_MAIL_BOX:"
-   };
-   for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
-      if (strncmp (line, keys[i], strlen(keys[i])) == 0) return true;
-   return false;
-}
-
 /*! read parameter file and build par struct */
 bool readParam (const char *fileName) {
-   bool inWp = false, inForbidZone = false, inLegacyBoatList = false, inNmea = false, inOldShpList = false;
-   bool legacyBoatFound = false;
-   Point legacyOrigin = {0};
+   bool inWp = false, inForbidZone = false, inNmea = false;
    int vr = 0;
    FILE *f = NULL;
    char *pt = NULL;
@@ -616,13 +670,12 @@ bool readParam (const char *fileName) {
       if ((pt = strchr (pLine, '#')) != NULL)                    // comment elimination
          *pt = '\0';
       g_strstrip (pLine);
-      if (strncmp (pLine, "-", 1) != 0) inWp = inForbidZone = inLegacyBoatList = inNmea = inOldShpList = false;
+      if (strncmp (pLine, "-", 1) != 0) inWp = inForbidZone = inNmea = false;
 
       if (strncmp (pLine, "---", 3) == 0) {}                     // ignore for  yaml compatibility
       else if (strcmp (pLine, "...") == 0) break;                 // end for yaml compatibility
-      else if (obsoleteParam(pLine)) continue;
-      else if (strcmp (pLine, "SHP:") == 0) inOldShpList = true;
-      else if (strncmp (pLine, "SHP:", 4) == 0 || inOldShpList) continue;
+      else if (strncmp (pLine, "DESC:", 5) == 0)
+         strlcpy (par.description, g_strstrip (pLine + 5), sizeof par.description);
       else if (sscanf (pLine, "ALLWAYS_SEA:%d", &par.allwaysSea) > 0);
       else if (sscanf (pLine, "WD:%255s", par.workingDir) > 0);  // should be first !!!
       else if (sscanf (pLine, "TRACK_DIR:%511s", par.trackDir) == 1);
@@ -648,19 +701,6 @@ bool readParam (const char *fileName) {
             wayPoints.t [wayPoints.n].lat = getCoord (strLat, MIN_LAT, MAX_LAT);
             wayPoints.t [wayPoints.n].lon = getCoord (strLon, MIN_LON, MAX_LON);
             wayPoints.n += 1;
-         }
-      }
-      // Legacy configuration: only its first boat can be used by the server.
-      else if (strcmp (pLine, "COMPETITORS:") == 0) inLegacyBoatList = true;
-      else if (strcmp (pLine, "COMPETITORS: []") == 0) {}
-      else if (inLegacyBoatList) {
-         char name[MAX_SIZE_NAME];
-         if (!legacyBoatFound &&
-             sscanf (pLine, "- [%*d, %63[^,], %63[^,], %63[^]]", strLat, strLon, name) == 3) {
-            legacyOrigin.lat = getCoord (strLat, MIN_LAT, MAX_LAT);
-            legacyOrigin.lon = getCoord (strLon, MIN_LON, MAX_LON);
-            strlcpy (par.boatName, g_strstrip(name), sizeof par.boatName);
-            legacyBoatFound = true;
          }
       }
       else if (sscanf (pLine, "BOAT_NAME: %63[^\n]", par.boatName) == 1) g_strstrip(par.boatName);
@@ -753,19 +793,12 @@ bool readParam (const char *fileName) {
       else if (sscanf (pLine, "AIS_CPA_ALARM:%lf", &par.aisCpaAlarm) == 1);
       else if (sscanf (pLine, "AIS_TCPA_ALARM:%d", &par.aisTcpaAlarm) == 1);
       else if (sscanf (pLine, "AIS_MAX_CPA_AGE:%d", &par.aisMaxCpaAge) == 1);
-      // Ignore obsolete GTK4 display settings in older parameter files.
-      else if ((pt = strchr (pLine, ':')) != NULL && pt - pLine >= 5 &&
-               strncmp (pt - 5, "_DISP", 5) == 0) continue;
       else fprintf (stderr, "In readParam, Error Cannot interpret: %s\n", pLine);
    } // end while
    if (par.mailPwFile [0] != '\0') {
       if (!readSecret (par.mailPwFile, par.mailPw, sizeof (par.mailPw))) {
          fprintf (stderr, "In readParam, Cannot read mail password file: %s\n", par.mailPwFile);
       }
-   }
-   if (legacyBoatFound) {
-      par.pOr.lat = legacyOrigin.lat;
-      par.pOr.lon = legacyOrigin.lon;
    }
    par.staminaVR = CLAMP (par.staminaVR, 0.0, 100.0);
    fclose (f);
@@ -788,8 +821,6 @@ static void fprintfNoZeroInt (FILE *f, const char *fmt, int param) {
     Header or not, password file reference or not,
     YAML style or not. */
 bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
-   char strLat [MAX_SIZE_NAME] = "";
-   char strLon [MAX_SIZE_NAME] = "";
    FILE *f = NULL;
    if ((f = fopen (fileName, "w")) == NULL) {
       fprintf (stderr, "In writeParam, Error Cannot write: %s\n", fileName);
@@ -797,11 +828,10 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    }
    if (header) fprintf (f, "%sName              Value\n", yaml ? "# " : "");
    if (yaml) fprintf (f, "---\n");
+   fprintfNoNull (f, "DESC:             %s\n", par.description);
    fprintfNoNull (f, "WD:               %s\n", par.workingDir);
    fprintf (f, "ALLWAYS_SEA:      %d\n", par.allwaysSea);
-   
    fprintf (f, "POR:              [%.6lf, %.6lf]\n", par.pOr.lat, par.pOr.lon);
-
    fprintf (f, "PDEST:            [%.6lf, %.6lf]\n", par.pDest.lat, par.pDest.lon);
    fprintfNoNull (f, "BOAT_NAME:        %s\n", par.boatName);
 
@@ -876,10 +906,8 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
       for (int i = 0; i < par.nForbidZone; i++) {
          fprintf (f, "  - [");
          for (int j = 0; j < forbidZones [i].n; j++) {
-            latToStr (forbidZones [i].points [j].lat, par.dispDms, strLat, sizeof (strLat));
-            lonToStr (forbidZones [i].points [j].lon, par.dispDms, strLon, sizeof (strLon));
-            //  fprintf (f, "[%.6lf, %.6lf]%s", forbidZones [i].points [j].lat, forbidZones [i].points [j].lon, j < forbidZones [i].n - 1 ? ", " : "");
-            fprintf (f, "[%s, %s]%s", strLat, strLon, j < forbidZones [i].n - 1 ? ", " : "");         
+            fprintf (f, "[%.6lf, %.6lf]%s", forbidZones [i].points [j].lat, 
+                forbidZones [i].points [j].lon, j < forbidZones [i].n - 1 ? ", " : "");
          }
          if (yaml) fprintf (f, "] # yamllint disable-line\n");
          else fprintf (f, "]\n");

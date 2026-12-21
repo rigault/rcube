@@ -24,15 +24,27 @@ const char *gribReaderVersion (void) {
    return "ECCODES " ECCODES_VERSION_STR;
 }
 
-/*! return indice of lat in gribData wind or current  */
-static inline long indLat (double lat, const Zone *zone) {
-   return (long) round ((lat - zone->latMin)/zone->latStep);
+/*! Index on a regular grid axis, checked before conversion to long.
+    A singleton axis can have a zero increment. */
+static inline long gridIndex (double coord, double origin, double step, long n) {
+   if (n <= 0 || !isfinite (coord) || !isfinite (origin)) return -1;
+   if (n == 1) return (fabs (coord - origin) < EPSILON) ? 0 : -1;
+   if (!isfinite (step) || step <= 0) return -1;
+   const double pos = round ((coord - origin) / step);
+   if (pos < 0 || pos >= (double)n) return -1;
+   return (long)pos;
 }
 
-/*! return indice of lon in gribData wind or current */
+static inline long indLat (double lat, const Zone *zone) {
+   return gridIndex (lat, zone->latMin, zone->latStep, zone->nbLat);
+}
+
 static inline long indLon (double lon, const Zone *zone) {
-   if (lon < zone->lonLeft) lon += 360;
-   return (long) round ((lon - zone->lonLeft)/zone->lonStep);
+   // Keep the existing longitude convention, but tolerate a small rounding
+   // difference at the western edge rather than shifting it by 360 degrees.
+   const double tolerance = (zone->nbLon > 1) ? 0.5 * zone->lonStep : EPSILON;
+   if (lon < zone->lonLeft - tolerance) lon += 360.0;
+   return gridIndex (lon, zone->lonLeft, zone->lonStep, zone->nbLon);
 }
 
 /*! Add value if not already present. Return new array size */
@@ -166,21 +178,24 @@ bool readGribParameters (const char *fileName, Zone *zone) {
    return true;
 }
 
-/*! find index in gribData table */
-static inline long indexOf (int timeStep, double lat, double lon, const Zone *zone) {
+/*! Find index in gribData. Reject invalid coordinates and unknown times
+    before any assignment, even when an extra time plane is allocated. */
+static inline long indexOf (long timeStep, double lat, double lon, const Zone *zone) {
    const long iLat = indLat (lat, zone);
    const long iLon = indLon (lon, zone);
-   int iT = -1;
-   for (iT = 0; iT < (int) zone->nTimeStamp; iT++) {
-      if (timeStep == zone->timeStamp [iT])
-         break;
-   }
-   if (iT == -1) {
-      fprintf (stderr, "In indexOf, Error Cannot find index of time: %d\n", timeStep);
+   if (iLat < 0 || iLat >= zone->nbLat || iLon < 0 || iLon >= zone->nbLon) {
+      fprintf (stderr, "In indexOf: coordinates outside grid: lat %.6f lon %.6f\n", lat, lon);
       return -1;
    }
-   //printf ("iT: %d iLon :%d iLat: %d\n", iT, iLon, iLat); 
-   return  (iT * zone->nbLat * zone->nbLon) + (iLat * zone->nbLon) + iLon;
+   size_t iT = 0;
+   for (; iT < zone->nTimeStamp; iT++) {
+      if (timeStep == zone->timeStamp[iT]) break;
+   }
+   if (iT == zone->nTimeStamp) {
+      fprintf (stderr, "In indexOf: unknown timeStep %ld\n", timeStep);
+      return -1;
+   }
+   return (long)((iT * (size_t)zone->nbLat + (size_t)iLat) * (size_t)zone->nbLon + (size_t)iLon);
 }
 
 /*! read grib file using eccodes C API 
@@ -213,11 +228,29 @@ static bool readGribAllInto (const char *fileName, Zone *zone, int iFlow, int iD
       return false;
    }
 
+   // Validate dimensions and allocation size before computing linear indices.
+   if (zone->nbLat <= 0 || zone->nbLon <= 0 || zone->nTimeStamp == 0 ||
+       zone->nTimeStamp > MAX_N_TIME_STAMPS ||
+       !isfinite (zone->latMin) || !isfinite (zone->lonLeft) ||
+       (zone->nbLat > 1 && (!isfinite (zone->latStep) || zone->latStep <= 0)) ||
+       (zone->nbLon > 1 && (!isfinite (zone->lonStep) || zone->lonStep <= 0))) {
+      fprintf (stderr, "In readGribAll: invalid grid dimensions or increments\n");
+      return false;
+   }
+   const size_t nLat = (size_t)zone->nbLat, nLon = (size_t)zone->nbLon;
+   const size_t nTime = zone->nTimeStamp + 1; // keep the existing allocation policy
+   if (nLat > SIZE_MAX / nLon || nLat * nLon > SIZE_MAX / sizeof (FlowP) / nTime ||
+       nLat * nLon > (size_t)LONG_MAX / nTime) {
+      fprintf (stderr, "In readGribAll: GRIB allocation too large\n");
+      return false;
+   }
+   const size_t nPoints = nLat * nLon * nTime;
+
    if (tGribData [iDest] != NULL) {
       free (tGribData [iDest]); 
       tGribData [iDest] = NULL;
    }
-   if ((tGribData [iDest] = calloc ((zone->nTimeStamp + 1) * zone->nbLat * zone->nbLon, sizeof (FlowP))) == NULL) { // nTimeStamp + 1
+   if ((tGribData [iDest] = calloc (nPoints, sizeof (FlowP))) == NULL) {
       fprintf (stderr, "In readGribAll, Error calloc tGribData [iDest]\n");
       return false;
    }
@@ -284,16 +317,14 @@ static bool readGribAllInto (const char *fileName, Zone *zone, int iFlow, int iD
             fprintf (stderr, "In readGribAll: Error iGrib : %ld\n", iGrib); 
             free (tGribData [iDest]); 
             tGribData [iDest] = NULL;
-            codes_handle_delete (h);
             codes_grib_iterator_delete (iter);
+            codes_handle_delete (h);
             iter = NULL;
             h = NULL;
             fclose (f);
             return false;
          }
          // printf("%.2f %.2f %.2lf %ld %ld %s\n", lat, lon, val, timeStep, iGrib, shortName);
-         tGribData [iDest] [iGrib].lat = lat; 
-         tGribData [iDest] [iGrib].lon = lon; 
          if ((strcmp (shortName, "10u") == 0) || (strcmp (shortName, "ucurr") == 0))
             tGribData [iDest] [iGrib].u = val;
          else if ((strcmp (shortName, "10v") == 0) || (strcmp (shortName, "vcurr") == 0))

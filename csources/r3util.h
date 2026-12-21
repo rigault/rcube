@@ -34,6 +34,7 @@ extern char *tIsSea;                   // array of byte. 0 if earth, 1 if sea
 
 /*! functions defined in r3util.c */
 extern bool   fileExists (const char *filename);
+extern size_t getFileSize (const char *filename);
 extern void   wipeSpace(char *str); 
 extern void   normalizeSpaces (char *s);
 extern void   printFloat (char *buf, size_t len, double v);
@@ -59,7 +60,8 @@ extern char   *readIsSea (const char *fileName);
 extern void   updateIsSeaWithForbiddenAreas (void);
 extern bool   hasSlash (const char *name);
 extern bool   mostRecentFile (const char *directory, const char *pattern0, const char *pattern1, char *name, size_t maxLen);
-extern double fPenalty (int shipIndex, int type, double tws, double energy, double *cStamina);
+extern bool   selectModelGrib (const char *directory, const char *model, bool mostComplete, char *name, size_t maxLen);
+extern double fPenalty (int shipIndex, int type, double tws, double energy, double *cStamina, bool fullPack);
 extern double fPointLoss (int shipIndex, int type, double tws);
 extern double fTimeToRecupOnePoint (double tws);
 extern char   *paramToStrJson (Par *par, char *buffer, size_t maxLen);

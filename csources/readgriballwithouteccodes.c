@@ -544,18 +544,25 @@ static int parseGrib2Message(const uint8_t *buf, size_t len, int wantData,
 
 // ======================== Indexing on Zone regular grid =====================
 static inline long indLat(double lat, const Zone *zone){
-   return (long)llround( (lat - zone->latMin) / zone->latStep );
+   if (!isfinite(lat)) return -1;
+   if (zone->nbLat == 1) return fabs(lat - zone->latMin) < 0.001 ? 0 : -1;
+   double pos = round((lat - zone->latMin) / zone->latStep);
+   return (pos >= 0 && pos < (double)zone->nbLat) ? (long)pos : -1;
 }
 
 // Wrap-aware longitude indexer around lonLeft in [lonLeft, lonLeft+360)
 static inline long indLonWrap(double lon, const Zone *zone){
+   if (!isfinite(lon)) return -1;
+   if (zone->nbLon == 1) return fabs(norm180(lon - zone->lonLeft)) < 0.001 ? 0 : -1;
    double L = lon;
    double base = zone->lonLeft;
    // Normalise delta in [-180,180)
    double d = L - base;
    while(d < -180.0) d += 360.0;
    while(d >= 180.0) d -= 360.0;
-   long i = (long)llround( d / zone->lonStep );
+   const double pos = round(d / zone->lonStep);
+   if (!isfinite(pos) || pos <= -(double)LONG_MAX || pos >= (double)LONG_MAX) return -1;
+   long i = (long)pos;
    if(i < 0) i += zone->nbLon;
    if(i >= zone->nbLon) i -= zone->nbLon;
    return i;
@@ -777,17 +784,16 @@ bool readGribParameters(const char *fileName, Zone *zone){
 
 // ============================== Public: All data ============================
 /* Decode entire file and fill tGribData[iFlow] with FlowP.
-   - lat/lon are pre-filled for each (t,i,j) from Zone geometry
+   - grid coordinates are described by Zone, not stored in FlowP
    - values mapped by shortName to u/v/g/w
    - waves: missing values forced to 0.0 (cosmetic)
 */
 bool readGribAll (const char *fileName, Zone *zone, int iFlow){
+   if (!fileName || !zone || (iFlow != WIND && iFlow != CURRENT)) return false;
    if ((iFlow == WIND && par.constWindTws > 0) || (iFlow == CURRENT && par.constCurrentS > 0)) { // constant wind or current. Dont read file
       initZone (zone);
       return true;
    }
-   if(!fileName || !zone) return false;
-
    zone->wellDefined = false;
 
    if(!readGribLists(fileName, zone)) return false;
@@ -798,26 +804,27 @@ bool readGribAll (const char *fileName, Zone *zone, int iFlow){
       return false;
    }
 
-   size_t totalPts = (size_t)zone->nTimeStamp * (size_t)zone->nbLat * (size_t)zone->nbLon;
+   if (zone->nbLat <= 0 || zone->nbLon <= 0 || zone->nTimeStamp == 0 ||
+       zone->nTimeStamp > MAX_N_TIME_STAMPS ||
+       !isfinite (zone->latMin) || !isfinite (zone->lonLeft) ||
+       (zone->nbLat > 1 && (!isfinite (zone->latStep) || zone->latStep <= 0)) ||
+       (zone->nbLon > 1 && (!isfinite (zone->lonStep) || zone->lonStep <= 0))) {
+      fprintf (stderr, "readGribAll: invalid grid dimensions or increments\n");
+      return false;
+   }
+   const size_t nLat = (size_t)zone->nbLat, nLon = (size_t)zone->nbLon;
+   const size_t nTime = zone->nTimeStamp;
+   if (nLat > SIZE_MAX / nLon || nLat * nLon > SIZE_MAX / sizeof (FlowP) / nTime ||
+       nLat * nLon > (size_t)LONG_MAX / nTime) {
+      fprintf (stderr, "readGribAll: GRIB allocation too large\n");
+      return false;
+   }
+   const size_t totalPts = nTime * nLat * nLon;
    if(tGribData[iFlow]){ free(tGribData[iFlow]); tGribData[iFlow] = NULL; }
    tGribData[iFlow] = (FlowP*)calloc(totalPts, sizeof(FlowP));
    if(!tGribData[iFlow]){
       fprintf(stderr, "readGribAll: calloc tGribData failed\n");
       return false;
-   }
-
-   /* Pre-fill lat/lon for all grid points (time-invariant geometry) */
-   for(int j=0;j<zone->nbLat;j++){
-      double lat = zone->latMin + j * zone->latStep * ((zone->latMax>=zone->latMin)?1.0:-1.0);
-      for(int i=0;i<zone->nbLon;i++){
-         double lon = zone->lonLeft + i * zone->lonStep;
-         if(!zone->anteMeridian) lon = norm180(lon);
-         for(size_t t=0;t<zone->nTimeStamp;t++){
-            long k = idxTij((int)t, i, j, zone);
-            tGribData[iFlow][k].lat = (float)lat;
-            tGribData[iFlow][k].lon = (float)lon;
-         }
-      }
    }
 
    /* Read entire file */

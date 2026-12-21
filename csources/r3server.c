@@ -16,6 +16,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <limits.h>
+#include <inttypes.h>
 #include <pthread.h>
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -72,8 +73,9 @@ const int typeLevel [MAX_TYPE] = {
    [REQ_ANGLE]        = 0,
    [REQ_NMEA_GPS]     = 0,
    [REQ_NMEA_AIS]     = 0,
-   [REQ_TRACK]       = 0,
-   [REQ_SYNC_GRIB]   = ADMIN_LEVEL
+   [REQ_TRACK]        = 0,
+   [REQ_SYNC_GRIB]    = ADMIN_LEVEL,
+   [REQ_GRIB_GET]     = ADMIN_LEVEL
 };
 
 char parameterFileName [MAX_SIZE_FILE_NAME];
@@ -443,25 +445,26 @@ static void serveStaticFile (int client_socket, const char *requested_path) {
 }
 
 /*!
- * @brief Return the current memory usage (resident set size) in kilobytes.
- * @return int Memory usage in bytes, or -1 on error.
+ * @brief Return the current memory usage (resident set size) in bytes.
+ * @return int64_t Memory usage in bytes, or -1 on error.
  */
-static int memoryUsage (void) {
+static int64_t memoryUsage (void) {
    FILE *fp = fopen("/proc/self/status", "r");
    if (!fp) return -1;
    char line[256];
-   int mem = -1;
+   int64_t mem = -1;
 
    while (fgets (line, sizeof line, fp)) {
       if (strncmp (line, "VmRSS:", 6) == 0) {
          // Example line: "VmRSS:      12345 kB"
          printf ("Status: %s\n", line);
-         sscanf (line + 6, "%d", &mem);  // skip "VmRSS:"
+         if (sscanf (line + 6, "%" SCNd64, &mem) != 1) mem = -1;  // skip "VmRSS:"
          break;
       }
    }
    fclose(fp);
-   return (mem < 0) ? -1 : mem * 1024; // in Bytes
+   if (mem < 0 || mem > INT64_MAX / 1024) return -1;
+   return mem * 1024; // in bytes
 }
 
 /*! Provide system information */
@@ -481,7 +484,7 @@ static char *testToJson (int serverPort, const char *clientIP, const char *userA
       "  \"Memory for Grib Current\": %ld,\n"
       "  \"Compilation-date\": \"%s\",\n"
       "  \"PID\": %d,\n"
-      "  \"Memory usage in bytes\": %d,\n"
+      "  \"Memory usage in bytes\": %" PRId64 ",\n"
       "  \"Client IP Address\": \"%s\",\n"
       "  \"User Agent\": \"%s\",\n"
       "  \"Authorization-Level\": %d\n}\n",
@@ -525,7 +528,8 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
             const char *date, const char *clientIPAddress, const char *userAgent, char *outBuffer, size_t maxLen) {
    char polarPath [MAX_SIZE_FILE_NAME];
    char gribPath [MAX_SIZE_FILE_NAME];
-   char tempFileName [MAX_SIZE_FILE_NAME];
+   char tempFileName [MAX_SIZE_FILE_NAME];   
+   double topLat = 0.0, leftLon = 0.0, bottomLat = 0.0, rightLon = 0.0; // used only for GRIB GET start
    char checkMessage [MAX_SIZE_TEXT];
    char errMessage [MAX_SIZE_TEXT] = "";
    char directory [MAX_SIZE_DIR_NAME];
@@ -587,8 +591,9 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          printf ("model: %s\n", clientReq->model);
          snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/");
 
-         if (!mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName)) {
-            snprintf (outBuffer, maxLen, "{\"_Error\": \"No grib with requested model\"}\n");
+         if (!selectModelGrib (directory, clientReq->model, clientReq->mostComplete, clientReq->gribName, sizeof clientReq->gribName)) {
+            snprintf (outBuffer, maxLen, "{\"_Error\": \"No %sgrib with requested model\"}\n",
+                      clientReq->mostComplete ? "dated forecast " : "");
             break;
          }
       }
@@ -704,7 +709,12 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
          printf ("model: %s\n", clientReq->model);
          snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
-         mostRecentFile (directory, ".gr", clientReq->model, clientReq->gribName, sizeof clientReq->gribName);
+         if (!selectModelGrib (directory, clientReq->model, clientReq->mostComplete,
+                               clientReq->gribName, sizeof clientReq->gribName)) {
+            snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n",
+                      clientReq->mostComplete ? "No dated forecast grib with requested model" : "No Grib");
+            break;
+         }
       }
       if (clientReq->gribName [0] == '\0') {
          snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
@@ -743,6 +753,19 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
    case REQ_SYNC_GRIB:
       gribSyncRequest (clientReq->action, clientReq->model, outBuffer, maxLen);
       break;
+   case REQ_GRIB_GET:
+      if (strcmp (clientReq->action, "start") == 0 && clientReq->nWp != 2) {
+         snprintf (outBuffer, maxLen, "{\"_Error\":\"Exactly two GRIB rectangle corners are required\"}\n");
+         break;
+      }
+      if (clientReq->nWp == 2) {
+         topLat = clientReq->wp[0].lat;
+         leftLon = clientReq->wp[0].lon;
+         bottomLat = clientReq->wp[1].lat;
+         rightLon = clientReq->wp[1].lon;
+      }
+      gribGet (clientReq->action, clientReq->model, clientReq->n, topLat, leftLon, bottomLat, rightLon, outBuffer, maxLen);
+      break;
    case REQ_TRACK:
       trackRequest (clientReq->action, clientReq->fileName, clientReq->newFileName, clientReq->trackFrom, outBuffer, maxLen);
       break;
@@ -752,7 +775,7 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
    case REQ_NMEA_AIS:
       aisToJson(outBuffer, maxLen);
       break; 
-   default: 
+   default:
       fprintf (stderr, "In launchAction, unknown type: %d\n", clientReq->type);
       snprintf (outBuffer, maxLen, "{ \"_Error\": unknown type: %d\" }\n", clientReq->type);
    }
@@ -768,7 +791,10 @@ static int sendAll (int fd, const void *buf, size_t len) {
          if (errno == EINTR) continue;
          return -1;
       }
-      if (n == 0) return -1;
+      if (n == 0) {
+         errno = EPIPE;
+         return -1;
+      }
       p += (size_t) n;
       len -= (size_t) n;
    }
@@ -967,17 +993,24 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
          "\r\n",
          corsHeaders, bigBufferLen);
 
-      if (sendAll (clientFd, header, (size_t) headerLen) < 0) return false;
-      if (sendAll (clientFd, bigBuffer, bigBufferLen) < 0) return false;
+      const char *sendError = NULL;
 
+      if (sendAll (clientFd, header, (size_t) headerLen) < 0) sendError = "HTTP header";
+      else if (sendAll (clientFd, bigBuffer, bigBufferLen) < 0) sendError = "HTTP body";
+      if (sendError) {
+         const int err = errno;
+         fprintf (stderr,"In handleClient, Type: %d, Error sending %s after %.2lf s: %s\n", clientReq.type, sendError, monotonic () - start, strerror (err));
+         free (userAgent);
+         return false;
+      }
 
       if ((clientReq.type != REQ_NMEA_GPS && clientReq.type != REQ_NMEA_AIS && clientReq.type != REQ_TRACK) || par.special == 2) { // avoid log polution
-         printf ("✅ Response sent to client. Date: %s, Size: %zu\n\n", date, headerLen + bigBufferLen);
-         if (par.special) {
+                                                                                                                                   //
+         const double duration = monotonic () - start;
+         printf ("✅ Response sent to client. Date: %s, Size: %zu, Time: %.2lf s\n\n", date, headerLen + bigBufferLen, duration);                                                                                                               if (par.special) {
             printf ("%.*s\n", MAX_PRINT, bigBuffer);
             if (bigBufferLen >= MAX_PRINT) printf ("...\nTruncated to: %d characters.\n", MAX_PRINT);
          }
-         const double duration = monotonic () - start; 
          logRequest (par.logFileName, date, serverPort, clientIPAddress, postData, userAgent, &clientReq, duration);
       }
    }
@@ -1094,8 +1127,7 @@ int main (int argc, char *argv[]) {
    free (isocSize);
    free (isocArray);
    free (route.t);
-   free (tGribData [WIND]); 
-   free (tGribData [CURRENT]); 
+   for (int i = 0; i < N_GRIB_DATA; i++) free (tGribData [i]); 
    free (bigBuffer);
    for (int i = 0; i < par.nForbidZone; i++) {
       free(forbidZones[i].points);

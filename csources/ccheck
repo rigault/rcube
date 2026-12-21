@@ -1,8 +1,12 @@
 #!/bin/bash
-echo "cppcheck"
+echo "cppcheck : Premiere Passe"
+echo "-----------------------------"
 cppcheck --enable=warning,performance,portability *.h
 cppcheck --enable=warning,performance,portability *.c
 
+echo
+echo "cppcheck : Seconde Passe"
+echo "-----------------------------"
 cppcheck --quiet --enable=style --inconclusive --std=c11 \
     -isave \
     --suppress=missingIncludeSystem \
@@ -15,14 +19,14 @@ cppcheck --quiet --enable=style --inconclusive --std=c11 \
     --suppress=shadowVariable \
     --suppress=invalidScanfFormatWidth_smaller .
 
+echo
 echo "gcc analyser"
+echo "-----------------------------"
 
 list=("r3server.c capi.c engine.c" "r3grib.c" "readgriballeccodes.c" "readgriballwithouteccodes.c" "polar.c" "option.c" "nmea.c" "track.c gribsync.c")
-
 for file in "${list[@]}"; do
    gcc -fanalyzer -c $file
 done
-
 gcc -fanalyzer -Wno-analyzer-malloc-leak -Wno-analyzer-out-of-bounds -c common.c
 gcc -fanalyzer -Wno-analyzer-malloc-leak -Wno-analyzer-out-of-bounds -c r3util.c
 
