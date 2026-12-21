@@ -27,10 +27,15 @@
 <a href="#chap6">6. Server communication</a>
 <a href="#chap7">7. Routing and weather tools</a>
 <a href="#technicalRouting"> &nbsp; Routing parameters and recommendations</a>
+<a href="#routingPolars"> &nbsp; Routing launch and polar selection</a>
+<a href="#gribSelection"> &nbsp; GRIB selection by model</a>
+<a href="#gribCheck"> &nbsp; GRIB wind and current check</a>
 <a href="#chap8">8. Developer tools</a>
+<a href="#jsMaintenance"> &nbsp; JavaScript maintenance and regression tests</a>
 <a href="#chap9">9. GPS and AIS</a>
 <a href="#chap10">10. GPS track management</a>
-<a href="#chap11">11. GRIB synchronization</a>
+<a href="#chap11">11. GRIB synchronization and direct download</a>
+<a href="#gribGet"> &nbsp; GRIB Get (API 22)</a>
 <a href="#Annex">Annex: GeoJSON files</a>
 
 <table>
@@ -125,7 +130,7 @@
 </div> <!-- menu -->
 <div class="main">
 <h1 id="chap1">1. Introduction</h1>
-<p><em>Routing documentation updated on 18 December 2026.</em></p>
+<p><em>Routing and client documentation updated on 21 December 2026.</em></p>
 
 <p>The RCube client is a standard web front end built with HTML, CSS, and JavaScript. 
 The entry point is <code>index.html</code>, which defines the menus, map container, animation controls and status bar. The client uses classic JavaScript scripts sharing global state. Routing calculations and GRIB processing are performed by the C server; the client sends HTTP requests and displays the results.</p>
@@ -192,7 +197,7 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <td>r3ClientTechDoc.html</td><td>Client Side Technical Documentation (the file you are reading).</td>
 </tr>
 <tr>
-<td>r3.css</td><td>Main CSS elements.</td>
+<td>r3.css</td><td>Main CSS elements; SweetAlert2 content uses responsive horizontal padding (8–16 px) and horizontal scrolling when needed.</td>
 </tr>
 <tr>
 <td>r3help.css</td><td>CSS for Er3help.html, Fr3help.html, r3ServerTechDoc.html and r3ClientTechDoc.html.</td>
@@ -234,10 +239,10 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <td>init.js</td><td>Map mode selection, map initialization, port display and common initialization.</td>
 </tr>
 <tr>
-<td>launch.js</td><td>Routing launch dialog.</td>
+<td>launch.js</td><td>Routing launch dialog, wind and wave polar selectors, GRIB selection by model, and time step.</td>
 </tr>
 <tr>
-<td>launchVR.js</td><td>Routing launch dialog in Virtual Regatta mode.</td>
+<td>launchVR.js</td><td>Routing launch dialog in Virtual Regatta mode, with a wind polar selector only.</td>
 </tr>
 <tr>
 <td>marks.js</td><td>Marks coming from Virtual Regatta dashboard Management.</td>
@@ -261,7 +266,7 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <td>r3displaycomp.js</td><td>Display and manage competitors. CSV import supported for Virtual Regatta.</td>
 </tr>
 <tr>
-<td>r3grib.js</td><td>Display of GRIB metadata.</td>
+<td>r3grib.js</td><td>GRIB metadata and wind-grid loading; file consistency check (request 14).</td>
 <tr>
 <td>r3.js</td><td>Core application logic, global state, routing requests, competitors, waypoints, POIs, route display, animation and persistence.</td>
 </tr>
@@ -275,10 +280,10 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <td>r3par.js</td><td>Routing parameters UI, including the Technical tab and polar-based recommendations. Associated with r3par.css.</td>
 </tr>
 <tr>
-<td>r3polar.js</td><td>Select, display, and export polars.</td>
+<td>r3polar.js</td><td>Consultation, plotting and export of polars; shared routing polar list and selector helpers.</td>
 </tr>
 <tr>
-<td>r3routereport.js</td><td>Route display (route-gram), route export and route reporting.</td>
+<td>r3routereport.js</td><td>Route display (route-gram), route export and route reporting; reads the algorithm from the JSON field <code>algo</code>.</td>
 </tr>
 <tr>
 <td>r3waypoints.js</td><td>Display waypoints and geodesic calculations (great-circle, rhumb line).</td>
@@ -292,12 +297,12 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <tr>
   <td>track.js</td><td>Server-side GPS track management, incremental map display and live dashboard.</td>
 </tr>
-<tr><td>gribsync.js</td><td>Selective GRIB synchronization, asynchronous requests and SweetAlert2 dialogs.</td></tr>
+<tr><td>gribsync.js</td><td>Selective GRIB synchronization (API 21) and direct GRIB acquisition (API 22), with job polling and SweetAlert2 dialogs.</td></tr>
 <tr>
-<td>twa.js</td><td>Fixed-heading and TWA route simulation, display, tables and graphs.</td>
+<td>twa.js</td><td>Fixed-heading and TWA route simulation, GRIB selection by model, display, tables and graphs.</td>
 </tr>
 <tr>
-<td>util.js</td><td>General utilities for conversions and time handling.</td>
+<td>util.js</td><td>General utilities for conversions, time handling, file selection and text downloads.</td>
 </tr>
 <tr>
 <td>windUtil.js</td><td>Defines wind barbs when OpenStreetMap or local mode (not Windy) is used.</td>
@@ -326,20 +331,24 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 </table>
 <p>JavaScript configuration is visible to browser users. Do not embed privileged credentials in distributed scripts. Use HTTPS for remote authentication and restrict public API keys where supported.</p>
 <h2>Startup sequence</h2>
-<ol><li>On <code>DOMContentLoaded</code>, restore state using <code>loadAppState()</code>, or clear local storage if requested.</li><li>Select the map mode using <code>chooseMapMode()</code>.</li><li>Save the state using <code>saveAppState()</code>.</li><li>Call <code>initMapAccordingToMode()</code>. The startup exception handler selects LOCAL mode if an exception is caught.</li></ol>
+<ol><li>On <code>DOMContentLoaded</code>, call <code>refreshAuthIndicator()</code> asynchronously and restore state using <code>loadAppState()</code>, or clear local storage if requested.</li><li>Select the map mode using <code>chooseMapMode()</code>.</li><li>Save the state using <code>saveAppState()</code>.</li><li>Call <code>initMapAccordingToMode()</code>. The startup exception handler selects LOCAL mode if an exception is caught.</li></ol>
 <h2>Application state persistence</h2>
 <p><code>saveAppState()</code> and <code>loadAppState()</code> in <code>r3.js</code> use browser <code>localStorage</code>.</p>
-<ul><li><code>competitors</code>: names, positions and colors.</li><li><code>polarName</code>: selected boat polar.</li><li><code>POIs</code>: serializable points of interest.</li><li><code>myWayPoints</code>: waypoints and destination.</li><li><code>mapMode</code>: selected map mode.</li><li><code>routeParam</code>: routing parameters.</li></ul>
-<p>Graphical objects and routing results are not saved by this function. Map objects are recreated during initialization.</p>
+<ul><li><code>competitors</code>: names, positions and colors.</li><li><code>polarName</code>: confirmed routing wind polar (bare filename).</li><li><code>polWaveName</code>: confirmed routing wave polar (bare filename).</li><li><code>POIs</code>: serializable points of interest.</li><li><code>myWayPoints</code>: waypoints and destination.</li><li><code>mapMode</code>: selected map mode.</li><li><code>routeParam</code>: routing parameters, including the shared boolean <code>mostComplete</code> and TWA segments.</li><li><code>routingTimeStepVersion</code>: version marker for the time-step migration.</li></ul>
+<p><code>setRoutingPolars()</code> keeps the bare filenames consistent with <code>routeParam.polar</code> (<code>pol/...</code>) and <code>routeParam.wavePolar</code> (<code>wavepol/...</code>). Explicitly stored polar names take precedence on restoration. The default time step is <code>DEFAULT_TIME_STEP = 1800</code> seconds. A legacy saved value of 10800 seconds is migrated once to 1800 when the version marker is missing; subsequent intentional 3-hour selections are retained. The supported launch steps are 900, 1800, 3600 and 10800 seconds; invalid saved values fall back to 1800.</p>
+<p>Graphical objects, routing results and sign-in credentials are not saved by this function. Map objects are recreated during initialization. Browser storage is scoped to the website origin and browser profile.</p>
 <h1 id="chap6">6. Server communication</h1>
-<p>The <code>REQ</code> constant in <code>r3.js</code> defines symbolic request types 0 to 21. <code>buildBodyRequest()</code> constructs routing requests from the boat, waypoints, selected polars and <code>routeParam</code>. Departure time is expressed as Unix time in seconds.</p>
+<p>The <code>REQ</code> constant in <code>r3.js</code> defines symbolic request types 0 to 22, including <code>REQ.SYNC_GRIB = 21</code> and <code>REQ.GRIB_GET = 22</code>. <code>buildBodyRequest()</code> constructs routing requests from the boat, waypoints, selected polars and <code>routeParam</code>. Departure time is expressed as Unix time in seconds.</p>
 <p>The server accepts exactly one boat per request using <code>boat=name,lat,lon;</code> (the final semicolon is optional). Competitor management remains entirely on the client side. When routing all competitors, the client sends independent requests sequentially, with <code>isoc=false</code>, and combines the results locally. The routing response is keyed by the boat name, except for the reserved name <code>noname</code>, for which there is no intermediate key.</p>
 <p><code>handleRequest()</code> sends an HTTP POST request to <code>apiUrl</code> with content type <code>application/x-www-form-urlencoded</code>, parses the JSON response and reports server errors. Authentication is handled centrally by the fetch wrapper in r3util.js, not by handleRequest(). Other functions implement dedicated requests, including binary GRIB services.</p>
+<h2>Routing request errors and long calculations</h2>
+<p>Since 20 December 2026, <code>handleRequest()</code> checks the HTTP status before attempting JSON decoding. It distinguishes HTTP 401/403/500/502/503/504, network failures, invalid JSON, application errors (<code>_Error</code>) and an unexpected routing response (missing boolean <code>destinationReached</code> or track array). <em>Destination Unreached</em> remains a valid routing result. The console records HTTP status and elapsed time (successful requests include response reception and JSON parsing, not map rendering).</p>
+<p>A 504 Gateway Timeout may mean that Nginx stopped waiting while the C server is still calculating. A direct localhost request can help diagnose this; the proxy read timeout may need to be increased. <code>requestOne()</code> clears its spinner in a finally block and awaits the final display update; clipboard failures do not block routing. <code>requestBestTime()</code> stops subsequent trials on the first technical failure while retaining previous results. Requests are not automatically retried.</p>
 <h2>Authentication and security</h2>
-<p><code>promptForCreds()</code> sets runtime credentials. Anonymous mode uses the anonymous identity and does not add an explicit Basic header. The prompt itself does not validate credentials; NGINX performs authentication and the server enforces request permissions.</p>
-<p>The wrapper in <code>r3util.js</code> retains the original <code>window.fetch</code> and adds an Authorization header only when the URL is a string exactly equal to <code>apiUrl</code>, uses HTTPS, targets the configured RCube production hostname and the user is neither empty nor anonymous. Existing headers are preserved using <code>Headers</code>; authenticated requests use <code>redirect: "error"</code>. Basic credentials are Base64-encoded, not encrypted by that encoding; HTTPS is essential.</p>
-<p>This centralizes authentication for the existing API calls, including developer tools, without changing each caller. Requests using a Request object or a different URL representation do not receive the header from this wrapper. Local HTTP requests do not receive it. LOCAL map mode is independent of the server authentication mode.</p>
-<p>Administrative operations require server-side authorization even if their controls are visible in the browser. Do not store credentials in distributed JavaScript or application state. Browser-cached Basic credentials may still affect anonymous requests. The routing and developer parameter tools were tested after the change; the wrapper is not a general-purpose authentication mechanism for arbitrary URLs.</p>
+<p><code>promptForCreds()</code> validates candidate runtime credentials using <code>probeAuthorizationLevel()</code> before committing them. The probe sends POST <code>type=0</code> through the original fetch function (10-second timeout) and reads <code>Authorization-Level</code>: a strictly positive level confirms sign-in, while 0 or HTTP 401 rejects it. A network or malformed-response error is reported separately. An unsuccessful attempt does not overwrite the credentials already in use.</p>
+<p><code>refreshAuthIndicator()</code> runs at startup. The Sign in button reports <em>Checking…</em>, <em>Guest</em>, the validated user name, <em>Unknown</em> if verification fails, or <em>Local</em> when this authentication scheme is not enabled for the API URL. Selecting <em>Continue as guest</em> resets runtime credentials to anonymous. LOCAL map mode is independent of API authentication; the indicator is not a continuous server health check.</p>
+<p>The wrapper in <code>r3util.js</code> retains the original <code>window.fetch</code> and limits automatic Basic authentication to the exact string <code>apiUrl</code> on RCube's production HTTPS hostname. <code>rcubeAuthHeaders()</code> preserves other headers, removes any previous Authorization header, and uses <code>TextEncoder</code> to encode <code>user:password</code> as UTF-8 bytes before Base64. Guest requests have no explicit Basic header. Both guest and authenticated requests to that API use <code>credentials: "omit"</code> to avoid reusing browser-managed credentials, and <code>redirect: "error"</code>. Base64 is not encryption; HTTPS is essential.</p>
+<p>Requests using a Request object or a different URL representation do not receive the header from this wrapper. Local HTTP requests do not receive it. Administrative permissions remain enforced by the server; do not embed privileged credentials in distributed JavaScript or localStorage. The wrapper is not a general-purpose authentication mechanism for arbitrary URLs. A command-line diagnostic is <code>curl -u admin -d "type=0" https://rcube.ddns.net/post-api/</code>; curl prompts for the password, and the useful result is the returned authorization level.</p>
 <p>See the <a href="r3ServerTechDoc.html">Server Technical Documentation</a> for the API specification.</p>
 <h1 id="chap7">7. Routing and weather tools</h1>
 <p>The client provides classical routing, Virtual Regatta routing, fixed-heading/TWA simulations, departure-time comparisons, competitor comparisons and route reports. Routing parameters include the weather model, polars, time step, waves, currents, forbidden zones and efficiency settings. <code>VR</code> and <code>alphaVR</code> are included in classical routing requests.</p>
@@ -357,24 +366,50 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
       <tr><td>8</td><td>COG sweep</td><td>Parallel bands</td><td>VMC</td></tr>
    </tbody>
 </table>
-<p>Odd algorithms maximize the radial distance from the origin of the leg; even algorithms maximize the longitudinal projection along the leg axis (VMC). Modes 3 and 4 generate up to five headings per parent, not per sector. Algorithms 5 and 6 are no longer supported by the server. The request uses <code>algo</code>; the historical field <code>opt</code> in the JSON routing response remains unchanged.</p>
+<p>Odd algorithms maximize the radial distance from the origin of the leg; even algorithms maximize the longitudinal projection along the leg axis (VMC). Modes 3 and 4 generate up to five headings per parent, not per sector. Algorithms 5 and 6 are no longer supported by the server. The request and the JSON routing response both use <code>algo</code> as of 19 December 2026. <code>r3routereport.js</code> displays <code>Algo: ${routeData.algo}</code> in the report footer. The older response field <code>opt</code> is no longer used by the client.</p>
 <p>The <em>Recommended parameters</em> button uses the current global <code>polarName</code> to request the selected polar (REQ.POLAR = 4). It sets <code>algo=8</code>, <code>cogStep=1</code>, <code>nSectors=3600</code> and the server's <code>cogRangeReco</code> value. If the polar request fails or the recommendation is missing or invalid, it displays a message and uses 140° as a fallback. The proposal is applied to the dialog fields and committed through Save. It does not change the routing time step in the launch dialog. A reference step of 30 minutes is recommended separately; 1800 sectors can be used for faster trials and 7200 for targeted convergence tests.</p>
 <p>Recommendations are empirical, not a proof of global optimality. The server validates supported algorithm IDs and checks the time step against the maneuver penalties: <code>timeStep &gt; max(penalty0, penalty1) + penalty2</code> (seconds). If the parameters are inconsistent, the client displays the returned <code>_Error</code>.</p>
+<h2 id="routingPolars">Routing launch and polar selection</h2>
+<p>Route / Launch (<code>launch.js</code>) and Route / Launch VR mode (<code>launchVR.js</code>) own routing polar selection. The Polar menu is for consultation only: <code>choosePolar()</code> opens the selected polar without changing routing parameters. The standard launch dialog displays <em>Polar</em> and <em>Wave Polar</em> immediately after the boat selector. VR displays only <em>Polar</em>, uses GFS, disables waves and currents, and leaves the saved wave polar unchanged for subsequent conventional routing.</p>
+<p><code>getRoutingPolarLists()</code> queries <code>REQ.DIR = 6</code> for <code>pol</code> and (except in VR) <code>wavepol</code>. Shared helpers in <code>r3polar.js</code> build, reset and read the selectors. Incomplete files (.tmp/.part) are excluded. If a previously saved file is no longer listed, the user must select an available file. Choices are committed only when the launch is confirmed; Reset restores the last confirmed choices, Cancel does not replace them. The confirmed names are persisted in localStorage. The status bar shows the wave polar between calculations even when wave effects are disabled (marked <em>off</em>).</p>
+<p>The former <code>requestTwo()</code> preliminary, coarse routing calculation is no longer used. <code>request()</code> dispatches directly to the single-route, best-departure or all-competitors procedure as appropriate. For a standard single-boat/single-start launch, the requested time step is sent unchanged, with no automatic coarse preliminary calculation or <code>adjustIsoStep()</code>.</p>
+<h2 id="gribSelection">GRIB selection by model</h2>
+<p>Route / Launch and Route / TWA Route display a <em>GRIB selection</em> radio group immediately after <em>Model</em>. The two options are:</p>
+<ul>
+<li><em>Most recent</em> (default): use the server's existing selection by file modification time; sends <code>mostComplete=false</code>.</li>
+<li><em>Most complete</em>: select the forecast with the latest absolute UTC end time for the requested model, rather than necessarily the newest downloaded file; sends <code>mostComplete=true</code>.</li>
+</ul>
+<p>The choice is shared by the two dialogs through <code>routeParam.mostComplete</code>. It is committed only on Launch Route, then saved through <code>saveAppState()</code> and restored by <code>loadAppState()</code> from localStorage. Reset selects Most recent in the dialog; Cancel leaves the last confirmed value unchanged. The controls are grouped within a single grid cell, keeping the following fields aligned.</p>
+<p><code>buildBodyRequest()</code> sends the boolean for conventional routing (type 1) when selecting by model; it does not send it with an explicit <code>grib</code> filename or in VR mode. A fresh standard launch clears an earlier explicit GRIB selection. <code>replay()</code> restores the optional boolean from a previous request. <code>buildBodyTwa()</code> sends the same boolean with <code>model</code> for type 17. Launch VR is unchanged and still uses the two-cycle GFS blending mechanism.</p>
+<pre>model=GFS&amp;mostComplete=true</pre>
+<p>For example, the older 00Z forecast at 384 hours may extend farther than a partial 06Z forecast at 168 hours. At equal UTC forecast ends, the newer cycle wins. The server selects the file; the browser does not estimate voyage duration or automatically retry an unsuccessful route. Weather metadata (type 5), point forecasts (type 2) and binary GRIB export (type 16) also support this API parameter, but their independent consultation tools are not changed by the routing preference. See <a href="r3ServerTechDoc.html#gribSelection">server selection rules and API scope</a>.</p>
 <h2>Isochrone display</h2>
 <p>When <code>isoc=true</code>, the server returns <code>_isoc</code>, an array of isochrones. Each point has the format <code>[lat, lon, id, father, k, amure]</code>; k is the zero-based display index and amure is 0 for starboard, 1 for port. The C engine now uses signed 64-bit identifiers for <code>id</code> and <code>father</code>. The JSON fields remain numbers and no JavaScript change is required for the expected identifier range (below <code>Number.MAX_SAFE_INTEGER</code>). The server preserves the generation order of the first isochrone and orders later isochrones by sector/band. For display only, it selects one best-scoring point per spatial class across both tacks and, on routes without intermediate waypoints, may hide points behind the origin. The internal search still keeps both tacks and the closest candidate.</p>
 <p>The client draws points in the supplied order, rather than computing a new envelope. Visual irregularities can remain, particularly with VMG routing, and do not by themselves imply an invalid route. The route <code>track</code> uses the distinct 17-field record <code>[wp, lat, lon, t, dist, sog, twd, tws, cog, twa, g, w, stamina, sail, motor, id, father]</code>. Check <code>destinationReached</code> and server warnings before presenting the route as successful. A constant-wind simulation may return <code>grib="."</code> because no wind GRIB was used.</p>
 <p>See <a href="r3ServerTechDoc.html#routingAlgorithms">the server algorithm description</a>, <a href="r3ServerTechDoc.html#isochroneJson">isochrone JSON format</a> and <a href="r3ServerTechDoc.html#routingBibliography">bibliography</a> for further details.</p>
 <h2>Fixed-heading and TWA simulation</h2>
-<p><code>twa.js</code> defines successive sailing segments, each with an angle, duration in seconds and <code>fromTwa</code> flag. The default segment duration is two days; the code defines a maximum duration of sixteen days.</p>
+<p><code>twa.js</code> defines successive sailing segments, each with an angle, duration in seconds and <code>fromTwa</code> flag. The default segment duration is two days; the code defines a maximum duration of sixteen days. The TWA dialog uses the same Most recent / Most complete choice as Route / Launch and saves it when the simulation is launched. The simulation continues to use the current routing polars.</p>
 <p><code>buildCmdFromSegments()</code> serializes the segments into the <code>cmd</code> parameter of request type 17:</p>
 <pre>cmd=90,86400,0;120,43200,1</pre>
 <p>This example specifies 24 hours at a fixed heading of 90 degrees, followed by 12 hours at a true wind angle of 120 degrees. The result is displayed on the map and in detailed tables and graphs.</p>
-<p>The VMG Route menu calls <code>launchVmgRouting()</code>; its implementation is not described here because it is not present in the supplied <code>twa.js</code>.</p>
 <h2>Weather utilities</h2>
 <ul><li><code>meteoGram()</code>: displays a weather forecast from data for a geographical position.</li><li><code>compareWind()</code>: compares Windy and RCube wind data at selected positions and times.</li><li><code>drawWind()</code>: draws a wind field.</li><li><code>fTwd()</code>: computes signed true wind direction from U and V components.</li><li><code>fTws()</code>: computes true wind speed in knots from U and V in m/s.</li></ul>
 <p>Request type 2 provides point forecasts with eight values per sample: <code>[u, v, g, w, ucurr, vcurr, twd, tws]</code>. See the server documentation for units and time sampling.</p>
+<h2 id="gribMemory">GRIB memory estimates</h2>
+<p>Since 21 December 2026, the server stores four floats per grid point (16 bytes instead of 24). In <code>r3grib.js</code>, the GRIB metadata dialog displays <em>Server RAM (estimated)</em> in decimal MB and bytes. It uses the dimensions and the numeric <code>flowPointBytes</code> field returned by API 5:</p>
+<pre>flowPointBytes * (nTimeStamp + 1) * nLat * nLon</pre>
+<p>The extra time slot follows the ecCodes reader allocation. The client falls back to 24 bytes if the server does not supply a valid point size. Help / Info (API 0) reports the calculated wind, old VR wind and current grid memory separately from the process resident memory (Linux VmRSS). These are not GRIB file sizes. The binary grid export (API 16), routing parameters and weather computations are unchanged in format and use.</p>
+<h2 id="gribCheck">GRIB wind and current check</h2>
+<p>Grib / Check calls <code>gribCheck()</code> in <code>r3grib.js</code> and submits <code>REQ.GRIB_CHECK = 14</code>. It uses the known wind/current filenames, preferring the current GRIB of the last route with the matching wind GRIB when available. If either is missing, it reads the current server parameters with <code>REQ.PAR_JSON = 8</code> at check time. If either filename remains undefined (including empty or dot placeholders), the corresponding GRIB file selector is opened. Cancelling a required selection aborts the check; no directory-only path is sent.</p>
+<pre>type=14&amp;grib=grib/&lt;wind-filename&gt;&amp;currentGrib=currentgrib/&lt;current-filename&gt;</pre>
+<p>The report footer shows the two actual filenames submitted for checking. A choice made in Check is diagnostic only: it is not written back to routing settings. Grib / Grib and Grib / Current metadata consultation likewise do not select files for future routing. GRIB consistency checks themselves run on the C server.</p>
 <h1 id="chap8">8. Developer tools</h1>
 <p>Press <kbd>Ctrl+D</kbd> to toggle the Developer menu. It provides wind comparison, isochrone and parameter dumps, file inspection, GPX route access, AIS diagnostics, replay, server reinitialization and port dumps. It also links to API testing and technical documentation.</p>
+
+<h2 id="jsMaintenance">JavaScript maintenance and regression tests</h2>
+<p>The 19 December 2026 audit covered the 27 application JavaScript files and four top-level HTML pages, excluding deployment-specific <code>r3param.js</code>, libraries and backup copies. Obsolete functions, five unused global definitions, one identical duplicate (<code>downloadTextFile()</code>, retained in <code>util.js</code>), unused local bindings and associated comments were removed. The cleanup reduced the source by 375 net lines before the subsequent GRIB Check correction. Remaining functions referenced by HTML handlers or other classic scripts must not be deleted on the basis of per-file usage alone.</p>
+<p>Verification included parsing all supplied scripts and inline HTML scripts, cross-file reference checks, simulated tests for time-step migration, polar persistence, conventional/VR routing dialogs, authentication, report output and eight GRIB Check scenarios. The application owner then confirmed the corrected Web workflow. Simulated tests do not replace end-to-end testing against the live API and actual Windy/Leaflet services.</p>
+<p>Updated script URLs in the HTML pages carry version query parameters to avoid reusing old cached scripts. Keep backup directories outside the public web root, especially if they contain old deployment configurations.</p>
 
 <h1 id="chap9">9. GPS and AIS</h1>
 <h2>Configuration</h2>
@@ -437,17 +472,36 @@ let aisTimer = 5;</pre>
 <h2>Validation and limitations</h2>
 <p>Server actions and the client dashboard have been tested with simulated GPS. Onboard and smartphone tests, and the new displacement filter, remain to be validated. GPX export and historical statistics are not implemented in this Track module.</p>
 
-<h1 id="chap11">11. GRIB synchronization</h1>
+<h1 id="chap11">11. GRIB synchronization and direct download</h1>
+<p>Grib Sync (API 21) copies existing data from the reference server. Grib Get (API 22) obtains wind GRIB files directly from the original providers. Both operations require administrator authorization; neither transfers GRIB file contents through the browser.</p>
 <h2>Configuration and files</h2>
 <p>The Grib Sync entry in the Grib menu is intended for a local RCube server, for example on board. Set <code>const gribSyncActivated = true;</code> in <code>r3param.js</code> to enable it. The entry is hidden by default and shown by the DOMContentLoaded handler in <code>gribsync.js</code>. This flag controls the interface only, not server authorization.</p>
 <ul><li><code>r3.js</code>: defines <code>REQ.SYNC_GRIB = 21</code>.</li><li><code>index.html</code>: loads <code>js/gribsync.js</code> and defines <code>gribSyncMenu</code>, calling <code>gribSyncManage()</code>.</li><li><code>r3.css</code>: styles the synchronization table and status cells.</li></ul>
-<h2>Asynchronous requests</h2>
-<p><code>gribSyncRequest(action, model)</code> sends a form-encoded POST to <code>apiUrl</code> with a ten-second per-request timeout, checking HTTP and _Error responses. <code>gribSyncWait()</code> polls action=status every second while state=running. There is no permanent polling timer. See the <a href="r3ServerTechDoc.html#gribSyncAPI">server API specification</a>.</p>
+<h2>Synchronization requests (API 21)</h2>
+<p><code>gribSyncRequest(action, model)</code> sends a form-encoded POST to <code>apiUrl</code> with a ten-second per-request timeout, checking HTTP and _Error responses. <code>gribSyncWait()</code> retains support for older asynchronous servers by polling action=status every second while state=running. The current C implementation is synchronous for check/start and returns idle for status; thus a long synchronization can exceed the client's ten-second request timeout. There is no permanent polling timer. See the <a href="r3ServerTechDoc.html#gribSyncAPI">server API specification</a>.</p>
 <h2>Selection and synchronization</h2>
 <p><code>gribSyncManage()</code> first checks status, waits for an existing operation if necessary, then launches action=check. A SweetAlert2 table displays model, file, size in decimal MB and status. Only available models are selectable and initially checked. The selected download size is updated when a checkbox changes; the Synchronize button is disabled if none is selected.</p>
-<p>On confirmation, selected models are processed sequentially with action=start and model=GFS, ARPEGE, ECMWF or RTOFS. Each operation is followed by status polling until completion. The final dialog combines the results and downloaded byte totals. A request failure interrupts the remaining sequence because server state may be unknown. <code>gribSyncBusy</code> prevents overlapping dialogs; server-side locking provides additional protection. Server-provided table values are inserted with textContent.</p>
+<p>On confirmation, selected models are processed sequentially with action=start and model=GFS, ARPEGE, ECMWF or RTOFS. Each operation is awaited (with status polling only if the server responds running). The final dialog combines the results and downloaded byte totals. A request failure interrupts the remaining sequence because server state may be unknown. <code>gribSyncBusy</code> prevents overlapping dialogs; server-side locking provides additional protection. Server-provided table values are inserted with textContent.</p>
 <p>Closing the selection dialog does not start a download. During an operation the progress dialog cannot be dismissed with Escape or an outside click. There is no percentage progress or cancellation command; closing the browser does not cancel the current server operation, but prevents the browser from launching subsequent selected models. A later check refreshes the inventory. The client does not download the GRIB data itself.</p>
 <p>The client and local API were tested on 4 December 2026. Onboard use over an intermittent connection remains to be tested.</p>
+
+<h2 id="gribGet">GRIB Get (API 22)</h2>
+<p>The Grib Get menu calls <code>getGrib()</code> in <code>gribsync.js</code>. It is independent of the <code>gribSyncActivated</code> switch for Grib Sync. The request uses <code>type=22</code> (REQ_GRIB_GET). See the <a href="r3ServerTechDoc.html#gribGetAPI">server API specification</a>.</p>
+<h3>Preflight and input dialog</h3>
+<ul>
+<li>On opening the menu, <code>getGrib()</code> queries <code>action=status</code> first. If a job is active or its result is still pending in the current tab, the client displays that job instead of starting another.</li>
+<li>Before each new input dialog, <code>action=check</code> supplies the model list, <code>flowPointBytes</code>, estimated UTC cycle and maximum forecast hours: GFS 384, ECMWF 240, ARPEGE 102, AROME 48. These are theoretical limits, not confirmed remote availability. The selected routing model is preferred if available. RTOFS is not a wind GRIB model.</li>
+<li><code>gribGetDialog()</code> offers the model, forecast hours (default 4), and four geographic fields (North, West, South, East). Initial bounds use the current GRIB limits when valid, otherwise 60, −40, 0, 5. All coordinates are signed decimal degrees.</li>
+<li>The duration must be a positive integer no greater than the model maximum. The client indicates the rounded target step/block. North must exceed South, East must exceed West; latitudes are in [−90,90], longitudes in [−180,180]. Crossing the antimeridian is not supported. The same rules are enforced by the server.</li>
+<li><code>gribGetMemoryEstimate()</code> estimates server grid RAM before downloading, using the point size from <code>action=check</code> (16 bytes on the current server, fallback 24), rounded forecast target, nominal grid resolution and requested area. The estimate uses 0.25° for GFS, ECMWF and ARPEGE, and 0.01° for AROME, with clipping to its nominal domain. A warning appears at 1 GB or more (decimal units). Actual provider bounds and grid spacing may differ; the estimate is neither download size nor total resident memory.</li>
+</ul>
+<h3>Start, progress and result</h3>
+<pre>type=22&amp;action=start&amp;model=GFS&amp;n=4&amp;waypoints=60,-40;0,5</pre>
+<p>For start, <code>n</code> is the requested number of hours; for status, <code>n</code> is the job identifier returned by start. The two corners in waypoints are north-west and south-east. <code>gribGetRequest()</code> sends the comma and semicolon separators literally, as expected by the RCube request decoder, with a 15-second timeout and HTTP/JSON error checking. The server returns immediately after starting a background thread.</p>
+<p><code>gribGetWait()</code> queries status every 1.5 seconds and shows the latest downloaded forecast step versus the target. <em>Continue in background</em> stops the UI polling without cancelling the server job. Reopening the menu in the same tab reattaches to the running job or its pending result; the pending job ID is not saved across page reloads. No polling timer runs permanently and no download is automatically restarted after a request failure. If the API uses multiple server processes, start and status must reach the same backend.</p>
+<p><code>gribGetSummary()</code> displays model, cycle, requested and downloaded hours, file name and size in MB, with a warning on a PARTIAL result. A partially downloaded usable GRIB is a valid result, not a cancelled request. An API error is handled separately. There is no cancellation action. Published files are stored in the normal server GRIB directory: Most recent / Most complete still applies, but the selected geographic rectangle must cover the intended route.</p>
+<h3>Dialog layout</h3>
+<p>Since 21 December 2026, the common <code>.swal2-html-container</code> rule in <code>r3.css</code> uses <code>box-sizing: border-box</code>, a maximum width of 100%, horizontal overflow scrolling and padding <code>10px clamp(8px, 2.5vw, 16px)</code>. This affects SweetAlert2 dialogs globally rather than adding margins individually. Browser and mobile layout checks remain useful after deployment.</p>
 
 <h1 id="Annex">Annex: GeoJSON files</h1>
 

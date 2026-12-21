@@ -25,6 +25,7 @@
    <a href="#chap3">3. Documentation</a>
    <a href="#chap4">4. Lancement de l'application</a>
    <a href="#chap5">5. API</a>
+   <a href="#gribSelection"> &nbsp; Sélection du GRIB par modèle</a>
    <a href="#routingAlgorithms"> &nbsp; Algorithmes de routage</a>
    <a href="#routingRecommendations"> &nbsp; Paramètres recommandés</a>
    <a href="#routingBibliography"> &nbsp; Bibliographie routage</a>
@@ -136,7 +137,7 @@
 <div class="main">
 
 <h1 id="chap1">1. Introduction</h1>
-<p><em>Documentation du routage actualisée le 18 décembre 2026.</em></p>
+<p><em>Documentation du routage et de l’API actualisée le 21 décembre 2026.</em></p>
 
 <p>Le serveur est essentiellement constitué du logiciel <code>r3Server</code> qui gère une API REST pour le calcul de routes.</p>
 <p>Il existe aussi des pages statiques (html, css, js...) utiles à l'application. Le logiciel <code>r3Server</code> est aussi un serveur Web, même si il est
@@ -144,7 +145,8 @@ recommandé d'utiliser Nginx pour&nbsp;:</p>
 <ul>
 <li>décharger le logiciel <code>r3server</code> afin qu'il ne se consacre qu'à la gestion de l'API et au calcul de routes,</li>
 <li>autoriser du load balancing,</li>
-<li>gérer HTTPS et le chiffrement associé.</li>
+<li>gérer HTTPS et le chiffrement associé,</li>
+<li>gérer l'authentification.</li>
 </ul>
 
 <p>Un utilitaire <code>r3gribget</code> doit être lancé périodiquement pour récupérer les grib (NOAA, ECMWF, autres). </p>
@@ -154,11 +156,14 @@ recommandé d'utiliser Nginx pour&nbsp;:</p>
 
 <p>Le serveur C écoute exclusivement sur l'interface de boucle locale (127.0.0.1), afin d'empêcher tout contournement de l'authentification réalisée par NGINX.</p>
 
-<p>Pour tester le serveur depuis une autre machine du LAN, utiliser :</p>
+<p>Pour tester le serveur depuis une autre machine du LAN, utiliser l'accès via https et Nginx :</p>
+<p>Exemple de requête</p>
 
-<p><code>curl https://rcube.ddns.net/post-api/ -d "..." </code></p>
+<p><code>curl https://rcube.ddns.net/post-api/ -d "type=0" </code></p>
 
 <p>Depuis le serveur lui-même, l'accès direct via localhost:8080 reste possible.</p>
+
+<p><code>curl http://localhost:8080/ -d "type=0" </code></p>
 
 <h1 id="chap2">2. Procédure d'installation côté serveur </h1>
 <p> De façon générale, l'installation du serveur suppose&nbsp;:</p>
@@ -298,7 +303,7 @@ ou
 
 		<h3>grib</h3>
    
-      <p>Ce répertoire contient les fichiers Grib, téléchargés avec <code>r3gribget</code>.</p>
+      <p>Ce répertoire contient les fichiers GRIB, acquis avec <code>r3gribget</code>, l’API 22 Grib Get ou la synchronisation API 21.</p>
 
       <p>Il est utile que ce répertoire contienne au moins un fichier. C'est pourquoi il est conseillé de ne pas détruire le petit fichier Grib&nbsp;: reference.grb2, ou de lancer <code>r3gribget</code> pour avoir au moins un fichier dans le répertoire.</p>
 		
@@ -390,7 +395,7 @@ ou
             <td>1</td><td>Demande de routage pour un seul bateau</td><td>La principale requête.</td>
          </tr>
          <tr>
-            <td>2</td><td>Demande d'informations géographiques et météorologiques sur un point.</td><td>Coordonnées lat, lon du point et optionnellement nom du grib.</td>
+            <td>2</td><td>Demande d'informations géographiques et météorologiques sur un point.</td><td>Coordonnées lat, lon du point et, optionnellement, <code>grib</code> ou <code>model</code> avec <code>mostComplete</code>.</td>
          </tr>
          <tr>
             <td>3</td><td>Demande les polygones d'interdiction</td><td>Sans paramètres.</td>
@@ -399,7 +404,7 @@ ou
             <td>4</td><td>Demande de polaire.</td><td>Le nom de la polaire doit être donné.</td>
          </tr>
          <tr>
-            <td>5</td><td>Demande des informations Grib.</td><td>Le nom du fichier doit être donné.</td>
+            <td>5</td><td>Demande des informations Grib.</td><td>Nom du fichier ou modèle avec <code>mostComplete</code> facultatif.</td>
          </tr>
          <tr>
             <td>6</td><td>Liste un répertoire sur le serveur.</td><td>Le nom du répertoire doit être donné.</td>
@@ -432,7 +437,7 @@ ou
             <td>15</td><td>Route au format GPX</td><td>Pas de paramètre.</td>
          </tr>
          <tr>
-            <td>16</td><td>Dump Grib au format interne float array de uv[gw]</td><td>Model ou grib. onlyUV</td>
+            <td>16</td><td>Dump Grib au format interne float array de uv[gw]</td><td><code>model</code> ou <code>grib</code> ; <code>mostComplete</code> et <code>onlyUV</code> facultatifs.</td>
          </tr>         
          <tr>
             <td>17</td><td>TWA Route</td><td>Position initiale, cmd indispensable. Plus les paramètres de route.</td>
@@ -443,6 +448,7 @@ ou
          <tr><td>19</td><td>NMEA AIS</td><td>Liste des cibles AIS. Pas de paramètre.</td></tr>
          <tr><td>20</td><td>Track (REQ_TRACK)</td><td>Enregistrement et gestion des traces GPS. Paramètre action obligatoire. Voir <a href="#trackAPI">description des actions</a>.</td></tr>
          <tr><td>21</td><td>Grib Sync (REQ_SYNC_GRIB)</td><td>Synchronisation des GRIB. Accès administrateur. Voir <a href="#gribSyncAPI">description des actions</a>.</td></tr>
+         <tr><td>22</td><td>Grib Get (REQ_GRIB_GET)</td><td>Acquisition directe d’un GRIB vent en arrière-plan. Accès administrateur. Voir <a href="#gribGetAPI">description des actions</a>.</td></tr>
        </tbody>
    </table>
 
@@ -461,13 +467,13 @@ ou
       </thead>
       <tbody>
          <tr>
-           <td>type</td><td>Entier (0..21)</td><td>Type de la requête.</td><td>NA</td><td>Pas de défaut. Champ obligatoire.</td>
+           <td>type</td><td>Entier (0..22)</td><td>Type de la requête.</td><td>NA</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
             <td>boat</td><td>Triplet name,lat,lon (point-virgule final facultatif)</td><td>Un seul bateau ou point par requête ; les listes de bateaux sont refusées.</td><td>Pour requête 1, 2, 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>
          <tr>
-            <td>waypoints</td><td>Liste de couples lat, lon;</td><td>Liste les Waypoints.</td><td>Pour requête 1</td><td>Pas de défaut. Champ obligatoire.</td>
+            <td>waypoints</td><td>Liste de couples lat, lon;</td><td>Waypoints de route (1), ou rectangle : coin nord-ouest puis sud-est (22).</td><td>Pour requêtes 1 et 22 (start)</td><td>Pas de défaut. Champ obligatoire pour ces usages.</td>
          </tr>
          <tr>
             <td>timeStep</td><td>Entier (secondes)</td><td>Intervalle entre isochrones ou échantillons ; pour le routage, au moins 900 s et strictement supérieur à la pénalité maximale de manœuvre.</td><td>Pour requête 1, 2, 17</td><td>3600</td> 
@@ -482,13 +488,16 @@ ou
             <td>wavePolar</td><td>Chaîne de caractères</td><td>Nom de la polaire de vagues.</td><td>Pour requête 1, 4, 17.</td><td>Par défaut fourni par le serveur.</td>
          </tr>
          <tr>
-            <td>model</td><td>Chaîne de caractères</td><td>Model du grib</td><td>Pour requêtes 1, 2, 5, 17 et 21</td><td>Pour 21 : GFS, ARPEGE, ECMWF, RTOFS ou vide (tous). Pour les autres : GFS, ECMWF, ARPEGE, METEOCONSULT</td>
+            <td>model</td><td>Chaîne de caractères</td><td>Modèle du GRIB vent (sélection du fichier par le serveur)</td><td>Pour requêtes 1, 2, 5, 6, 16, 17, 21 et 22</td><td>Pour 21 : GFS, ARPEGE, ECMWF ou RTOFS (start) ; check traite les quatre. Pour 22 : GFS, ECMWF, ARPEGE ou AROME (start). Pour 6 : filtre de liste. Pour les autres : modèle disponible, par exemple GFS, ECMWF ou ARPEGE.</td>
          </tr>
          <tr>
-            <td>grib</td><td>Chaîne de caractères</td><td>Nom du fichier grib.</td><td>Pour requête 1, 2, 5, 17.</td><td>Par défaut fourni par le serveur.</td>
+            <td>mostComplete</td><td>Booléen : true | false</td><td>Si un modèle est demandé sans fichier explicite : sélectionner le GRIB vent d'échéance finale UTC la plus lointaine (<code>true</code>) ou le fichier le plus récent (<code>false</code>). Voir <a href="#gribSelection">règles de sélection</a>.</td><td>Pour requêtes 1, 2, 5, 16, 17.</td><td>false</td>
          </tr>
          <tr>
-            <td>currentGrib</td><td>Chaîne de caractères</td><td>Nom du fichier grib courant.</td><td>Pour requête 1, 5, 17.</td><td>Par défaut fourni par le serveur.</td>
+            <td>grib</td><td>Chaîne de caractères</td><td>Nom du fichier GRIB vent (chemin relatif sous <code>grib/</code> pour la requête 14).</td><td>Pour requêtes 1, 2, 5, 14, 16, 17.</td><td>Prioritaire sur <code>model</code> hors VR. Pour 5 et 16, <code>grib</code> ou <code>model</code> est requis ; pour 14, fichier explicite obligatoire ; sinon, GRIB déjà chargé en l’absence des deux paramètres.</td>
+         </tr>
+         <tr>
+            <td>currentGrib</td><td>Chaîne de caractères</td><td>Nom du fichier GRIB courant (chemin relatif sous <code>currentgrib/</code> pour la requête 14).</td><td>Pour requêtes 1, 5, 14, 17.</td><td>Par défaut fourni par le serveur, sauf requête 14 où le nom est obligatoire.</td>
          </tr>
          <tr>
             <td>file</td><td>Chaîne de caractères</td><td>Nom de fichier</td><td>Pour requêtes 11, 20.</td><td>vide</td>
@@ -496,7 +505,7 @@ ou
          <tr>
             <td>dir</td><td>Chaîne de caractères</td><td>Nom de répertoire (par exemple grib, pol, track ou vide).</td><td>Pour requête 6.</td><td>vide</td>
          </tr>
-         <tr><td>action</td><td>Chaîne de caractères</td><td>Action Track ou Grib Sync (voir ci-dessous).</td><td>Pour requêtes 20 et 21.</td><td>Obligatoire.</td></tr>
+         <tr><td>action</td><td>Chaîne de caractères</td><td>Action Track, Grib Sync ou Grib Get (voir ci-dessous).</td><td>Pour requêtes 20, 21 et 22.</td><td>Obligatoire.</td></tr>
          <tr><td>newFile</td><td>Chaîne de caractères</td><td>Nouveau nom du fichier.</td><td>20, action=rename.</td><td>Obligatoire pour rename.</td></tr>
          <tr><td>from</td><td>Entier positif ou nul</td><td>Indice du premier point à lire (base 0).</td><td>20, action=points.</td><td>0</td>
          </tr>
@@ -594,43 +603,69 @@ ou
            <td>cmd</td><td>Liste de triplets angle duration fromTwa</td><td>Commande routage selon TWA ou HDG</td><td>Pour requête 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>      
          <tr>         
-           <td>n</td><td>Entier</td><td>Durée en heures max pour Météo</td><td>Pour requête 2</td><td>0 = pas de limite</td>
+           <td>n</td><td>Entier</td><td>Durée en heures max pour Météo (2) ; horizon demandé (22 start) ou identifiant de tâche (22 status).</td><td>Pour requêtes 2 et 22</td><td>2 : 0 = pas de limite ; 22 start : entier positif limité par le modèle ; 22 status : 0 ou absent = tâche actuelle/dernière.</td>
          </tr>
       </tbody>
    </table>
 
+<h3 id="gribSelection">Sélection du GRIB par modèle</h3>
+<p>Depuis le 20 décembre 2026, lorsqu'un nouveau cycle de prévisions est encore incomplet, le client peut demander au serveur de privilégier la couverture de prévision plutôt que la fraîcheur du fichier. Le paramètre de requête <code>mostComplete</code> est facultatif ; seules les valeurs <code>true</code> et <code>false</code> sont acceptées.</p>
+<ul>
+<li><strong>Most recent</strong> (<code>mostComplete=false</code>, ou paramètre absent) : conserve la sélection historique par <code>mostRecentFile()</code>, selon la date de modification du fichier.</li>
+<li><strong>Most complete</strong> (<code>mostComplete=true</code>) : <code>selectModelGrib()</code> dans <code>r3util.c</code> compare la fin absolue des prévisions, calculée comme date du cycle UTC + horizon horaire du nom de fichier. À fin égale, le cycle le plus récent gagne (puis date de modification et nom du fichier). Seuls les fichiers réguliers non vides du modèle demandé, au nom valide <code>MODEL_YYYYMMDD_HHZ_NNN.grb</code> ou <code>.grb2</code>, sont retenus ; les fichiers temporaires sont exclus. Sans candidat valide, la requête renvoie une erreur.</li>
+</ul>
+<p>Exemple : le cycle GFS 00Z complet à 384 h couvre plus loin qu'un 06Z limité à 168 h. En revanche, 00Z + 384 h et 06Z + 378 h ont la même fin UTC : le 06Z est privilégié en mode Most complete. Le serveur lit l'horizon dans le nom des fichiers, sans relire toutes les prévisions pour les comparer. Ce choix ne garantit pas que la date de départ ni toute la durée du voyage soient couvertes ; aucun nouveau routage automatique n'est lancé en cas d'échec.</p>
+<table>
+<thead><tr><th>Requête</th><th>Application du choix</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Calcul de route classique (y compris les requêtes de comparaison).</td></tr>
+<tr><td>2</td><td>Informations et prévisions météorologiques sur un point.</td></tr>
+<tr><td>5</td><td>Métadonnées GRIB.</td></tr>
+<tr><td>16</td><td>Export de grille GRIB binaire.</td></tr>
+<tr><td>17</td><td>Simulation TWA/HDG.</td></tr>
+</tbody>
+</table>
+<p>En mode non-VR, un <code>grib</code> explicite est prioritaire sur <code>model</code> et <code>mostComplete</code>. Sans fichier explicite ni modèle, les requêtes 1, 2 et 17 utilisent le GRIB vent déjà chargé. Les requêtes 5 et 16 exigent un fichier ou un modèle. Pour les requêtes 1, 2 et 17 en mode <code>VR=true</code>, le mécanisme de mélange de deux cycles GFS est inchangé : le choix Most complete ne s'applique pas. La sélection des GRIB de courant et les requêtes 6, 14 et 21 ne sont pas modifiées. Ce booléen appartient à la requête (<code>ClientRequest.mostComplete</code>), pas au YAML : il est indépendant du paramètre serveur <code>MOST_RECENT_GRIB</code> utilisé à l'initialisation.</p>
+<p>Le champ <code>grib</code> du résultat de routage indique le fichier réellement utilisé. Pour les métadonnées suivies d'un export binaire, il est recommandé de sélectionner le modèle avec la requête 5, puis de passer le nom exact renvoyé (<code>name</code>) à la requête 16 : un téléchargement peut sinon faire changer le fichier retenu entre les deux requêtes.</p>
+
 <h3>Utilisation</h3>
 <h4>Requête test type= 0</h4>
-<p>Permet de vérifier la présence du serveur. </p>
+<p>Permet de vérifier la présence du serveur et le niveau d’autorisation de la requête via le champ <code>Authorization-Level</code>. Pour l’API HTTPS avec authentification, un niveau 0 correspond à un accès invité ; un niveau strictement positif indique un accès au niveau associé à l’utilisateur validé. En présence du mécanisme de repli anonyme de NGINX, une réponse HTTP réussie ne suffit donc pas à valider les identifiants.</p>
 
 <p>Exemple de Requête&nbsp;:</p>
 <pre>
-curl https://rcube.ddns.net/post-api/ -d "type=0"
+En local au serveur :
 
+curl http://localhost:8080 -d "type=0"
+
+A distance :
+
+curl https://rcube.ddns.net/post-api/ -d "type=0"
 {
-   "Prog-version": "RCube, 0.1, René Rigault",
-   "API server port": 8080,
-   "Grib Reader": "ECCODES 2.34.1",
-   "Memory for Grib Wind": "171 445 680",
-   "Memory for Grib Current": "0",
-   "Compilation-date": "Oct  6 2025",
-   "PID": 9520,
-   "Memory usage in KB": "195 484",
-   "Client IP Address": "90.12.244.150",
-   "User Agent": "curl/8.5.0",
-   "Authorization-Level": 0
+  "Prog-version": "RCube, 0.1, René Rigault",
+  "Conf File": "Exist: /home/rr/rcube/par/routing.yaml",
+  "API server port": 8080,
+  "Grib Reader": "ECCODES 2.34.1",
+  "Memory for Grib Wind": 251982432,
+  "Memory for GribVrOld": 0,
+  "Memory for Grib Current": 0,
+  "Compilation-date": "Dec 18 2026",
+  "PID": 183508,
+  "Memory usage in bytes": 280477696,
+  "Client IP Address": "90.105.63.148",
+  "User Agent": "curl/8.18.0",
+  "Authorization-Level": 0
 }
 </pre>
-Autre requête possible&nbsp;:
-<pre>curl http://localhost:8080 -d "type=0"
-</pre>
+
+<p>Les trois champs <code>Memory for Grib Wind</code>, <code>Memory for GribVrOld</code> et <code>Memory for Grib Current</code> donnent la taille calculée des tableaux météo en octets, en fonction de <code>sizeof(FlowP)</code> (16 octets depuis le 21 décembre 2026). <code>Memory usage in bytes</code> correspond à VmRSS, la mémoire résidente du processus Linux, convertie en octets (entier 64 bits). Elle n'est pas nécessairement supérieure à la taille allouée des grilles, notamment parce que des pages réservées par <code>calloc()</code> peuvent ne pas être résidentes. Voir <a href="#flowpMemory">la représentation mémoire des grilles</a>. Les chiffres de l'exemple ci-dessus sont antérieurs à cette optimisation.</p>
 
 <h4>Requête de routage pour un seul bateau type=1</h4>
-<p>Lance un routage pour un seul bateau. La comparaison de plusieurs compétiteurs est gérée par le client Web, qui envoie une requête indépendante pour chaque bateau.</p>
+<p>Lance un routage pour un seul bateau. La comparaison de plusieurs compétiteurs est gérée par le client Web, qui envoie une requête indépendante pour chaque bateau. En mode classique, <code>model=GFS&amp;mostComplete=true</code> demande le GRIB GFS dont la fin de prévision est la plus lointaine (voir <a href="#gribSelection">sélection du GRIB</a>).</p>
 
 <p>Exemple de requête (avec un GRIB disponible pour la date de départ) :</p>
-<pre>curl http://localhost:8080 -d "type=1&amp;boat=pistache,47.0,-3.0;&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;model=GFS&amp;polar=pol/class40-2021.json&amp;timeStep=1800&amp;algo=8&amp;nSectors=3600&amp;cogStep=1&amp;cogRange=135&amp;forbid=true&amp;isoc=true"</pre>
-<p>Extrait d'une réponse effectivement observée le 17 décembre 2026 sur un autre routage (algo 1, pas de 1 h). Le tableau <code>track</code> est limité ici aux deux premières lignes. Les valeurs ne sont pas le résultat attendu du curl ci-dessus :</p>
+<pre>curl http://localhost:8080 -d "type=1&amp;boat=pistache,47.0,-3.0;&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;model=GFS&amp;mostComplete=true&amp;polar=pol/class40-2021.json&amp;timeStep=1800&amp;algo=8&amp;nSectors=3600&amp;cogStep=1&amp;cogRange=135&amp;forbid=true&amp;isoc=true"</pre>
+<p>Extrait d'une réponse effectivement observée le 17 décembre 2026 sur un autre routage (algo 1, pas de 1 h), adapté au format JSON du 19 décembre 2026 (nom du champ actualisé en <code>algo</code>, valeurs inchangées). Le tableau <code>track</code> est limité ici aux deux premières lignes. Les valeurs ne sont pas le résultat attendu du curl ci-dessus :</p>
 <pre>{
   &quot;pistache&quot;: {
     &quot;duration&quot;: 39101,
@@ -639,7 +674,7 @@ Autre requête possible&nbsp;:
     &quot;routingRet&quot;: 12,
     &quot;isocTimeStep&quot;: 3600.0,
     &quot;calculationTime&quot;: 0.0473,
-    &quot;opt&quot;: 1,
+    &quot;algo&quot;: 1,
     &quot;destinationReached&quot;: true,
     &quot;distToDest&quot;: 0.0,
     &quot;lastPointInfo&quot;: {
@@ -681,7 +716,7 @@ Autre requête possible&nbsp;:
 <p>Une alerte <code>_Warning_0</code> signale un segment traversant la terre ou une zone interdite lors du contrôle de la route ; elle doit être prise en compte même si <code>destinationReached=true</code>.</p>
 <p>Une route en JSON est générée pour le bateau, sous une clé portant son nom (sauf pour le nom réservé <code>noname</code> : pas de clé intermédiaire). Les avertissements et <code>_isoc</code>, si présents, figurent au premier niveau de la réponse.</p>
 <p>Si <code>isoc=true</code>, la réponse contient en outre <code>_isoc</code>, tableau des isochrones ordonnées pour l’affichage (voir ci-dessous). Il ne s'agit pas de l'intégralité des candidats internes.</p>
-<p>Le champ historique <code>opt</code> de la réponse JSON identifie l’algorithme utilisé (paramètre HTTP <code>algo</code>, variable C <code>par.algo</code>, paramètre YAML <code>ALGO</code>). Les durées <code>duration</code>, <code>isocTimeStep</code>, <code>lastStepDuration</code> et <code>calculationTime</code> sont en secondes ; les distances sont en milles marins. <code>lastStepDuration</code> comporte une valeur par waypoint intermédiaire puis une pour la destination. <code>destinationReached</code> doit être contrôlé avant d'utiliser l'ETA ; <code>distToDest</code> est la distance résiduelle en cas d'échec. <code>lastPointInfo</code> est un diagnostic d'arrivée indépendant de l'affichage des isochrones.</p>
+<p>Depuis le 19 décembre 2026, le champ <code>algo</code> de la réponse JSON identifie l’algorithme utilisé et remplace l’ancien champ <code>opt</code>. Le nom est désormais cohérent avec le paramètre HTTP <code>algo</code>, la variable C <code>par.algo</code> et le paramètre YAML <code>ALGO</code>. Les lecteurs du résultat JSON, dont le rapport du client Web, doivent utiliser <code>algo</code>. Les durées <code>duration</code>, <code>isocTimeStep</code>, <code>lastStepDuration</code> et <code>calculationTime</code> sont en secondes ; les distances sont en milles marins. <code>lastStepDuration</code> comporte une valeur par waypoint intermédiaire puis une pour la destination. <code>destinationReached</code> doit être contrôlé avant d'utiliser l'ETA ; <code>distToDest</code> est la distance résiduelle en cas d'échec. <code>lastPointInfo</code> est un diagnostic d'arrivée indépendant de l'affichage des isochrones.</p>
 <p>Avec un vent constant (<code>constWindTws &gt; 0</code>), aucun fichier GRIB vent n'est utilisé : le champ <code>grib</code> peut alors valoir <code>"."</code>. Cela ne constitue pas un défaut d'affichage.</p>
 
 
@@ -780,6 +815,7 @@ Autre requête possible&nbsp;:
    <li>Après optimisation, au maximum 2 × nSectors + 1 points. <code>MAX_N_SECTORS=7200</code>, <code>MAX_SIZE_ISOC_OPT=14401</code>. La structure <code>Pp</code> occupe désormais 56 octets sur la cible 64 bits ; <code>id</code> et <code>father</code> sont des <code>int64_t</code>. Les coordonnées, le score et la distance au but restent en double précision.</li>
 </ul>
 <p>Les identifiants sont attribués par un compteur 64 bits (<code>pId</code>), y compris lors de la réplication d’une isochrone en l’absence de vent : chaque nouveau point reçoit son propre identifiant et conserve la référence à son parent. Les tableaux <code>isocArray</code>, <code>isocSize</code> et <code>route.t</code> sont alloués une fois pour tout le routage, y compris les étapes avec waypoints ; <code>initRouting()</code> libère les allocations du routage précédent. Cette organisation évite l’invalidation des pointeurs lors d’un changement d’étape et l’accumulation des allocations au fil des requêtes.</p>
+<p>Depuis le 20 décembre 2026, <code>routingLaunch()</code> cumule, pour chaque waypoint, la durée réelle de l'étape achevée : <code>wayPointStartTime += (nIsoc - nIsocBefore) * par.tStep + lastStepDuration</code>. <code>nIsocBefore</code> est enregistré au début de l'étape. On évite ainsi de compter les derniers pas fractionnaires des étapes précédentes comme des pas complets. La gestion de fin de fenêtre GRIB n'est pas modifiée par ce correctif.</p>
 <h5>Arrivée et pénalités de manœuvre</h5>
 <p>Les pénalités de virement, d'empannage et de changement de voile sont calculées par <code>maneuverPenalty()</code>. Pour les pas réguliers, le temps de déplacement propulsé est réduit de la pénalité. Pour le dernier pas, <code>simpleGoalP()</code> inclut la pénalité dans la durée nécessaire pour rejoindre directement le but ; <code>simpleGoal()</code> retient le point réel d'isochrone qui permet de l'atteindre le plus rapidement dans le pas imparti. Le courant n'est pas intégré au modèle de ce dernier pas.</p>
 <p>Le moteur exige un pas d'au moins 900 s. Pour une requête de routage, le serveur impose également :</p>
@@ -811,6 +847,7 @@ Autre requête possible&nbsp;:
       <tr><td>cogRange</td><td>Valeur <code>cogRangeReco</code> fournie par <a href="#polarAPI">la requête 4</a>.</td></tr>
    </tbody>
 </table>
+<p>Depuis le 19 décembre 2026, les dialogues de lancement du client Web proposent par défaut un pas de 1800 s et transmettent explicitement le pas choisi, sans routage préliminaire automatique. Ce réglage client est distinct des valeurs par défaut de l’API et de <code>T_STEP</code> exprimé en heures dans le fichier YAML.</p>
 <p>Ces choix sont issus des campagnes synthétiques F et des tests G sur GRIB réels. Sur G1 (Class40, GFS du 17/12/2026, 30 min, 3600 classes, cogRange 140°), l'algo 2 donne 200667 s de navigation en 28,56 s de calcul et l'algo 8 donne 200547 s en 8,99 s ; à 7200 bandes, l'algo 8 donne 200474 s en 18,70 s. Ce sont des mesures d'un cas, pas une garantie générale de vitesse ou de qualité. Les pas de 3 h ne sont pas retenus comme référence : une durée plus courte à pas plus grossier ne prouve pas une meilleure route. Les modes VMG limitent le domaine de recherche et sont à employer avec prudence.</p>
 <p>Le routage par isochrones avec élagage est une méthode approchée. Les vérifications de convergence et les comparaisons d'algorithmes restent utiles ; la qualité dépend également de la polaire, des données météo et des contraintes.</p>
 <h5 id="routingBibliography">Références bibliographiques</h5>
@@ -828,7 +865,7 @@ Autre requête possible&nbsp;:
 <p>Requête donnant des informations sur un point. La requête a pour paramètres&nbsp;</p>
 
 <p>Le triplet (nom du point, latitude, longitude). Le nom du point n'est pas interprété, mais doit être présent.</p>
-<p>Le modèle météo <code>model</code> ou le fichier GRIB <code>grib</code> peuvent être indiqués.</p>
+<p>Le modèle météo <code>model</code> ou le fichier GRIB <code>grib</code> peuvent être indiqués. Pour un choix par modèle, <code>mostComplete=true</code> privilégie la fin de prévision la plus lointaine (voir <a href="#gribSelection">sélection du GRIB</a>).</p>
 <p>Les paramètres <code>VR</code> et <code>alphaVR</code> peuvent également être indiqués (Virtual Regatta Blending).</p>
 <p>Le paramètre n également optionnel donne le nombre maximal d'heures du tableau Météo. Si non spécifié, se termine à la fin du grib.</p>
 <p>Le paramètre epochStart donne le départ du tableau météo. Si non spécifié, le départ est le début de grib.</p>
@@ -905,18 +942,18 @@ curl http://localhost:8080 -d "type=4&amp;polar=pol/first260.pol"
 <h4>Méta information sur un fichier Grib type=5</h4>
 La requête contient soit&nbsp;:
 <ul>
-<li>Le nom du modèle. C'est alors le fichier le plus récent correspondant à ce modèle qui est sélectionné,
-model: GFS | ECMWF | ARPEGE | METEOCONSULT | SYN, </li>
+<li>Le nom du modèle (par exemple GFS, ECMWF, ARPEGE ou SYN). Par défaut, le fichier le plus récent est sélectionné ; <code>mostComplete=true</code> demande la fin de prévision la plus lointaine selon les <a href="#gribSelection">règles de sélection</a>.</li>
 <li>Le nom du fichier grib. Il faut l'avoir préalablement identifié à partir d'une requête de type 6 par exemple.</li>
 </ul>
 <p>Exemple de Requête&nbsp;:</p>
 <pre>
-curl https://rcube.ddns.net/post-api/ -d "type=5&amp;model=GFS"
+curl https://rcube.ddns.net/post-api/ -d "type=5&amp;model=GFS&amp;mostComplete=false"
 ou
-curl https://rcube.ddns.net/post-api/ -d "type=5&amp;model=GFS"
+curl https://rcube.ddns.net/post-api/ -d "type=5&amp;model=GFS&amp;mostComplete=true"
 </pre>
 <p>Réponse du serveur&nbsp;:</p>
 <p>Les méta informations sur le grib et non pas le fichier Grib lui même.</p>
+<p>Depuis le 21 décembre 2026, la réponse JSON comprend le champ numérique <code>"flowPointBytes": 16</code> (valeur de <code>sizeof(FlowP)</code>). Avec <code>nTimeStamp</code>, <code>nLat</code> et <code>nLon</code>, le client peut estimer la mémoire nécessaire à la grille après chargement : <code>flowPointBytes * (nTimeStamp + 1) * nLat * nLon</code> pour ecCodes. Voir <a href="#flowpMemory">la représentation mémoire</a>. Il ne s'agit pas de la taille du fichier GRIB.</p>
 
 <h4>Répertoire type=6</h4>
 <p>Liste le répertoire donné en paramètre <code>dir=</code>. Ce peut être&nbsp;:</p>
@@ -1025,8 +1062,11 @@ curl https://rcube.ddns.net/post-api/ -d "type=12&amp;waypoints=47.2,-2.5"
 <p>Donne au format Json les marques. Utilisation avec Vitual Regatta.</p>
 
 <h4>Vérification de Grib type=14</h4>
-<p>Paramètres obligatoires : nom du grib vent et du grib pour courant</p>
-<p>Renvoie au format text des informations sur la cohérence des grib.</p>
+<p>Paramètres obligatoires : <code>grib</code> (fichier de vent) et <code>currentGrib</code> (fichier de courant), avec leurs chemins relatifs complets. Les noms ci-dessous sont des exemples à remplacer par des fichiers effectivement présents sur le serveur.</p>
+<pre>curl http://localhost:8080 -d "type=14&amp;grib=grib/reference.grb2&amp;currentGrib=currentgrib/referenceCurrent.grb2"</pre>
+<p>Renvoie au format texte les informations sur la cohérence des GRIB. La requête 8 permet de connaître les fichiers courants du serveur ; une valeur vide ou égale à <code>"."</code> peut indiquer qu'un fichier n'est pas renseigné. Depuis le 19 décembre 2026, le client Web propose au besoin de sélectionner le fichier manquant avant d'envoyer la requête 14. Il n'envoie plus de simple répertoire <code>currentgrib/</code> sans nom de fichier. Ce choix de diagnostic ne modifie pas les paramètres du routage.</p>
+
+<p>Depuis la suppression des coordonnées stockées dans <code>FlowP</code>, les contrôles d'indices géographiques sont effectués au chargement et le compteur <code>outZone</code> est supprimé. Les contrôles de cohérence météorologique, des dimensions, des échéances et du recouvrement restent disponibles.</p>
 
 <h4>Route au format GPX type 15</h4>
 <p>Pas de paramètre.</p>
@@ -1034,8 +1074,9 @@ curl https://rcube.ddns.net/post-api/ -d "type=12&amp;waypoints=47.2,-2.5"
 <p>Attention en cas d'utilisateurs multiples, c'est la dernière route calculée qui est envoyée, pas nécessairement celle de l'utilisateur qui fait la demande...</p>
 
 <h4>Téléchargement du grib type 16</h4>
+<p>Accepte <code>model</code> et <code>mostComplete</code>, ou <code>grib</code> pour imposer un fichier précis. Après une requête 5, utiliser de préférence le nom exact retourné pour garantir la correspondance des métadonnées et de la grille.</p>
 <pre>
-curl -sS http://localhost:8080 -d "type=16&amp;model=GFS" -o data.bin
+curl -sS http://localhost:8080 -d "type=16&amp;model=GFS&amp;mostComplete=true" -o data.bin
 </pre>
 
 <p>Le paramètre <code>onlyUV=true</code> peut être ajouté pour indiquer au serveur de ne renvoyer que u et v</p>
@@ -1056,11 +1097,12 @@ curl -sS http://localhost:8080 -d "type=16&amp;model=GFS" -o data.bin
 </ul>
 <p>Le nombre de valeurs flottantes émises est N&nbsp;: nTimeStamp * nLat * nLon * nShortname.</p>
 <p>La taille du fichier en octets est&nbsp;: 4 * N.</p>
+<p>La réduction de la structure interne <code>FlowP</code> à 16 octets ne change ni cet ordre de composantes, ni la taille des valeurs exportées, ni le format de la réponse binaire.</p>
 
 <h4>TWA Route type=17</h4>
-<p>Utilisé pour calculer une route sur la base d'un TWA constant ou d'un HDG constant.</p>
+<p>Utilisé pour calculer une route sur la base de segments à TWA constant ou HDG constant. Le choix du GRIB par modèle accepte <code>mostComplete=true|false</code>, comme la requête 1.</p>
 <pre>
-curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;cmd=90,7200,1;120,3600,0"
+curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;cmd=90,7200,1;120,3600,0&amp;model=GFS&amp;mostComplete=true"
 </pre>
 <p>cmd contient la liste des triplets angle duration fromTwa séparés par des ";".</p>
 
@@ -1070,7 +1112,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;c
 <p>La route "array" elle même est un tableau Json (array).</p>
 <p>Chaque élément du tableau est un tableau:&nbsp;</p>
 
-<code>[stepi, lat, lon, t, dist, hdg, twa, twd, tws, g, w, uCurr, vCurr, sail]</code>
+<code>[step, lat, lon, t, dist, hdg, twa, twd, tws, g, w, uCurr, vCurr, sail]</code>
 
 <pre>
 {
@@ -1201,38 +1243,92 @@ curl http://localhost:8080 -d "type=20&amp;action=delete&amp;file=voyage.csv"</p
 <p>Les tests serveur avec simulateur GPS ont validé les actions, la lecture CSV, la segmentation et la récupération après redémarrage. Pas encore d’export GPX, de statistiques historiques dédiées ni d’indicateur de fraîcheur GPS dans status. L’API de modification et de suppression doit rester réservée à un réseau de confiance ou être protégée par un contrôle d’accès adapté.</p>
 
 <h4 id="gribSyncAPI">Grib Sync type=21 (REQ_SYNC_GRIB)</h4>
-<p>Cette API permet au serveur RCube local (par exemple à bord) de vérifier puis de récupérer les GRIB déjà acquis par le serveur de référence. Elle est réservée au niveau administrateur. Une seule opération peut être active par processus serveur.</p>
+<p>Récupération par le serveur RCube local des GRIB déjà acquis sur le serveur de référence. Accès administrateur. Dans l'implémentation C actuelle, <code>check</code> et <code>start</code> sont synchrones : le résultat est renvoyé en fin de requête.</p>
 <table><thead><tr><th>Action</th><th>Paramètres</th><th>Rôle</th></tr></thead><tbody>
-<tr><td>check</td><td>-</td><td>Lance une comparaison sans téléchargement.</td></tr>
-<tr><td>start</td><td>model</td><td>Lance la synchronisation.</td></tr>
-<tr><td>status</td><td>—</td><td>Consulte l'état et le résultat mémorisé.</td></tr>
+<tr><td>check</td><td>—</td><td>Compare l'inventaire distant et les fichiers locaux pour GFS, ARPEGE, ECMWF et RTOFS.</td></tr>
+<tr><td>start</td><td>model (obligatoire)</td><td>Télécharge le fichier distant sélectionné pour un modèle.</td></tr>
+<tr><td>status</td><td>—</td><td>Retourne idle, operation vide et result null (compatibilité client).</td></tr>
 </tbody></table>
-<p>check traite GFS, ARPEGE, ECMWF et RTOFS</p>
 <pre>curl -s http://localhost:8080/ -d "type=21&amp;action=check"
-curl -s http://localhost:8080/ -d "type=21&amp;action=status"
 curl -s http://localhost:8080/ -d "type=21&amp;action=start&amp;model=GFS"
-</pre>
-<p>Exemple de réponse finale pour un téléchargement du model ECMWF: type=21&amp;action=start&amp;model=ECMWF
-<pre>
-{
+curl -s http://localhost:8080/ -d "type=21&amp;action=status"</pre>
+<p>Exemple de réponse finale d'un téléchargement ECMWF :</p>
+<pre>{
   "state": "done",
   "operation": "start",
   "exitCode": 0,
-  "result":  {
-  "results": [
-    {"model": "ECMWF", "status": "downloaded", "size": 25887740,  "file": "ECMWF_20261205_00Z_240.grb"}
-  ],
-  "downloadedBytes": 25887740,
-  "availableBytes": 0,
-  "errors": 0
+  "result": {
+    "results": [
+      {"model": "ECMWF", "status": "downloaded", "size": 25887740, "file": "ECMWF_20261205_00Z_240.grb"}
+    ],
+    "downloadedBytes": 25887740,
+    "availableBytes": 0,
+    "errors": 0
   }
-}
-</pre>
-<!-- <p>state vaut idle, running, done ou error ; operation vaut une chaîne vide à l'initialisation, check ou start ensuite. result vaut null avant le résultat ou si celui-ci est inexploitable. exitCode est le code de retour du processus (ou 1 en cas d'échec interne). Les tailles sont en octets. Les états par modèle sont available, present, local_newer, downloaded et error ; les champs file, size, local et error dépendent du résultat. Une erreur globale peut ne pas comporter de modèle. Les rejets de requête utilisent le champ _Error (module désactivé, occupé, action ou modèle inconnu, script illisible, etc.). status ne rafraîchit pas l'inventaire distant.</p>
-<h5>Implémentation serveur</h5>
-<p>common.c décode action et model ; r3server.c transmet ces paramètres, par.workingDir et par.syncGribScript à gribSyncRequest(). Le module gribsync.c crée un thread détaché, qui lance python3 par posix_spawnp(), sans Shell. Les arguments sont le chemin du script, le répertoire de travail, --json et éventuellement --check et --model. Un pipe créé avec pipe2(O_CLOEXEC) reçoit stdout grâce à posix_spawn_file_actions_adddup2() ; les autres descripteurs à partir de 3 sont fermés dans le processus fils. Le thread lit le pipe jusqu'à EOF puis récupère le code de retour avec waitpid().</p>
-<p>Le résultat (tampon de 32 Kio) est mémorisé avec l'état et le code de retour sous mutex. Le C contrôle les bornes et les accolades externes, sans analyser intégralement le JSON, puis l'insère dans sa réponse HTTP. stderr n'est pas capturé. gribSyncClose() demande l'arrêt du fils par SIGTERM et attend la fin du thread avec une variable de condition. Les appels pipe2 et addclosefrom_np sont spécifiques à l'environnement Linux/glibc.</p>-->
-<p>Un script de synchronisation en python peut également être exécuté indépendamment du serveur C. Voir <a href="#gribSyncTool">son fonctionnement</a>.</p>
+}</pre>
+<p>Les états par modèle sont available, present, downloaded et error ; les tailles sont en octets. Vérifier les résultats et les erreurs, et non le seul champ <code>exitCode</code> (fixé à 0 dans cette implémentation). Les rejets de commande utilisent <code>_Error</code>. Certaines erreurs d'inventaire peuvent être renvoyées dans <code>result.Error</code>.</p>
+<p><code>gribSyncRequest()</code> utilise l'inventaire distant (API 6, premier fichier par modèle dans l'ordre de modification) et libcurl via HTTPS /files/. RTOFS utilise currentgrib/, les autres grib/. Le contrôle de présence locale repose sur le nom et un fichier non vide. Le téléchargement est écrit dans un répertoire temporaire caché puis publié par renommage atomique. Cette implémentation n'effectue pas tous les contrôles du script historique Python, qui reste utilisable indépendamment du serveur C : voir <a href="#gribSyncTool">son fonctionnement</a>. Le démarrage de type 21 est refusé lorsqu'une acquisition type 22 est active dans le même processus.</p>
+
+<h4 id="gribGetAPI">Grib Get type=22 (REQ_GRIB_GET)</h4>
+<p>Acquisition directe d'un GRIB vent auprès du fournisseur météo (GFS, ECMWF, ARPEGE ou AROME), sans lancer l'exécutable <code>r3gribget</code>. Accès administrateur. <code>common.c</code> valide la requête, <code>r3server.c</code> appelle <code>gribGet()</code> dans <code>gribsync.c</code>.</p>
+<table><thead><tr><th>Action</th><th>Paramètres</th><th>Rôle</th></tr></thead><tbody>
+<tr><td>check</td><td>— (model facultatif, tableau de tous les modèles)</td><td>Annonce les cycles estimés et les horizons maximaux théoriques.</td></tr>
+<tr><td>start</td><td>model, n, waypoints</td><td>Lance le téléchargement dans un thread détaché, retourne immédiatement l'identifiant de tâche.</td></tr>
+<tr><td>status</td><td>n (identifiant facultatif)</td><td>Consulte l'état et le résultat mémorisé ; sans n ou n=0, tâche courante ou dernière tâche.</td></tr>
+</tbody></table>
+<h5>Check : cycle et horizon</h5>
+<pre>curl -u admin -d "type=22&amp;action=check" https://rcube.ddns.net/post-api/</pre>
+<p>Exemple de réponse :</p>
+<pre>{
+  "status": "OK",
+  "availability": "estimated",
+  "flowPointBytes": 16,
+  "models": [
+    {"model": "GFS", "run": "2026-12-21 00Z", "maxStep": 384},
+    {"model": "ECMWF", "run": "2026-12-21 00Z", "maxStep": 240},
+    {"model": "ARPEGE", "run": "2026-12-21 00Z", "maxStep": 102},
+    {"model": "AROME", "run": "2026-12-21 00Z", "maxStep": 48}
+  ]
+}</pre>
+<p>Le champ <code>flowPointBytes</code>, calculé par <code>sizeof(FlowP)</code>, permet au client d'estimer la RAM requise avant téléchargement, à partir de la zone, de la résolution nominale et des échéances. Il vaut actuellement 16. Il ne reflète pas la taille du fichier téléchargé.</p>
+<p>Les dates de cycle sont des exemples UTC. <code>check</code> applique les délais de publication configurés, sans sonder les échéances effectivement disponibles chez chaque fournisseur. Un téléchargement partiel reste donc possible. Les limites et pas/blocs actuels sont :</p>
+<table><thead><tr><th>Modèle</th><th>Maximum (h)</th><th>Pas / blocs (h)</th></tr></thead><tbody>
+<tr><td>GFS</td><td>384</td><td>1 jusqu'à 120, puis 3</td></tr>
+<tr><td>ECMWF</td><td>240</td><td>3 jusqu'à 144, puis 6</td></tr>
+<tr><td>ARPEGE</td><td>102</td><td>Blocs 24, 48, 72, 102</td></tr>
+<tr><td>AROME</td><td>48</td><td>1</td></tr>
+</tbody></table>
+<h5>Start : modèle, horizon et rectangle</h5>
+<pre>curl -u admin -d "type=22&amp;action=start&amp;model=GFS&amp;n=4&amp;waypoints=60.0,-40;0.0,5.0" https://rcube.ddns.net/post-api/</pre>
+<p><code>n</code> est un entier compris entre 1 et le maximum du modèle, en heures depuis le cycle. La cible (<code>targetStep</code>) est arrondie à l'échéance ou au bloc suivant couvrant la demande (ECMWF 4 h → 6 h, ARPEGE 25 h → 48 h). <code>waypoints</code> contient exactement deux couples lat,lon séparés par un point-virgule littéral : nord-ouest puis sud-est. Les latitudes doivent appartenir à [−90,90], les longitudes à [−180,180], nord &gt; sud et est &gt; ouest. Le franchissement de l'antiméridien n'est pas pris en charge.</p>
+<p>Exemple de réponse immédiate :</p>
+<pre>{"state":"running","status":"RUNNING","jobId":1,"model":"GFS",
+ "requestedHours":4,"targetStep":4,"lastStep":-1}</pre>
+<h5>Status : progression et bilan</h5>
+<pre>curl -u admin -d "type=22&amp;action=status&amp;n=1" https://rcube.ddns.net/post-api/</pre>
+<p>Pour cette action uniquement, n désigne le jobId. Exemple de résultat final :</p>
+<pre>{
+  "state": "done",
+  "status": "OK",
+  "jobId": 1,
+  "model": "GFS",
+  "requestedHours": 4,
+  "targetStep": 4,
+  "lastStep": 4,
+  "fileName": "GFS_20261221_00Z_004.grb",
+  "fileSize": 907828,
+  "run": "2026-12-21 00Z"
+}</pre>
+<p><code>state</code> vaut idle, running, done ou error. <code>lastStep</code> indique la dernière échéance obtenue (−1 avant le premier téléchargement). Pour done, <code>status</code> vaut OK si la cible est atteinte ou PARTIAL si le fichier utilisable est plus court que la cible. Une erreur avant un horizon positif utilisable ne publie aucun fichier. Les rejets et erreurs utilisent <code>_Error</code>. Le résultat de la dernière tâche est conservé jusqu'à un nouveau démarrage de tâche ou au redémarrage du processus. Un identifiant périmé est rejeté. Pas d'action d'annulation.</p>
+<h5>Implémentation, contrôles et concurrence</h5>
+<ul>
+<li>Une tâche pthread détachée possède ses propres paramètres (cycle et répertoire figés) ; un mutex protège le résultat. Un seul GET actif par processus, sans bloquer les autres requêtes pendant le téléchargement. Le routage reste synchrone.</li>
+<li>Avec plusieurs instances C derrière Nginx, start et status doivent atteindre la même instance (affinité de routage ou serveur unique) : l'état et le verrou sont locaux à un processus, pas partagés.</li>
+<li>libcurl : initialisation unique, délai de connexion 15 s, délai de transfert 300 s par requête, bas débit pendant 45 s. Réduction via grib_copy et wgrib2 avec posix_spawnp(), sans shell.</li>
+<li>Validation structurelle GRIB2 (signature, longueur, fin des messages), répertoire temporaire privé, contrôle de l'assemblage et publication atomique par lien physique. Aucun écrasement d'un GRIB existant de même modèle/cycle/horizon (.grb ou .grb2), car sa zone peut être différente. Les autres producteurs (cron, etc.) doivent aussi publier atomiquement.</li>
+<li>Les fichiers publiés dans grib/ conservent le nom canonique ; Most recent / Most complete continue de s'appliquer. Cette sélection ignore les limites géographiques : vérifier que le fichier couvre le trajet. Un arrêt brutal peut laisser un répertoire temporaire caché, non sélectionnable par le moteur.</li>
+</ul>
+<p>Les tests ciblés C et JS ont couvert le décodeur, les paramètres, le suivi et les résultats partiels avec transport simulé. Le contrôle structurel n'est pas une validation complète ecCodes des champs météorologiques ; les essais réels des quatre fournisseurs restent à approfondir. Le client est décrit dans la <a href="r3ClientTechDoc.html#gribGet">documentation Web</a>.</p>
 
 <h1 id="chap6">6. Fichier de configuration du serveur</h1>
 
@@ -1252,6 +1348,7 @@ curl -s http://localhost:8080/ -d "type=21&amp;action=start&amp;model=GFS"
 
    <p>Exemple&nbsp;:</p>
 <pre><samp>
+DESC: Routage classique
 WD: /home/rr/rcube/           # Working directory
 BOAT_NAME: pistache
 POR: [47.0, -3.0]
@@ -1261,7 +1358,7 @@ T_STEP: 0.5                   # 30 minutes (hours in YAML)
 FORBID_ZONES:
    - [[47.1, -3.4], [47.2, -3.4], [47.1, -3.5]]
 </samp></pre>
-   <p><code>WD</code> doit être placé en premier ; <code>BOAT_NAME</code> et <code>POR</code> définissent le bateau unique et son origine. L’ancienne liste <code>COMPETITORS</code> est obsolète. Le port TCP n’est pas un paramètre YAML : il est passé en premier argument au serveur, par exemple <code>./r3server 8080 routing.yaml</code>.</p>
+   <p><code>DESC</code> est une description facultative sur une seule ligne, conservée par <code>readParam()</code> et <code>writeParam()</code> ; éviter notamment le caractère # qui est interprété comme un début de commentaire. <code>WD</code> doit précéder les paramètres contenant des chemins relatifs. <code>BOAT_NAME</code> et <code>POR</code> définissent le bateau unique et son origine. Depuis le 20 décembre, l’ancien format <code>COMPETITORS</code> n’est plus reconnu : migrer les anciennes configurations vers ces deux paramètres. Le port TCP n’est pas un paramètre YAML : il est passé en premier argument au serveur, par exemple <code>./r3server 8080 routing.yaml</code>.</p>
 
    <h3>Authentification et secrets</h3>
    <pre>AUTHENT: 1
@@ -1272,7 +1369,7 @@ MAIL_PW_FILE: /chemin/prive/mail/password</pre>
 TRACK_INTERVAL: 10</pre>
    <p>Valeurs par défaut : track/ sous le répertoire de travail et intervalle de 10 secondes. TRACK_INTERVAL doit être compris entre 1 et 3600 secondes. Le répertoire de stockage est créé à l’initialisation si son répertoire parent existe.</p>
    <h3>Paramètres du moteur de routage</h3>
-<p>Les noms de paramètres correspondants sont <code>ALGO</code>, <code>T_STEP</code> (heures, à distinguer du <code>timeStep</code> de l’API en secondes), <code>RANGE_COG</code>, <code>COG_STEP</code>, <code>N_SECTORS</code> et <code>PENALTY0/1/2</code> (secondes). Voir les <a href="#routingRecommendations">recommandations</a>. Les anciens réglages d’affichage GTK4 ont été retirés ; le formatage des coordonnées textuelles utilisé par le C (<code>DMS_DISP</code>) est conservé.</p>
+<p>Les noms de paramètres correspondants sont <code>ALGO</code>, <code>T_STEP</code> (heures, à distinguer du <code>timeStep</code> de l’API en secondes), <code>RANGE_COG</code>, <code>COG_STEP</code>, <code>N_SECTORS</code> et <code>PENALTY0/1/2</code> (secondes). Voir les <a href="#routingRecommendations">recommandations</a>. Les anciens réglages d’affichage GTK4 ont été retirés ; le formatage des coordonnées textuelles utilisé par le C (<code>DMS_DISP</code>) est conservé. Le dump brut (API 7) écrit <code>POR</code>, <code>PDEST</code>, <code>WP</code> et <code>FORBID_ZONES</code> en degrés décimaux numériques à six décimales, sans symbole degré, indépendamment de ce réglage ; <code>VR</code> est écrit comme entier 0 ou 1. La liste <code>NMEA</code> est écrite à partir de l’indice 0. <code>MOST_RECENT_GRIB</code> conserve son rôle lors de l’initialisation du serveur ; <code>mostComplete</code> ne constitue pas un nouveau paramètre YAML.</p>
 <p>Informations sur les paramètres&nbsp;: <a href="docpar.txt">docpar.txt</a></p>
 
    <p>Exemple de fichier par&nbsp;: <a href="routing.yaml">routing.yaml</a></p>
@@ -1315,7 +1412,7 @@ TRACK_INTERVAL: 10</pre>
             <td>engine.h</td><td>Interface de engine (prototypes des fonctions externes).</td>
          </tr>
          <tr>
-            <td>r3grib.c</td><td>Lecture des fichiers Grib et utilitaires Grib.</td>
+            <td>r3grib.c</td><td>Interpolation météorologique et utilitaires GRIB.</td>
          </tr>
          <tr>
             <td>grib.h</td><td>Interface de grib (prototypes des fonctions externes).</td>
@@ -1330,8 +1427,8 @@ TRACK_INTERVAL: 10</pre>
             <td>track.c</td><td>Enregistrement GPS, fichiers CSV, segments, récupération et actions Track.</td>
          </tr>
          <tr><td>track.h</td><td>Interface du module Track.</td></tr>
-         <tr><td>gribsync.c</td><td>Pilotage asynchrone du script de synchronisation GRIB et récupération du JSON.</td></tr>
-         <tr><td>gribsync.h</td><td>Interface du module Grib Sync.</td></tr>
+         <tr><td>gribsync.c</td><td>Synchronisation C depuis le serveur de référence (API 21) et acquisition directe en thread (API 22) ; contrôle et publication des fichiers.</td></tr>
+         <tr><td>gribsync.h</td><td>Interface des modules Grib Sync et Grib Get.</td></tr>
          <tr>
             <td>option.c</td><td>Gère les différentes commandes du mode CLI</td>
          </tr>
@@ -1366,6 +1463,14 @@ TRACK_INTERVAL: 10</pre>
    </table>
 
 
+<h2 id="flowpMemory">Représentation en mémoire des grilles GRIB</h2>
+<p>Depuis le 21 décembre 2026, <code>FlowP</code> (dans <code>r3types.h</code>) contient uniquement les quatre flottants <code>u, v, w, g</code>. Sa taille passe de 24 à 16 octets après suppression de <code>lat</code> et <code>lon</code>, soit un gain de 33,33 % pour les tableaux vent, ancien vent VR et courant, quel que soit le modèle.</p>
+<p>Les coordonnées se déduisent de la géométrie régulière mémorisée dans <code>Zone</code>. <code>findFlow()</code> dans <code>r3grib.c</code> utilise les indices fractionnaires et partage les coefficients d'interpolation entre les composantes. Les lecteurs contrôlent les dimensions et les indices à l'insertion. ecCodes continue de fournir les coordonnées pour localiser les valeurs, sans les stocker dans chaque cellule. <code>printGrib()</code> reconstruit les coordonnées pour les diagnostics. Les conventions de longitude et le traitement temporel sont conservés.</p>
+<p>Avec ecCodes, la taille allouée d'une grille en octets reste calculée par :</p>
+<pre>sizeof(FlowP) * (nTimeStamp + 1) * nLat * nLon</pre>
+<p>La tranche temporelle supplémentaire est conservée. Le lecteur sans ecCodes n'alloue pas cette tranche supplémentaire ; les estimations de mémoire de l'API 0 et du client suivent la formule ecCodes. Les API 5 et 22/check exposent la taille via <code>flowPointBytes</code>. L'API 16 (export binaire) est inchangée.</p>
+<p>Sur un routage de référence avec le GFS 12Z 384 h du 21 décembre 2026, la taille de la grille vent est passée de 584 040 240 à 389 360 160 octets, pour une durée de voyage et un nombre d'étapes identiques. La variation du temps de calcul sur cet essai est inférieure à 1 %. Le temps de chargement n'a pas fait l'objet d'une mesure comparative. Une modification de <code>FlowP</code> impose la recompilation complète du serveur et de <code>capi</code>.</p>
+
 		<h2>Style et documentation</h2>
 
 		<p>Doxygen est utilisé pour produire la documentation. </p>
@@ -1380,7 +1485,7 @@ TRACK_INTERVAL: 10</pre>
 
 		<p>Les <code>#define</code> sont en majuscules avec _ comme séparateur</p>
 <pre>		
-<code>#define MAX_N_ISOC 512</code>
+<code>#define MAX_N_ISOC            (384 + 1) * 4</code>
 </pre>
 
 		<p>Les noms des variables et fonction sont en minuscules, en utilisant la notation camel.</p>
@@ -1390,8 +1495,8 @@ TRACK_INTERVAL: 10</pre>
 		<p>Les nom des définitions de types commencent par une majuscule, le
 		reste est en majuscule.</p>
 
-		<p>Les décimaux sont en général de type double. Le type float n’est
-		utilisé que pour le stockage des grib. Les constantes de type double sont suffixées par .0 au besoin,
+		<p>Les décimaux sont en général de type double. Le type float est
+		utilisé que pour le stockage des grib et les points d'isochrones. Les constantes de type double sont suffixées par .0 au besoin,
 		pour éviter les ambigüités avec les types entiers.</p>
 
 		<p>Le type <code>bool</code> est largement utilisé avec les valeurs associées
@@ -1545,18 +1650,6 @@ const int xTop = 1;
             depuis minuit.</td>
          </tr>
          <tr>
-            <td><code>newDateWeekDay()</code></td>
-            <td>Affichage court avec le jour de la semaine.</td>
-         </tr>
-         <tr>
-            <td><code>newDateWeekDayVerbose()</code></td>
-            <td>Affichage détaillé avec le jour de la semaine.</td>
-         </tr>
-         <tr>
-            <td><code>getDepartureTimeInHour()</code></td>
-            <td>Calcul du temps relatif de départ par rapport au début du GRIB.</td>
-         </tr>
-         <tr>
             <td><code>gribDateTimeNowUtc()</code></td>
             <td>Détermination du dernier cycle théorique GRIB
             à 00, 06, 12 ou 18 heures UTC.</td>
@@ -1565,10 +1658,6 @@ const int xTop = 1;
             <td><code>offsetLocalUTC()</code></td>
             <td>Décalage courant entre l'heure locale et UTC, en secondes,
             tenant compte de l'heure d'été.</td>
-         </tr>
-         <tr>
-            <td><code>durationToStr()</code></td>
-            <td>Formatage d'une durée en jours, heures et minutes.</td>
          </tr>
       </tbody>
    </table>
@@ -1798,6 +1887,7 @@ les ports 8080, 8081, gère l'authentification "basic" HTTP.</p>
 
 <img src="images/NGINX.png" alt="screenshot" width="350" height="200">
 
+<p>Un routage long reste une requête synchrone côté C. Le 20 décembre 2026, un calcul d'environ 67,5 s réussissait en HTTP local mais expirait via Nginx (504 Gateway Timeout). Adapter <code>proxy_read_timeout</code> aux durées de calcul attendues, dans les locations API authentifiée et anonyme si elles utilisent le même backend. Ce délai concerne l'intervalle entre deux lectures du backend ; l'expiration du proxy ne garantit pas l'arrêt du calcul. Le client distingue désormais le 504 d'une erreur JSON et ne relance pas automatiquement le routage. Pour les jobs Grib Get (API 22), conserver le même backend entre start et status.</p>
 <h3> Configuration NGINX</h3>
 
 <p> Edition du fichier de configuration</p>
@@ -1995,7 +2085,7 @@ crontab -l
   <h2>But</h2>
   <p>
     NGINX gère le HTTPS et l’authentification HTTP Basic (via <code>htpasswd</code>), 
-    puis traduit l’utilisateur en un niveau d’accès (<code>0</code>, <code>1</code>, <code>ADMIN</code>) 
+    puis traduit l’utilisateur en un niveau d’accès (<code>0</code>, <code>1</code>, <code>10</code> pour l’administrateur dans cet exemple) 
     qu’il transmet au serveur C dans <code>X-User-Level</code>. 
     Le serveur C applique les droits à partir de ce header.
   </p>
@@ -2017,6 +2107,10 @@ crontab -l
  </pre>
 
   <h2>Commande de test</h2>
+  <p>Pour vérifier uniquement les identifiants, sans lancer un routage :</p>
+  <pre><code>curl -u alice -d "type=0" https://rcube.ddns.net/post-api/</code></pre>
+  <p>Le mot de passe est saisi à l'invite de curl. Lire <code>Authorization-Level</code> dans la réponse JSON : 0 indique un accès invité et non une connexion authentifiée. C'est également le contrôle utilisé par le menu Sign in du client Web depuis le 19 décembre 2026.</p>
+  <p>Pour tester ensuite une requête de routage :</p>
   <pre><code>curl https://rcube.ddns.net/post-api/ -u alice \
   -d "type=1&amp;boat=hoho, 47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=true"
    </code></pre>
@@ -2188,7 +2282,7 @@ chmod +x grb1to2.p
 
 <h3>Enchaînement avec simple packing </h3>
 <p> Le script bash <code> grib1togrib2</code> prend en entrée un fichier saildoc et produit en sortie un fichier lisible
-par la version sans ECCOES de Rcube.</p>
+par la version sans ECCODES de Rcube.</p>
 
 <pre>
 #!/bin/bash

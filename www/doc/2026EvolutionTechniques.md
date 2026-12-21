@@ -2,7 +2,7 @@
 
 **Moteur de routage C · Acquisition GRIB · API HTTP · Client Web · GPS/AIS · Outils Python**
 
-*Version enrichie à partir des échanges de développement retrouvés jusqu'au 18 décembre 2026.*
+*Version enrichie à partir des échanges de développement retrouvés jusqu'au 21 décembre 2026.*
 
 ## 1. Acquisition et gestion des données GRIB
 
@@ -238,6 +238,8 @@ Une correction a notamment été proposée dans `getCoord()` côté C pour recon
 - Choix du coefficient `alphaVR`.
 - Transmission des paramètres au serveur C.
 
+- Depuis le 19 décembre 2026, sélection de la polaire bateau dans le dialogue de lancement VR ; aucune sélection de polaire de vagues en VR (voir section 11.3).
+
 ### 6.2 Proposition automatique de `alphaVR`
 
 Création d'une fonction JavaScript destinée à estimer une valeur de mélange adaptée.
@@ -261,6 +263,8 @@ Fusion des fonctions `bestVmg` et `bestVmgBack`.
 Introduction d'un tableau de meilleures VMG dans la réponse de consultation des polaires. La requête renvoie également le champ `cogRangeReco` depuis la mise à jour de décembre (voir section 8.7).
 
 Objectif : mettre les résultats et recommandations à disposition du client et documenter les caractéristiques de la polaire.
+
+Le 19 décembre 2026, les anciennes fonctions JavaScript `bestVmg()` et `bestVmgBack()` sont supprimées ; le graphe de polaire utilise `bestVmgFine()` et `bestVmgBackFine()`. Les identifiants HTML homonymes sont conservés.
 
 ---
 
@@ -390,8 +394,8 @@ Le serveur n'a plus à calculer simultanément pour plusieurs compétiteurs : le
 - Suppression de `Competitor`, `CompetitorsList`, de la variable globale `competitors`, de `MAX_N_COMPETITORS` et de `route.competitorIndex`.
 - Remplacement du tableau de bateaux de `ClientRequest` par un bateau unique et un indicateur de présence. Le nom du bateau courant est conservé dans `par.boatName`.
 - Le format HTTP existant `boat=nom,latitude,longitude;` et le nom du bateau dans la réponse JSON sont conservés. Une requête contenant plusieurs bateaux est refusée explicitement ; le client effectue autant de requêtes que nécessaire.
-- Dans `Par`, renommage de `opt` en `algo`, cohérent avec le paramètre de l'API. Le mot-clé YAML `ALGO` remplace `OPT`. Le champ historique `opt` dans le JSON de résultat est conservé pour la compatibilité client.
-- Dans le fichier YAML, `BOAT_NAME` et `POR` remplacent la liste `COMPETITORS`. La version de transition livrée sait lire les anciennes listes en ne retenant que le premier bateau ; ne plus utiliser ce format dans les nouvelles configurations. La requête de consultation des paramètres bruts (7) reflète la configuration simplifiée.
+- Dans `Par`, renommage de `opt` en `algo`, cohérent avec le paramètre de l'API. Le mot-clé YAML `ALGO` remplace `OPT`. Le champ historique `opt` dans le JSON de résultat était alors conservé pour la compatibilité client ; le 19 décembre, il est remplacé par `algo` côté serveur et côté client (section 11.3).
+- Dans le fichier YAML, `BOAT_NAME` et `POR` remplacent la liste `COMPETITORS`. La version de transition savait lire les anciennes listes en ne retenant que le premier bateau ; le 20 décembre, cette compatibilité est supprimée (voir section 11.4). La requête de consultation des paramètres bruts (7) reflète la configuration simplifiée.
 - Suppression des champs inutilisés dans `WayPointList`, `SailPoint` et `SailRoute` (distances et statistiques intermédiaires, noms de fichiers dupliqués, etc.).
 - Maintien de `capi.c` et de ses points d'entrée publics, en prévision du portage iOS. Une recompilation des consommateurs C/Swift reste nécessaire à la suite des modifications de structures.
 
@@ -601,6 +605,105 @@ Travaux sur une interface simplifiée de consultation de l'API RCube depuis un n
 
 ---
 
+### 11.3 Consolidation du JavaScript (19 décembre 2026)
+
+À la suite de la stabilisation du moteur C, la séance a porté sur la cohérence du client Web, la simplicité du lancement des routages et la suppression du code devenu obsolète.
+
+#### Lancement et pas temporel
+
+- Valeur par défaut commune : `DEFAULT_TIME_STEP = 1800` secondes (30 minutes), dans les dialogues classiques et VR. Les pas proposés sont 15 min, 30 min, 1 h et 3 h.
+- Une ancienne valeur de 3 h pouvait rester mémorisée dans `localStorage` à la suite du routage préliminaire. Le marqueur `routingTimeStepVersion` permet une migration unique de cette valeur historique vers 30 min ; les choix volontaires ultérieurs de 3 h restent mémorisés.
+- Suppression du routage préliminaire peu coûteux `requestTwo()` et de l'ajustement automatique `adjustIsoStep()`. Un lancement normal pour un seul bateau et un seul départ émet directement une requête avec le pas choisi. Les campagnes multi-départs et multi-bateaux conservent leurs traitements dédiés.
+
+#### Séparation de la consultation et de la configuration des polaires
+
+- Le menu Polar (polaire bateau et polaire de vagues) devient exclusivement un outil de consultation. `choosePolar()` ne modifie plus les paramètres du routage.
+- Route / Launch propose après le choix du bateau les sélecteurs Polar et Wave Polar. Route / Launch VR mode propose seulement Polar ; le mode VR désactive les vagues et les courants et conserve le dernier choix de polaire de vagues pour un prochain routage classique.
+- Les listes sont obtenues par l'API 6 dans `pol/` et `wavepol/`. Les fichiers temporaires ou incomplets (`.tmp`, `.part`) ne sont pas proposés. La disparition d'un fichier précédemment mémorisé impose un choix valide.
+- Les changements sont enregistrés à la confirmation du lancement via `setRoutingPolars()` ; une annulation n'altère pas les sélections et Reset restaure les choix précédemment confirmés. `saveAppState()` mémorise `polarName` et `polWaveName` dans `localStorage`, sans enregistrer les identifiants de connexion, et synchronise les chemins de `routeParam`. Les choix sont conservés après fermeture du navigateur, pour un même profil et une même origine.
+- La barre d'état maintient l'information de polaire de vagues entre deux routages ; lorsque l'effet des vagues est désactivé, elle porte la mention `(off)`.
+
+#### Authentification et état de connexion
+
+- Le menu Sign in indique Guest, le nom de l'utilisateur validé, Checking…, Unknown en cas d'échec de vérification ou Local pour l'API ne mettant pas en œuvre cette authentification HTTP Basic. Local ne dépend pas du mode cartographique.
+- Le dialogue valide les identifiants par une requête `type=0` et la lecture de `Authorization-Level` avant de remplacer les identifiants en mémoire. Un niveau 0 est considéré comme invité ; un niveau positif confirme la connexion. Le retour HTTP seul ne suffit pas à vérifier l'identité.
+- `rcubeAuthHeaders()` encode en UTF-8 (`TextEncoder`) avant Base64. Le wrapper `fetch` demeure limité à l'URL HTTPS de production explicitement configurée ; `credentials: "omit"` et `redirect: "error"` sont appliqués à ces requêtes pour éviter la réutilisation des identifiants gérés par le navigateur et les redirections.
+- Le diagnostic de connexion peut être réalisé avec `curl -u admin -d "type=0" https://rcube.ddns.net/post-api/` (saisie interactive du mot de passe). La difficulté de connexion constatée pendant la séance venait en réalité d'un mot de passe erroné, et non de l'encodage. La correction UTF-8 est néanmoins conservée.
+
+#### Nettoyage du code mort et contrat JSON
+
+Audit statique de 27 scripts applicatifs et quatre pages HTML (hors configuration de déploiement `r3param.js`, bibliothèques et sauvegardes). Les références croisées entre scripts, les gestionnaires HTML et les appels indirects ont été pris en compte.
+
+| Fichier | Suppressions ou simplifications |
+|---|---|
+| `r3.js` | `adjustIsoStep()`, `simplify()`, `findBounds()`, `updateRouteDisplay()` ; globales `MAX_N`, `timeSteps`, `rCubeInfo`, `orthoRoute`, `bounds` |
+| `marks.js` | `oldgetMarks()` |
+| `r3par.js` | `getParam()` |
+| `r3util.js` | `showInitMessage()` |
+| `r3polar.js` | `bestVmg()`, `bestVmgBack()` |
+| `util.js` | `formatPolarName()`, `getLocalUtcOffsetInSeconds()` ; conserve `downloadTextFile()` |
+| `filedump.js` | Suppression de la seconde définition identique de `downloadTextFile()` |
+| `init.js`, `r3routereport.js`, autres fichiers concernés | Suppression des appels commentés et variables locales inutilisées |
+
+Bilan de l'opération de nettoyage : 11 fonctions obsolètes, une définition en double et cinq définitions globales supprimées ; **375 lignes nettes en moins** avant la correction ultérieure de Grib / Check. Pas de refonte de l'architecture ni de changement recherché dans les calculs.
+
+Côté serveur, le champ `opt` de la réponse JSON de routage est renommé en `algo`. Le client est aligné : le footer de `r3routereport.js` utilise désormais `Algo: ${routeData.algo}`. Le paramètre de requête `algo` existait déjà. L'ancien champ n'est plus utilisé dans les sources actives.
+
+#### Contrôle de cohérence des GRIB vent et courant
+
+Le menu Grib / Check pouvait émettre `currentGrib=currentgrib/` sans nom de fichier : `getServerInit()` ne renseigne pas ce nom et la consultation des métadonnées ne configure pas le routage.
+
+`gribCheck()` (`r3grib.js`) utilise les noms disponibles, en privilégiant le courant de la dernière route correspondant au GRIB vent. En l'absence de nom, la requête 8 relit les paramètres du serveur ; si le nom reste indéfini, vide ou égal à `.`, une sélection du fichier manquant est proposée. La requête 14 envoie les deux chemins complets et le footer affiche les fichiers réellement contrôlés. L'annulation d'une sélection nécessaire annule le contrôle. Le choix reste propre au diagnostic et n'impose aucun changement aux routages suivants.
+
+#### Validation et suite
+
+- Vérification syntaxique des scripts et des scripts inline HTML, contrôle des déclarations et références, application du patch et intégrité des archives.
+- Tests simulés de non-régression : migration du pas, persistance, séparation consultation/routage, sélections classiques et VR, états d'authentification ; comparaison du tableau et du graphe du rapport avant/après nettoyage ; huit scénarios pour Grib / Check (dont choix serveur, dernière route, sélection manuelle et annulation).
+- Les corrections Web ont reçu un retour favorable de l'utilisateur. Les tests simulés ne valent pas validation exhaustive en navigation réelle.
+- Mise à jour des références versionnées aux scripts dans les HTML afin de limiter les problèmes de cache. Les sauvegardes, notamment les copies anciennes de `r3param.js`, doivent rester hors de `www`.
+
+À ce stade, privilégier la stabilisation : conserver ces jeux de tests dans le projet et les relancer avant chaque modification. Une validation de bout en bout avec le serveur local et quelques cas représentatifs sera utile ; pas de restructuration JavaScript supplémentaire engagée.
+
+---
+
+### 11.4 Sélection des GRIB et nettoyage des paramètres (20 décembre 2026)
+
+#### Choix de la couverture prévisionnelle
+
+Avec la sélection par modèle, le dernier GRIB disponible peut provenir d'un cycle plus récent mais encore partiellement téléchargé. Cela peut rendre la date de départ incompatible avec le GRIB ou interrompre le calcul avant l'arrivée, alors qu'un cycle antérieur du même modèle couvre davantage de temps.
+
+- Nouveau booléen facultatif `mostComplete` dans `ClientRequest` et dans les requêtes API **1, 2, 5, 16 et 17**, quand `model` est présent sans fichier `grib` explicite.
+- `false` (défaut) conserve la sélection par date de modification avec `mostRecentFile()`.
+- `true` utilise `selectModelGrib()` : maximum de la fin de prévision UTC (cycle + horizon extrait du nom du fichier), à égalité cycle le plus récent. Les noms datés `.grb` / `.grb2` et les fichiers réguliers non vides sont contrôlés. Aucun candidat valide : erreur, sans repli silencieux.
+- Le fichier explicite reste prioritaire hors VR. `MOST_RECENT_GRIB` dans le YAML conserve son rôle d'initialisation ; le nouveau booléen n'est pas un paramètre YAML. Courants, diagnostics, synchronisation et mélange des deux cycles GFS en VR inchangés.
+- `launch.js` et `twa.js` proposent la ligne **GRIB selection: Most recent / Most complete**, juste après Model. Choix commun `routeParam.mostComplete`, mémorisé par `saveAppState()` dans localStorage et restauré au prochain lancement ; Reset revient à Most recent, Cancel ne valide pas les modifications. `buildBodyRequest()` et `buildBodyTwa()` transmettent la valeur (types 1 et 17). `launchVR.js` n'est pas modifié.
+- Pour une consultation ponctuelle (2), les métadonnées (5) et le dump binaire (16), le même paramètre est disponible dans l'API ; les outils de consultation restent indépendants de la préférence de routage.
+- Le choix ne prédit pas la durée du voyage et ne déclenche pas automatiquement un second calcul. Pour une fin de prévision identique (00Z + 384 h et 06Z + 378 h), le cycle 06Z est retenu.
+
+**Validation utilisateur :** sur un long trajet, Most recent (GRIB 168 h) conduit à Destination Unreached ; Most complete (GRIB 384 h) conduit à Destination Reached. Le choix côté serveur remplit ainsi l'objectif recherché. Les tests JavaScript simulés valident le défaut, la transmission de true/false dans la requête 17, Reset, Cancel, la persistance entre deux sessions et l'indépendance vis-à-vis d'un lancement VR antérieur. Les essais de bout en bout TWA avec le serveur et le contrôle visuel dans le navigateur restent à réaliser.
+
+#### Lecture et écriture des paramètres
+
+- Rétablissement de `DESC`, facultatif (champ `Par.description`), dans `readParam()` et `writeParam()`.
+- Dernières branches de compatibilité des anciens paramètres GTK4 retirées, notamment `SHP` et les anciens réglages d'affichage ignorés. `DMS_DISP` est conservé pour le formatage textuel C.
+- Suppression du traitement de l'ancienne liste `COMPETITORS` : utiliser `BOAT_NAME` et `POR`. Les compétiteurs Web restent gérés côté client.
+- Export numérique de `POR`, `PDEST`, `WP` et `FORBID_ZONES` à six décimales, sans caractère degré ; `VR` écrit en entier (0/1). Correction de l'indice de départ de la boucle d'écriture NMEA (0 au lieu de -1).
+- Documentation serveur/client actualisée ; la description complète des paramètres reste à synchroniser avec `docpar.txt` si nécessaire.
+
+---
+
+### 11.5 Corrections de routage, erreurs HTTP et présentation (20–21 décembre 2026)
+
+- **Waypoints :** dans `routingLaunch()` (`engine.c`), la date de départ d'une nouvelle étape cumule les pas complets de la seule étape qui vient de se terminer et son dernier pas fractionnaire : incrément `(nIsoc - nIsocBefore) * par.tStep + lastStepDuration`. L'ancien calcul à partir du total des isochrones pouvait assimiler les pas fractionnaires des étapes précédentes à des pas complets. La correction conserve le fonctionnement de la fin de fenêtre GRIB, sans introduire de nouvelle limite.
+- **Calculs longs :** un routage d'environ 67,5 s réussissait en accès HTTP local mais recevait une erreur 504 via Nginx. Ajustement de `proxy_read_timeout` sur le reverse proxy. Un 504 ne signifie pas que le moteur C s'est arrêté ; ne pas relancer automatiquement la requête.
+- **`handleRequest()` (`r3.js`) :** contrôle de `response.ok` avant le décodage JSON ; messages distinguant notamment 401, 403, 500, 502, 503, 504, échec réseau, JSON invalide, erreur applicative `_Error` et réponse de routage de structure inattendue. Une route calculée mais non aboutie (Destination Unreached) reste un résultat valide et non une erreur technique. Journalisation du statut HTTP et du temps de requête ; en cas de succès, la durée inclut la réception et le décodage du JSON, pas l'affichage.
+- **`requestOne()` / `requestBestTime()` :** retrait du spinner même en cas d'erreur, échec éventuel de la copie dans le presse-papier non bloquant, arrêt des essais successifs à la première erreur technique et conservation des résultats déjà obtenus. Aucun changement de format de l'API.
+- **`r3.css` :** marge intérieure horizontale adaptative (8 à 16 px) et défilement horizontal si besoin dans `.swal2-html-container`, sans modifier les dimensions des dialogues individuellement ; application aux dialogues SweetAlert2 existants.
+
+Le routage long a été confirmé après correction du délai Nginx. Le traitement d'erreurs JS a fait l'objet de tests simulés ; les conditions réseau réelles et le rendu sur différents écrans restent à vérifier.
+
+---
+
 ## 12. Intégration du GPS et de l'AIS
 
 *25–27 novembre 2026.*
@@ -755,7 +858,9 @@ Les tests fonctionnels globaux ont réussi. Les cas HTTP malformés, limites num
 
 ## 12 bis. Synchronisation des GRIB depuis le serveur de référence (4 décembre 2026)
 
-### Objectif et architecture
+### Objectif et architecture initiale
+
+*Cette section décrit la conception du 4 décembre. Pour l'implémentation actuelle des API 21 et 22, voir la section 12 ter.*
 
 Permettre au RCube local, notamment à bord, de récupérer les prévisions déjà acquises sur le serveur de référence plutôt que de reproduire les acquisitions auprès des fournisseurs. Séparation entre le pilotage C, la logique réseau et fichiers en Python et l'interface JavaScript. Le transfert s'effectue directement entre les deux serveurs par HTTPS, sans transit des GRIB par le navigateur.
 
@@ -784,6 +889,97 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 
 ---
 
+## 12 ter. Acquisition directe de GRIB à la demande (21 décembre 2026)
+
+### Distinction des deux services
+
+- **Grib Sync, API 21 (`REQ_SYNC_GRIB`)** : récupération des GRIB déjà présents sur le serveur de référence. L'implémentation C actuelle traite `check` et `start` de manière synchrone avec libcurl ; `status` retourne l'état idle. Le script `r3gribsync.py` reste un outil autonome. La publication C se fait par fichier temporaire et renommage atomique ; ses contrôles ne sont pas ceux du script Python historique. Le client conserve la compatibilité avec l'ancien suivi asynchrone.
+- **Grib Get, API 22 (`REQ_GRIB_GET`)** : acquisition directe auprès des fournisseurs météo, sans attendre le cron ni passer par le serveur de référence. Les deux API restent réservées à l'administrateur.
+
+### Protocole de l'API 22
+
+| Action | Paramètres | Résultat |
+|---|---|---|
+| `check` | `type=22&action=check` | `status=OK`, `availability=estimated`, `flowPointBytes` (taille du point en mémoire), tableau `models` (modèle, cycle UTC estimé, `maxStep`) |
+| `start` | `model=GFS&n=4&waypoints=60,-40;0,5` | Démarrage immédiat, `state=running`, `status=RUNNING`, `jobId`, `requestedHours`, `targetStep`, `lastStep=-1` |
+| `status` | `n=jobId` (facultatif, absent ou 0 : tâche actuelle/dernière) | État `idle`, `running`, `done` ou `error` ; résultat final conservé jusqu'à la tâche suivante ou au redémarrage |
+
+`n` est une durée entière positive (heures depuis le cycle), sauf pour status. Le champ `waypoints` contient exactement deux couples latitude/longitude en degrés décimaux signés : coin nord-ouest puis sud-est. Latitude de −90 à +90, longitude de −180 à +180, nord > sud et est > ouest. Pas de franchissement de l'antiméridien. Les séparateurs virgule et point-virgule sont transmis littéralement.
+
+| Modèle | Horizon maximal théorique | Échéance cible |
+|---|---:|---|
+| GFS | 384 h | 1 h jusqu'à 120 h, puis 3 h |
+| ECMWF | 240 h | 3 h jusqu'à 144 h, puis 6 h |
+| ARPEGE | 102 h | Blocs 24, 48, 72, 102 h |
+| AROME | 48 h | 1 h |
+
+La cible est arrondie vers le premier pas/bloc couvrant la durée souhaitée. `check` estime le cycle à partir des délais configurés et annonce les limites du modèle ; il ne vérifie pas auprès des fournisseurs toutes les échéances déjà publiées. RTOFS (courants) reste réservé à la synchronisation API 21. La réponse actuelle utilise le tableau structuré `models`, et non les anciennes clés textuelles « GFS Run selected », etc.
+
+### Serveur C : exécution et contrôles
+
+- `common.c` valide les paramètres, `r3server.c` transmet la demande à `gribGet()` dans `gribsync.c`. Un thread pthread détaché dispose de ses propres paramètres (cycle et répertoire figés) ; le serveur n'attend pas sa fin. L'état partagé est protégé par mutex.
+- Une seule acquisition GET active **par processus serveur**. Le démarrage d'une synchronisation API 21 est refusé pendant cette acquisition. Les autres requêtes peuvent être traitées ; le routage lui-même reste synchrone. Avec plusieurs backends derrière un proxy, start et status doivent atteindre le même processus ; les verrous et identifiants de job ne sont pas partagés entre processus.
+- libcurl : connexion 15 s, transfert 300 s par requête et contrôle du débit minimal ; initialisation unique pour le module. `grib_copy` et `wgrib2` sont lancés par `posix_spawnp()`, sans shell, pour sélectionner/réduire les champs et la zone.
+- Contrôle structurel des messages GRIB2 (signature, longueurs, fins de messages), fichiers temporaires isolés, vérification de l'assemblage et publication atomique dans `grib/`. Aucun écrasement par GET : un nom identique peut correspondre à une zone différente. Les autres producteurs, notamment le cron, doivent eux aussi publier atomiquement.
+- À la première échéance indisponible ou invalide, conservation du GRIB partiel si un horizon positif utilisable existe : `state=done`, `status=PARTIAL` (sinon erreur, aucun fichier publié). Pour un téléchargement complet, `status=OK`. Le résultat contient `lastStep` réellement obtenu, `fileName`, `fileSize` (octets), `run` et les horizons demandé/cible. Les erreurs utilisent `_Error`.
+- Les fichiers gardent leur nom habituel (modèle, cycle, horizon) et sont utilisables par Most recent / Most complete ; cette sélection ne tient pas compte de la couverture spatiale. Vérifier la zone avant un routage. Après un arrêt brutal, un répertoire temporaire caché peut subsister sans être sélectionné comme GRIB.
+
+### Client Web
+
+`gribsync.js`, fonction `getGrib()` : vérification de la tâche en cours avec status, puis check avant une nouvelle saisie. Choix du modèle, affichage du cycle estimé et de l'horizon maximal, durée initiale de 4 h, quatre bornes géographiques (celles du GRIB courant si valides, sinon 60° N / 40° O / 0° / 5° E). Validation locale et indication de l'arrondi de durée avant start.
+
+Le dialogue estime également la RAM nécessaire au chargement du futur GRIB, en fonction du modèle, du rectangle et de l'horizon cible. Depuis la réduction de `FlowP`, la taille d'un point est fournie par `action=check` (voir section 12 quater).
+
+Suivi de la progression par status toutes les 1,5 s, délai maximal de 15 s par requête. « Continue in background » ferme le suivi sans annuler le téléchargement ; rouvrir GRIB Get dans le même onglet reprend une tâche en cours ou son résultat encore attendu. Pas d'annulation API ni de relance automatique après erreur réseau. Bilan : modèle, cycle, horizon demandé/téléchargé, fichier, taille et avertissement si partiel.
+
+### Validation et limites
+
+Le module et le décodeur ont été contrôlés avec compilation ciblée, transport simulé et tests JavaScript (check/start/status, paramètres invalides, suivi et résultat partiel). L'utilisateur a confirmé le bon fonctionnement après intégration ; deux avertissements de compilation (redéclaration de `environ` et arguments de `posix_spawnp` non compatibles avec les qualificatifs const) ont été corrigés. Les tests ne constituent pas une validation complète ecCodes des champs météorologiques ni une vérification exhaustive des quatre fournisseurs en conditions réelles. Restent notamment les interruptions de connexion et les conflits avec un producteur externe.
+
+---
+
+## 12 quater. Réduction de la mémoire des grilles GRIB (21 décembre 2026)
+
+### Principe et réalisation en deux étapes
+
+Les grilles GRIB régulières sont repérées par les métadonnées de `Zone` (origine, pas et dimensions géographiques, liste des échéances). Les coordonnées de chaque point se déduisent donc de ses indices : il est inutile de les stocker dans chaque cellule météo.
+
+- **Étape 1 — interpolation (`r3grib.c`) :** `findFlow()` détermine directement les indices fractionnaires à partir de la position et de la géométrie de la zone. Les coefficients spatiaux sont communs aux composantes et aux tranches temporelles utilisées. Les bornes, axes réduits à un point et échéances exactes sont traités sans accès hors tableau. Les conventions de longitude, l'interpolation temporelle et le comportement aux limites sont conservés.
+- **Étape 2 — représentation compacte (`r3types.h`) :** suppression des deux flottants `lat` et `lon` de `FlowP`. La structure contient désormais quatre flottants `u, v, w, g`, soit **16 octets au lieu de 24 (−33,33 %)**. Le même format est conservé pour tous les modèles, le courant et l'ancien GRIB vent utilisé en VR. Il n'y a pas de structure différente par modèle.
+- **Lecteurs GRIB :** `readgriballeccodes.c` utilise toujours les coordonnées fournies par ecCodes pour placer les valeurs dans le tableau, sans les mémoriser. `indexOf()` contrôle les indices spatiaux et temporels ; les dimensions et les débordements de calcul d'allocation sont vérifiés. `readgriballwithouteccodes.c` n'effectue plus le préremplissage géographique et conserve sa convention de longitude et sa politique d'allocation.
+- **Diagnostic :** `printGrib()` reconstruit les coordonnées à partir de la zone ; suppression de `consistentGrib()` et du compteur `CheckGrib.outZone`. Les contrôles météorologiques, temporels, dimensionnels et de recouvrement sont conservés. Les contrôles d'indices au chargement ne constituent pas une validation exhaustive de la géométrie de chaque message.
+
+### API, estimations et affichage
+
+- API 5 (métadonnées GRIB) et API 22 (`action=check`) : nouveau champ numérique `"flowPointBytes": 16`, déterminé par `sizeof(FlowP)`. Les nouveaux clients utilisent cette valeur ; repli sur 24 pour un serveur antérieur.
+- Avec ecCodes, l'allocation de la grille reste `sizeof(FlowP) * (nTimeStamp + 1) * nLat * nLon` (une tranche temporelle supplémentaire). Les estimations conservent cette formule ; le lecteur sans ecCodes n'alloue pas cette tranche supplémentaire.
+- API 0 / Help Info : les trois compteurs GRIB vent, ancien vent VR et courant sont calculés à partir de `sizeof(FlowP)`. `Memory usage in bytes` est la mémoire résidente du processus (VmRSS Linux, convertie en octets, entier 64 bits), et non la somme des allocations. Une allocation par `calloc()` peut notamment comprendre des pages non encore résidentes.
+- `r3grib.js` affiche « Server RAM (estimated) » à partir des dimensions réelles des métadonnées. `gribsync.js` estime la RAM avant téléchargement à partir du modèle, des échéances et de la zone (résolution nominale 0,25° pour GFS/ECMWF/ARPEGE, 0,01° pour AROME, avec prise en compte du domaine nominal AROME). Avertissement à partir de 1 Go décimal. Ce sont des estimations de grille en RAM, pas de taille du fichier GRIB ni de mémoire résidente totale.
+- Aucun changement des paramètres de routage, des sorties de route, du mélange VR ou du format binaire de l'API 16 : les composantes exportées restent dans l'ordre `u, v, [g], [w]`, suivant les champs disponibles.
+
+### Validation de l'optimisation
+
+Le benchmark synthétique `benchFlowCompact` a été exécuté avec succès : 600 000 comparaisons sur six configurations de grilles (GFS, AROME, origine décalée, axes et temps dégénérés), écart maximal nul entre les étapes 1 et 2, écart maximal avec la référence mathématique de 3,55 × 10⁻¹⁵. Les tests de longitude, des interfaces vent/VR/courant, des formats API 16 et des diagnostics ont également réussi. Les compilations avec et sans ecCodes, l'interface C `capi` et cppcheck ont été validés par René.
+
+**Routage réel avant/après, sur le même GRIB** `GFS_20261221_12Z_384.grb`, polaire `first260.pol`, algorithme 8, pas 30 min, départ 21 décembre 2026 à 20:50.
+
+| Indicateur | Avant (24 octets) | Après (16 octets) |
+|---|---:|---:|
+| Destination | Atteinte | Atteinte |
+| Durée du voyage | 9 j 14:50:15 | 9 j 14:50:15 |
+| ETA | 31/12/2026 11:40 | 31/12/2026 11:40 |
+| Nombre d'étapes | 463 | 463 |
+| Durée du dernier pas | 00:20:16 | 00:20:16 |
+| Temps de calcul | 40,6845 s | 40,9854 s |
+| GRIB Wind Memory (octets) | 584 040 240 | 389 360 160 |
+| Memory usage / VmRSS (octets) | 751 276 032 | 539 820 032 |
+
+Le résultat de routage affiché est identique. Le gain sur la grille vent est de 194 680 080 octets (−33,33 %), et celui sur la mémoire résidente observée de 211 456 000 octets (−28,15 %). Le temps de routage varie de moins de 1 % sur cet essai, sans gain mesurable établi. Le chargement pourrait bénéficier de la réduction des écritures et du volume mémoire, mais aucun temps de chargement comparatif n'a été mesuré.
+
+**Conclusion :** optimisation validée ; maintien de la structure unique à quatre flottants pour tous les modèles. Pas de nouvelle optimisation mémoire systématique prévue à ce stade. Toute modification de `FlowP` exige une recompilation complète des objets C qui en dépendent, serveur et `capi` compris.
+
+---
+
 ## 13. Synthèse des évolutions par composant
 
 | Composant | Évolutions |
@@ -794,13 +990,19 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 | API `type=4` | Tableau des meilleures VMG et recommandation `cogRangeReco` |
 | `findWindGrib` | Gestion de deux générations GFS et de leur mélange |
 | Serveur C | Nouveaux paramètres, JSON enrichi, contrôles HTTP et autorisations ; un seul bateau traité par requête, listes de compétiteurs C supprimées |
-| `r3util.c` / `common.c` | Confinement des chemins et validation des paramètres |
-| `r3util.js` / `r3param.js` | Authentification centralisée, retrait des identifiants en dur |
+| `r3util.c` / `common.c` | Confinement des chemins et validation des paramètres ; sélection GRIB par fin UTC ; nettoyage des anciens paramètres, DESC et export YAML numérique |
+| `r3util.js` / `r3param.js` | Authentification centralisée, retrait des identifiants en dur ; validation des identifiants via API 0 et indicateur de connexion |
 | `simplemeteo.py` | Consultation météo ponctuelle |
 | `pointsmeteo.py` | Export CSV |
 | Client Web | Compare Wind, consultation météo ponctuelle |
-| Client Web VR | Lancement VR et estimation de `alphaVR` |
-| Polaires | Fusion `bestVmg` / `bestVmgBack` |
+| Client Web VR | Lancement VR, estimation de `alphaVR`, sélection de la seule polaire bateau |
+| `launch.js` / `launchVR.js` / `r3.js` / `r3polar.js` | Pas par défaut 30 min, suppression du routage préliminaire, sélection des polaires indépendante de la consultation et persistance |
+| API types 1, 2, 5, 16, 17 | Sélection facultative du GRIB par modèle selon `mostComplete` |
+| `launch.js` / `twa.js` | Sélecteur Most recent / Most complete commun et persistant (hors VR) |
+| `r3routereport.js` | Champ JSON `algo` à la place de `opt` |
+| `r3grib.js` | Contrôle indépendant des GRIB vent/courant (API 14), résolution des fichiers manquants, estimation de la RAM du GRIB (API 5) |
+| Maintenance JavaScript | Audit et suppression de 375 lignes nettes de code mort et commentaires, tests de non-régression |
+| Polaires | Calcul des meilleures VMG ; côté client, conservation des fonctions `bestVmgFine` / `bestVmgBackFine` |
 | `engine` | Isochrones : génération COG/VMG, secteurs angulaires/bandes, deux amures, critères radial/VMC, pénalités ; identifiants 64 bits, filiation et allocations fiabilisées |
 | `r3par.js` / `r3.js` | Paramètres techniques simplifiés, recommandations selon la polaire, isochrones ordonnées par le serveur |
 | iOS | Travaux de portage C/Swift/JavaScript |
@@ -812,9 +1014,14 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 | `track.c` / `track.h` / API 20 | Enregistrement autonome, CSV, segments, récupération et gestion des traces |
 | `track.js` / `r3.css` | Tableau de bord Track et affichage incrémental des traces |
 | `r3gribsync.py` | Synchronisation HTTPS sélective des GRIB, contrôles et publication atomique |
-| `gribsync.c` / `gribsync.h` / API 21 | Pilotage asynchrone du script Python |
-| `gribsync.js` / `r3param.js` | Menu conditionnel, sélection des modèles et bilan |
-| Documentation technique | Mise à jour serveur/client, création de `Simulation_AIS.md`, nettoyage de `docpar.txt` et bilan final du moteur (section 8.9) |
+| `gribsync.c` / `gribsync.h` / API 21 | Synchronisation HTTPS sélective en C (synchrone), publication atomique |
+| `gribsync.c` / `gribsync.h` / API 22 | Acquisition directe multithread, choix du modèle, de l'horizon et de la zone ; suivi et fichier partiel |
+| `gribsync.js` / `r3param.js` | Grib Sync conditionnel ; Grib Get avec check, saisie géographique, estimation de RAM, suivi de tâche et bilan |
+| `r3types.h` / `r3grib.c` / lecteurs GRIB | Interpolation à partir de la zone, `FlowP` à 16 octets, contrôles d’indices et diagnostics adaptés ; API 5 et 22 : `flowPointBytes` |
+| `r3server.c` | Help Info / API 0 : taille calculée des grilles en mémoire et VmRSS sur 64 bits |
+| `engine.c` / `r3.js` / Nginx | Horodatage des étapes avec waypoints, gestion des erreurs HTTP et délai proxy pour calculs longs |
+| `r3.css` | Marges adaptatives des dialogues SweetAlert2 |
+| Documentation technique | Mise à jour serveur/client, création de `Simulation_AIS.md`, nettoyage de `docpar.txt`, bilan final du moteur (section 8.9) et consolidation JavaScript (section 11.3) |
 
 ---
 
@@ -843,8 +1050,13 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 ### Infrastructure
 
 - Statut définitif du portage iOS.
-- Statut de l'export binaire des grilles GRIB.
-- État des optimisations mémoire pour les très gros GRIB. La durée de vie des tableaux du routage a été corrigée (section 8.9) ; pas de nouvelle optimisation systématique prévue à ce stade.
+- Compléter la validation de l’export binaire des grilles GRIB (API 16), dont le format reste inchangé après l’optimisation de `FlowP`.
+- Optimisations mémoire : durée de vie des tableaux du routage corrigée (section 8.9), réduction de `FlowP` validée (section 12 quater). Le temps de chargement comparatif n’a pas été mesuré ; pas de nouvelle optimisation systématique prévue à ce stade.
+
+### Client Web
+
+- Pérenniser les tests de non-régression JavaScript ; vérifier les parcours de connexion, lancement de routage, persistance et diagnostic GRIB sur un serveur de test.
+- Envisager une restauration plus robuste des clés `localStorage` individuelles en cas de donnée invalide, sans effacer l’ensemble de la configuration.
 
 ### GPS et AIS
 
@@ -873,6 +1085,10 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 | 4 décembre 2026 | Synchronisation GRIB Python, API 21 et client Web sélectif |
 | 15–18 décembre 2026 | Refonte, simplification, campagnes de validation et recommandations du moteur de routage ; abandon de GTK4 et actualisation des docs |
 | 18 décembre 2026 (soirée) | Simplification des structures et gestion d’un seul bateau par requête, paramètres YAML, identifiants 64 bits, correction de la filiation et de la durée de vie des allocations, tests de non-régression et décision de stabilisation |
+| 19 décembre 2026 | Consolidation JavaScript : pas temporel, polaires de routage, authentification, audit de code mort, champ `algo`, contrôle de cohérence GRIB et mise à jour des docs |
+| 20 décembre 2026 | Choix Most recent / Most complete dans l’API et les dialogues Launch et TWA Route ; restauration de DESC, suppression de COMPETITORS et anciens paramètres, corrections de l’export YAML ; correction du temps entre waypoints, délai Nginx et gestion des erreurs HTTP JavaScript |
+| 21 décembre 2026 | API 22 Grib Get, téléchargement direct en thread, vérification des horizons estimés, rectangle, suivi, publication contrôlée ; marges SweetAlert2 |
+| 21 décembre 2026 | Interpolation GRIB par indices ; réduction de FlowP de 24 à 16 octets, estimations mémoire (API 5 et 22), benchmark et routage réel avant/après validés |
 
 *Les périodes historiques 2025 sont conservées pour mémoire, sans les présenter comme des nouveautés 2026. Les développements non confirmés sont signalés comme études ou travaux à vérifier.*
 
@@ -880,4 +1096,4 @@ Tests du script en ligne de commande, téléchargement initial, vérification de
 
 **RCube — Documentation technique évolutive**
 
-*Dernière mise à jour : 18 décembre 2026.*
+*Dernière mise à jour : 21 décembre 2026.*
