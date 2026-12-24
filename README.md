@@ -75,4 +75,3 @@ Each routing request handles one boat. The API also supports weather queries, po
 Developed by René Rigault. Documentation updated December 2026.
 
 Weather routing is a planning aid, and AIS is not an autonomous collision-avoidance system. Check route warnings and navigational constraints before using a calculated route.
-                                                                                                                                                                                       

@@ -130,6 +130,14 @@ async function launchVR() {
 
          <label for="vr-isoStep">Time Step:</label>
          <select id="vr-isoStep">
+            <option value="300"
+               ${current.isoStep === 300 ? "selected" : ""}>
+               5 minutes
+            </option>            
+            <option value="600"
+               ${current.isoStep === 600 ? "selected" : ""}>
+               10 minutes
+            </option>            
             <option value="900"
                ${current.isoStep === 900 ? "selected" : ""}>
                15 minutes

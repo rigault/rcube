@@ -55,6 +55,8 @@ async function launchRouting() {
 
       <label for="swal-isoStep">Time Step:</label>
       <select id="swal-isoStep">
+         <option value="300"${current.isoStep === 300 ? " selected" : ""}>5 minutes</option>         
+         <option value="600"${current.isoStep === 600 ? " selected" : ""}>10 minutes</option> 
          <option value="900"${current.isoStep === 900 ? " selected" : ""}>15 minutes</option>
          <option value="1800"${current.isoStep === 1800 ? " selected" : ""}>30 minutes</option>
          <option value="3600"${current.isoStep === 3600 ? " selected" : ""}>1 hour</option>

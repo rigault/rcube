@@ -26,6 +26,7 @@
    <a href="#chap4">4. Lancement de l'application</a>
    <a href="#chap5">5. API</a>
    <a href="#gribSelection"> &nbsp; Sélection du GRIB par modèle</a>
+    <a href="#seaMask"> &nbsp; Masque terre/mer et zones interdites</a>
    <a href="#routingAlgorithms"> &nbsp; Algorithmes de routage</a>
    <a href="#routingRecommendations"> &nbsp; Paramètres recommandés</a>
    <a href="#routingBibliography"> &nbsp; Bibliographie routage</a>
@@ -137,7 +138,7 @@
 <div class="main">
 
 <h1 id="chap1">1. Introduction</h1>
-<p><em>Documentation du routage et de l’API actualisée le 21 décembre 2026.</em></p>
+<p><em>Documentation du routage et de l’API actualisée le 22 décembre 2026.</em></p>
 
 <p>Le serveur est essentiellement constitué du logiciel <code>r3Server</code> qui gère une API REST pour le calcul de routes.</p>
 <p>Il existe aussi des pages statiques (html, css, js...) utiles à l'application. Le logiciel <code>r3Server</code> est aussi un serveur Web, même si il est
@@ -298,7 +299,7 @@ ou
 
 		<h3>geo</h3>
     <p>Le répertoire geo contient les fichiers géographiques.</p>
-		<p>Le fichier issea.txt permet de savoir si un point de la carte est «en mer» ou «à terre».</p>
+		<p>Les fichiers <code>issea.txt</code> (6′), <code>issea1min.txt</code> (1′) et <code>issea30sec.txt</code> (30″) fournissent le masque terre/mer. La résolution est détectée automatiquement au chargement ; voir <a href="#seaMask">la représentation du bitmap et les zones interdites</a>.</p>
 		<p>Le fichier portprinc.csv donne la latitude et la longitude des ports principaux pour retrouver les marées du SHOM.</p>
 
 		<h3>grib</h3>
@@ -476,7 +477,7 @@ ou
             <td>waypoints</td><td>Liste de couples lat, lon;</td><td>Waypoints de route (1), ou rectangle : coin nord-ouest puis sud-est (22).</td><td>Pour requêtes 1 et 22 (start)</td><td>Pas de défaut. Champ obligatoire pour ces usages.</td>
          </tr>
          <tr>
-            <td>timeStep</td><td>Entier (secondes)</td><td>Intervalle entre isochrones ou échantillons ; pour le routage, au moins 900 s et strictement supérieur à la pénalité maximale de manœuvre.</td><td>Pour requête 1, 2, 17</td><td>3600</td> 
+            <td>timeStep</td><td>Entier (secondes)</td><td>Intervalle entre isochrones ou échantillons ; pour le routage, au moins 300 s et strictement supérieur à la pénalité maximale de manœuvre.</td><td>Pour requête 1, 2, 17</td><td>3600</td> 
          </tr>
          <tr>
             <td>epochStart</td><td>Entier (secondes)</td><td>Date de départ en temps Epoch Unix.</td><td>Pour requête 1, 2, 17</td><td>Pour 1 et 17 : heure actuelle si non renseigné (voir code de traitement). Pour 2 : début du GRIB si valeur nulle ou absente ; heure actuelle si négative.</td>
@@ -660,6 +661,13 @@ curl https://rcube.ddns.net/post-api/ -d "type=0"
 
 <p>Les trois champs <code>Memory for Grib Wind</code>, <code>Memory for GribVrOld</code> et <code>Memory for Grib Current</code> donnent la taille calculée des tableaux météo en octets, en fonction de <code>sizeof(FlowP)</code> (16 octets depuis le 21 décembre 2026). <code>Memory usage in bytes</code> correspond à VmRSS, la mémoire résidente du processus Linux, convertie en octets (entier 64 bits). Elle n'est pas nécessairement supérieure à la taille allouée des grilles, notamment parce que des pages réservées par <code>calloc()</code> peuvent ne pas être résidentes. Voir <a href="#flowpMemory">la représentation mémoire des grilles</a>. Les chiffres de l'exemple ci-dessus sont antérieurs à cette optimisation.</p>
 
+<p>Depuis le 22 décembre, les réponses type 0 du serveur et de <code>capi</code> comportent aussi deux champs numériques (extrait de la réponse à 30″) :</p>
+<pre>{
+  "Sea mask resolution (arcmin)": 0.5,
+  "Sea mask bitmap bytes": 116648101
+}</pre>
+<p>La résolution vaut 6, 1 ou 0.5 (0 sans masque). Le nombre d’octets décrit le bitmap seul, pas le fichier ASCII ni la mémoire totale du processus.</p>
+
 <h4>Requête de routage pour un seul bateau type=1</h4>
 <p>Lance un routage pour un seul bateau. La comparaison de plusieurs compétiteurs est gérée par le client Web, qui envoie une requête indépendante pour chaque bateau. En mode classique, <code>model=GFS&amp;mostComplete=true</code> demande le GRIB GFS dont la fin de prévision est la plus lointaine (voir <a href="#gribSelection">sélection du GRIB</a>).</p>
 
@@ -789,6 +797,35 @@ curl https://rcube.ddns.net/post-api/ -d "type=0"
       </tbody>
    </table>
 
+<h4 id="seaMask">Masque terre/mer et zones interdites (22 décembre 2026)</h4>
+<p><code>ISSEA</code> dans <code>routing.yaml</code> désigne un fichier texte composé uniquement de caractères ASCII 0/1 (retour LF final facultatif). Les valeurs sont rangées du nord au sud, et d’ouest en est à chaque ligne, de (90, −180) à (−90, +180), bornes incluses. <code>readIsSea()</code> dans <code>r3util.c</code> détecte la résolution par la taille du fichier, valide son contenu et crée une allocation unique <code>SeaMask</code> (résolution, dimensions, compteurs, tableau flexible <code>uint8_t bits[]</code>). Un bit à 1 signifie mer autorisée ; 0 signifie terre ou zone interdite.</p>
+<table>
+<thead><tr><th>Résolution</th><th>Fichier</th><th>Points/degré</th><th>Grille lon × lat</th><th>Points</th><th>Octets bitmap</th></tr></thead>
+<tbody>
+<tr><td>6′</td><td>issea.txt</td><td>10</td><td>3601 × 1801</td><td>6485401</td><td>810676</td></tr>
+<tr><td>1′</td><td>issea1min.txt</td><td>60</td><td>21601 × 10801</td><td>233312401</td><td>29164051</td></tr>
+<tr><td>30″ (0,5′)</td><td>issea30sec.txt</td><td>120</td><td>43201 × 21601</td><td>933184801</td><td>116648101</td></tr>
+</tbody>
+</table>
+<p>Dans <code>inline.h</code>, pour r points/degré et des coordonnées dans le domaine, la formule de <code>isSea()</code> est :</p>
+<pre>nLon = 360 * r + 1;
+nLat = 180 * r + 1;
+nPoints = (size_t)nLon * nLat;
+nBytes = (nPoints + 7) / 8;
+x = round(lon * r + 180 * r);
+y = round(-lat * r + 90 * r);
+k = (size_t)y * nLon + x;
+sea = (bits[k &gt;&gt; 3] &amp; (1u &lt;&lt; (k &amp; 7))) != 0;</pre>
+<p><code>isSeaTolerant()</code> teste le OU des quatre voisins floor/ceil. Si le masque vaut NULL, les fonctions renvoient true comme auparavant. Les indices ne sont pas bornés par ces fonctions ; des coordonnées valides sont requises. Avec <code>forbid=true</code>, les points candidats sont filtrés dans <code>buildNextIsochrone()</code> ; <code>forbid=false</code> désactive ce filtrage, mais le contrôle de route final reste effectué.</p>
+<p>Le masque 1′ est généré depuis ETOPO1 Ice grid-registered. Celui à 30″ vient de <a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model">NOAA ETOPO 2022</a>, Ice Surface GeoTIFF (43200 × 21600 pixels centrés, origine −180,90, Float32, NoData −99999). <code>geo/makeIsSea30sec.py</code> lit en blocs de 256 lignes, interpole les quatre altitudes aux nœuds, attribue 1 aux valeurs négatives valides, duplique le méridien ±180°, traite les pôles de façon conservatrice et écrit via un .part. Le fichier final avec LF fait exactement 933184802 octets. L’altitude négative est une approximation terre/mer et non une profondeur navigable.</p>
+<h5>Rasterisation des polygones interdits</h5>
+<p><code>updateIsSeaWithForbiddenAreas()</code> parcourt désormais chaque polygone et uniquement son rectangle englobant, avec arrondi extérieur, marge d’un point et bornes limitées à la grille. Pour chaque bit encore à 1, il conserve le test <code>isInPolygon()</code> (ray casting) et applique <code>clearBit()</code> si le point est dedans. Les coordonnées sont reconstruites par <code>lat = 90.0 - (double)y/r</code> et <code>lon = (double)x/r - 180.0</code>. Les recouvrements sont cumulatifs. Le changement ne normalise pas les polygones traversant l’antiméridien : le comportement antérieur est conservé. Aucun bitmap supplémentaire et aucun parcours de polygones dans le moteur.</p>
+<p>Sur le Beelink avec le même GRIB GFS 18Z 276 h, Ultim_BP_XI et les 20 zones de <code>VR/restrictedZones_Ultim.json</code>, le temps total de démarrage est passé de <strong>109,44 à 6,14 s</strong> (×17,8 ; −94,4 %). VmRSS après type 0 : 455864320 puis 455921664 octets. Les tests synthétiques ont comparé bit à bit l’ancien et le nouveau parcours ; l’équivalence sur les zones VR réelles reste à vérifier.</p>
+<h5>Validation et limites</h5>
+<p><code>bench/testIsSeaBitmap.c</code> vérifie tous les bits des trois fichiers, les coordonnées et une zone interdite. <code>bench/benchmarkIsSea.sh</code> fixe le GRIB GFS_20261222_06Z_384.grb2, le départ à 06:00 UTC (1797919200), la polaire first260.pol, trois parcours et les algos 1/8, forbid false/true. Sur Zenbook, les 60 calculs cumulés passent de 683,88 s (octets 6′) à 663,27 s (bitmap 1′) puis 690,76 s (30″). Sur Beelink, 808,09 s (octets) contre 809,68 s (1′) ; la campagne 30″ n’y a pas été exécutée. Le changement de source et les variations de charge empêchent d’isoler exactement le coût de la résolution.</p>
+<p><code>bench/benchmarkTimeStep.sh</code> compare 5, 10 et 15 min sur Coastal (47.12,-2.50 à 47.42,-3.30). Avec forbid=true, les deux algorithmes n’émettent plus d’alerte à 1′ pour 5/10 min et à 30″ pour les trois pas testés. À 30″, algo 8 et 15 min : calcul médian 5,79 s, navigation 11 h 21 min 41 s, distance 59,18 NM.</p>
+<p>Le contrôle final <code>checkRoute()</code> utilise <code>segmentOverSea()</code> (points intermédiaires échantillonnés à 1 NM). Il peut signaler un segment terrestre ou interdit même quand ses extrémités sont en mer ; il ne contrôle pas exhaustivement toutes les cellules. La détection des segments dans la génération des isochrones n’a pas été modifiée. Une route sans avertissement ne garantit pas la navigabilité (obstacles sous la résolution, tirant d’eau, marées et cartes marines).</p>
+
 <h4 id="routingAlgorithms">Algorithmes de routage par isochrones</h4>
 <p><code>algo</code> se traduit dans le moteur par <code>par.algo</code> (paramètre <code>ALGO</code> du fichier de configuration). Les identifiants 5 et 6 (anciens modes hybrides) ne sont plus pris en charge ; ils ne sont pas réattribués.</p>
 <table>
@@ -818,7 +855,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=0"
 <p>Depuis le 20 décembre 2026, <code>routingLaunch()</code> cumule, pour chaque waypoint, la durée réelle de l'étape achevée : <code>wayPointStartTime += (nIsoc - nIsocBefore) * par.tStep + lastStepDuration</code>. <code>nIsocBefore</code> est enregistré au début de l'étape. On évite ainsi de compter les derniers pas fractionnaires des étapes précédentes comme des pas complets. La gestion de fin de fenêtre GRIB n'est pas modifiée par ce correctif.</p>
 <h5>Arrivée et pénalités de manœuvre</h5>
 <p>Les pénalités de virement, d'empannage et de changement de voile sont calculées par <code>maneuverPenalty()</code>. Pour les pas réguliers, le temps de déplacement propulsé est réduit de la pénalité. Pour le dernier pas, <code>simpleGoalP()</code> inclut la pénalité dans la durée nécessaire pour rejoindre directement le but ; <code>simpleGoal()</code> retient le point réel d'isochrone qui permet de l'atteindre le plus rapidement dans le pas imparti. Le courant n'est pas intégré au modèle de ce dernier pas.</p>
-<p>Le moteur exige un pas d'au moins 900 s. Pour une requête de routage, le serveur impose également :</p>
+<p>Depuis le 22 décembre 2026, le moteur exige un pas d’au moins 300 s (5 min). Le pas de consultation météo (type 2) est indépendant. Pour une requête de routage, le serveur impose également :</p>
 <pre>timeStep &gt; max(penalty0, penalty1) + penalty2</pre>
 <p>Les pénalités doivent être positives ou nulles. En cas d'incohérence, le serveur renvoie une erreur JSON (<code>_Error</code>), par exemple :</p>
 <pre>{"_Error":"Time step (1800 s) must be greater than maximum maneuver penalty (1800 s)"}</pre>
@@ -841,14 +878,14 @@ curl https://rcube.ddns.net/post-api/ -d "type=0"
    <thead><tr><th>Paramètre</th><th>Recommandation</th></tr></thead>
    <tbody>
       <tr><td>algo</td><td>8 ; comparer notamment avec 2 ou 7 si nécessaire.</td></tr>
-      <tr><td>timeStep</td><td>1800 s (30 min) ; tester 900 s pour une vérification plus fine.</td></tr>
+      <tr><td>timeStep</td><td>1800 s (30 min) ; tester 900, 600 ou 300 s pour affiner les essais côtiers.</td></tr>
       <tr><td>nSectors</td><td>3600 ; 1800 pour réduire le coût, 7200 pour vérifier la convergence.</td></tr>
       <tr><td>cogStep</td><td>1°.</td></tr>
       <tr><td>cogRange</td><td>Valeur <code>cogRangeReco</code> fournie par <a href="#polarAPI">la requête 4</a>.</td></tr>
    </tbody>
 </table>
-<p>Depuis le 19 décembre 2026, les dialogues de lancement du client Web proposent par défaut un pas de 1800 s et transmettent explicitement le pas choisi, sans routage préliminaire automatique. Ce réglage client est distinct des valeurs par défaut de l’API et de <code>T_STEP</code> exprimé en heures dans le fichier YAML.</p>
-<p>Ces choix sont issus des campagnes synthétiques F et des tests G sur GRIB réels. Sur G1 (Class40, GFS du 17/12/2026, 30 min, 3600 classes, cogRange 140°), l'algo 2 donne 200667 s de navigation en 28,56 s de calcul et l'algo 8 donne 200547 s en 8,99 s ; à 7200 bandes, l'algo 8 donne 200474 s en 18,70 s. Ce sont des mesures d'un cas, pas une garantie générale de vitesse ou de qualité. Les pas de 3 h ne sont pas retenus comme référence : une durée plus courte à pas plus grossier ne prouve pas une meilleure route. Les modes VMG limitent le domaine de recherche et sont à employer avec prudence.</p>
+<p>Depuis le 19 décembre 2026, les dialogues de lancement du client Web proposent par défaut un pas de 1800 s (choix 5 et 10 min ajoutés le 22 décembre) et transmettent explicitement le pas choisi, sans routage préliminaire automatique. Ce réglage client est distinct des valeurs par défaut de l’API et de <code>T_STEP</code> exprimé en heures dans le fichier YAML.</p>
+<p>Le plafond <code>MAX_N_ISOC</code> passe de 1540 à 4620 ; sur 384 h, la réservation maximale de <code>isocArray</code> passe d’environ 1,24 à 3,73 Go (mémoire virtuelle, non VmRSS). Ces choix sont issus des campagnes synthétiques F et des tests G sur GRIB réels. Sur G1 (Class40, GFS du 17/12/2026, 30 min, 3600 classes, cogRange 140°), l'algo 2 donne 200667 s de navigation en 28,56 s de calcul et l'algo 8 donne 200547 s en 8,99 s ; à 7200 bandes, l'algo 8 donne 200474 s en 18,70 s. Ce sont des mesures d'un cas, pas une garantie générale de vitesse ou de qualité. Les pas de 3 h ne sont pas retenus comme référence : une durée plus courte à pas plus grossier ne prouve pas une meilleure route. Les modes VMG limitent le domaine de recherche et sont à employer avec prudence.</p>
 <p>Le routage par isochrones avec élagage est une méthode approchée. Les vérifications de convergence et les comparaisons d'algorithmes restent utiles ; la qualité dépend également de la polaire, des données météo et des contraintes.</p>
 <h5 id="routingBibliography">Références bibliographiques</h5>
 <ol>
@@ -1370,6 +1407,7 @@ TRACK_INTERVAL: 10</pre>
    <p>Valeurs par défaut : track/ sous le répertoire de travail et intervalle de 10 secondes. TRACK_INTERVAL doit être compris entre 1 et 3600 secondes. Le répertoire de stockage est créé à l’initialisation si son répertoire parent existe.</p>
    <h3>Paramètres du moteur de routage</h3>
 <p>Les noms de paramètres correspondants sont <code>ALGO</code>, <code>T_STEP</code> (heures, à distinguer du <code>timeStep</code> de l’API en secondes), <code>RANGE_COG</code>, <code>COG_STEP</code>, <code>N_SECTORS</code> et <code>PENALTY0/1/2</code> (secondes). Voir les <a href="#routingRecommendations">recommandations</a>. Les anciens réglages d’affichage GTK4 ont été retirés ; le formatage des coordonnées textuelles utilisé par le C (<code>DMS_DISP</code>) est conservé. Le dump brut (API 7) écrit <code>POR</code>, <code>PDEST</code>, <code>WP</code> et <code>FORBID_ZONES</code> en degrés décimaux numériques à six décimales, sans symbole degré, indépendamment de ce réglage ; <code>VR</code> est écrit comme entier 0 ou 1. La liste <code>NMEA</code> est écrite à partir de l’indice 0. <code>MOST_RECENT_GRIB</code> conserve son rôle lors de l’initialisation du serveur ; <code>mostComplete</code> ne constitue pas un nouveau paramètre YAML.</p>
+<p><code>ISSEA: geo/issea30sec.txt</code> sélectionne le masque à 30″ ; les deux anciens fichiers restent utilisables. <code>FORBID_ZONE_FILE</code> permet de charger un fichier de zones. Voir <a href="#seaMask">masque terre/mer</a>.</p>
 <p>Informations sur les paramètres&nbsp;: <a href="docpar.txt">docpar.txt</a></p>
 
    <p>Exemple de fichier par&nbsp;: <a href="routing.yaml">routing.yaml</a></p>
@@ -1485,7 +1523,8 @@ TRACK_INTERVAL: 10</pre>
 
 		<p>Les <code>#define</code> sont en majuscules avec _ comme séparateur</p>
 <pre>		
-<code>#define MAX_N_ISOC            (384 + 1) * 4</code>
+<code>#define MIN_ROUTING_STEP_S  300
+#define MAX_N_ISOC          ((384 + 1) * 3600 / MIN_ROUTING_STEP_S)</code>
 </pre>
 
 		<p>Les noms des variables et fonction sont en minuscules, en utilisant la notation camel.</p>

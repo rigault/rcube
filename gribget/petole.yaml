@@ -1,0 +1,27 @@
+# Synthetic GRIB - Low wind area
+---
+stepHours: 3
+dataDate: 20261213
+dataTime: 0
+
+areas:
+  # General area: north wind 15 knots
+  - name: 0
+    latFirst: 38
+    latLast: 22
+    lonFirst: -39
+    lonLast: -19
+    # t, twd, tws, w
+    winds:
+      - [0, 0, 15, 0]
+      - [384, 0, 15, 0]
+
+  # Low wind area: north wind 2 knots
+  - name: 1
+    latFirst: 32
+    latLast: 28
+    lonFirst: -31
+    lonLast: -27
+    winds:
+      - [0, 0, 2, 0]
+      - [384, 0, 2, 0]

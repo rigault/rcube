@@ -1,0 +1,14 @@
+#!/bin/bash
+curl https://rcube.ddns.net/post-api/ -d "type=1&boat=banane, 41.244772222222224, -16.787108333333336;
+&waypoints=43.068888,-40.957031;43.707594,-56.953125
+&timeStep=1800
+&polar=pol/class40VR.csv
+&wavePolar=wavepol/polwave.csv
+&forbid=true&isoc=false&isodesc=true&withWaves=false&withCurrent=false
+&timeWindow=0&timeInterval=0&xWind=1&maxWind=100
+&penalty0=180&penalty1=180&penalty2=180&motorSpeed=0&threshold=0
+&dayEfficiency=1&nightEfficiency=1
+&cogStep=5&cogRange=90
+&jFactor=0&kFactor=1&nSectors=720
+&constWindTws=0&constWindTwd=0&constWave=0&constCurrentS=0&constCurrentD=0"
+

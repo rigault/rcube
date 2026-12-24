@@ -29,7 +29,7 @@ extern PolMat wavePolMat;
 /*! parameters desciption */
 extern Par par;
 
-extern char *tIsSea;                   // array of byte. 0 if earth, 1 if sea
+extern SeaMask *tIsSea;                // sea mask and its dimensions
 
 
 /*! functions defined in r3util.c */
@@ -56,7 +56,7 @@ extern char   *gribDateTimeToStr (long date, long time, char *str, size_t len);
 extern char   *newDate (long intDate, double myTime, char *res, size_t maxLen);
 extern bool   readParam (const char *fileName);
 extern bool   writeParam (const char *fileName, bool header, bool password, bool yaml);
-extern char   *readIsSea (const char *fileName);
+extern SeaMask *readIsSea (const char *fileName);
 extern void   updateIsSeaWithForbiddenAreas (void);
 extern bool   hasSlash (const char *name);
 extern bool   mostRecentFile (const char *directory, const char *pattern0, const char *pattern1, char *name, size_t maxLen);

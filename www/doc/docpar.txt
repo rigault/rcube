@@ -1,5 +1,6 @@
 Name              Comment
-WD:               Working directory. Keep this as the first parameter; relative file paths are resolved from it.
+DESC:             Optional single-line description of the parameter file (up to 1023 bytes; omit #, which starts a comment).
+WD:               Working directory. Place before parameters that use relative file paths; DESC may precede WD.
 AUTHENT:          Enable server authentication: 1 = enabled, 0 = disabled (default).
 WEB:              Web document directory.
 LOG:              Server request log file (logRequest).
@@ -11,8 +12,8 @@ BOAT_NAME:        Name of the single boat (default: noname; maximum 63 character
 POR:              Point of origin: [latitude, longitude].
 PDEST:            Point of destination: [latitude, longitude].
 WP:               Optional waypoint list. One entry per line: - [latitude, longitude] (maximum 10).
-CGRIB:            Wind GRIB file name.
-MOST_RECENT_GRIB: 1 = select the most recent wind GRIB instead of CGRIB; 0 = use CGRIB.
+CGRIB:            Wind GRIB file name for initialization when MOST_RECENT_GRIB = 0 and VR = 0.
+MOST_RECENT_GRIB: At initialization outside VR mode: 1 = select the most recently modified wind GRIB instead of CGRIB; 0 = use CGRIB (default). Independent of HTTP API model and mostComplete.
 CURRENT_GRIB:     Current GRIB file name.
 POLAR:            Boat polar file name (single polar or multi-sail JSON polar).
 WAVE_POL:         Wave polar file name.
@@ -20,12 +21,12 @@ ISSEA:            Sea/land mask file name.
 TIDES:            CSV file of ports with coordinates for tides (France only).
 MARKS:            Virtual Regatta marks CSV file name.
 FORBID_ZONE_FILE: GeoJSON file of restricted areas.
-FORBID_ZONES:     List of forbidden polygons. One per line: - [[lat0, lon0], [lat1, lon1], ..., [latN, lonN]].
+FORBID_ZONES:     List of forbidden polygons (maximum 32). One per line: - [[lat0, lon0], [lat1, lon1], ..., [latN, lonN]].
 VR:               Virtual Regatta mode: 0 = disabled, 1 = enabled.
 VR_ALPHA:         Weight of the most recent of two successive GFS forecasts (0 to 1).
 VR_STAMINA:       Initial Virtual Regatta stamina (0 to 100; default: 100).
 START_TIME:       Start time in hours after the beginning of the GRIB forecast.
-T_STEP:           Time step between isochrones, in hours (e.g. 0.5 = 30 minutes).
+T_STEP:           Time step between isochrones, in hours (default: 1.0; e.g. 0.5 = 30 minutes).
 ALGO:             Routing algorithm: 1, 2, 3, 4, 7 or 8. Odd = radial distance; even = VMC.
 N_SECTORS:        Number of angular sectors or parallel bands (1 to 7200).
 RANGE_COG:        Heading search half-range in degrees on either side of the direct heading (1 to 180).
@@ -46,7 +47,7 @@ CONST_WIND_TWS:   Constant true wind speed in knots; positive = override the win
 CONST_WIND_TWD:   Constant true wind direction in degrees (used with CONST_WIND_TWS > 0; 0 = north).
 CONST_CURRENT_S:  Constant current speed in knots; positive = override current GRIB, zero = use GRIB. Requires WITH_CURRENT.
 CONST_CURRENT_D:  Constant current direction in degrees (used with CONST_CURRENT_S > 0).
-DMS_DISP:         Coordinate format for C text output: 0 = signed decimal degrees, 1 = degrees with hemisphere, 2 = degrees and decimal minutes, 3 = degrees, minutes and seconds.
+DMS_DISP:         Coordinate format for C text output: 0 = signed decimal degrees (default), 1 = degrees with hemisphere, 2 = degrees and decimal minutes, 3 = degrees, minutes and seconds. Does not affect numeric coordinates exported by writeParam().
 SMTP_SERVER:      SMTP server URL (e.g. smtps://smtp.example.org).
 SMTP_USER_NAME:   SMTP user name.
 SMTP_TO:          Destination email address used by r3server.
@@ -70,7 +71,10 @@ Routing algorithms:
   Algorithms 5 and 6 have been removed.
 
 Notes:
-  - The parameter file uses a simple YAML-compatible syntax; it is not a general YAML parser.
+  - The parameter file uses a simple YAML-compatible syntax.
   - Use 0 and 1 for boolean parameters. Use unquoted values and decimal points.
+  - Use numeric decimal degrees for POR, PDEST, WP and FORBID_ZONES. writeParam() exports
+    them with six decimal places and no degree symbol, regardless of DMS_DISP.
+  - VR is exported as an integer (0 or 1).
   - T_STEP is in hours here, whereas the HTTP API timeStep is in seconds.
   - 3600 * T_STEP must be strictly greater than max(PENALTY0, PENALTY1) + PENALTY2.

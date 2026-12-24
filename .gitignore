@@ -1,0 +1,110 @@
+
+# ==================================================
+# RCube - GitHub repository
+# Whitelist policy: ignore everything by default
+# ==================================================
+
+/*
+
+# Root files
+!/.gitignore
+!/README.md
+!/gitupdate
+
+# C sources and compilation scripts
+# No subdirectories
+!/csources/
+!/csources/*
+/csources/*/
+
+# GRIB utilities and scripts
+# No subdirectories
+!/gribget/
+!/gribget/*
+/gribget/*/
+
+# Parameters
+!/par/
+!/par/*
+/par/*/
+
+# Tests
+# No subdirectories
+!/test/
+!/test/*
+/test/*/
+
+# Web client
+!/www/
+/www/*
+!/www/*.html
+!/www/*.ico
+
+# CSS
+!/www/css/
+!/www/css/**
+
+# JavaScript
+# No subdirectories
+!/www/js/
+!/www/js/*
+/www/js/*/
+/www/js/r3param.js
+
+# Documentation
+# No subdirectories
+!/www/doc/
+/www/doc/*
+!/www/doc/*.html
+!/www/doc/*.md
+!/www/doc/*.yaml
+!/www/doc/*.txt
+/www/doc/*/
+# Documentation stylesheet
+!/www/doc/r3help.css
+# Web dependencies
+!/www/package.json
+!/www/package-lock.json
+
+# ==================================================
+# Generated and temporary files
+# ==================================================
+
+*.o
+*.out
+*.so
+*.a
+*.log
+*.tmp
+*.save
+*.old
+*.bak
+*.grb
+*.grb2
+*.grib
+*.grib2
+*~
+
+node_modules/
+.cache/
+__pycache__/
+
+# Compiled executables
+/csources/test
+/gribget/compare
+/gribget/cut
+/gribget/mkgrib
+/gribget/r3gribget
+/gribget/r3gribget_auto
+
+# Generated documentation and compilation database
+/csources/doxrcube
+/csources/compile_commands.json
+
+# Confidential files
+.env
+.env.*
+*.pem
+*.key
+
+

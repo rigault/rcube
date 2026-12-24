@@ -6,6 +6,7 @@
 //#include <sys/_types/_time_t.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 #include <time.h>
 
 #define MAX_SIZE_RESOURCE_NAME 256              // Max size polar or grib name
@@ -25,7 +26,6 @@
 #define MAX_LAT               80.0              // Maximum latitude for getCoord
 #define MIN_LON               (-180.0)          // Minimum longitude for getCoord
 #define MAX_LON               360.0             // Maximum longitude for getCoord
-#define MIN_SPEED_FOR_TARGET  5                 // knots. Difficult to explain. See engine.c, optimize()..
 #define MISSING               (0.001)           // for grib file missing values
 //#define MISSING               (-999999)       // for grib file missing values
 #define MS_TO_KN              (3600.0/1852.0)   // conversion meter/second to knots
@@ -34,7 +34,24 @@
 #define EARTH_RADIUS          3440.065          // Earth's radius in nautical miles
 #define RAD_TO_DEG            (180.0/M_PI)      // conversion radius to degree
 #define DEG_TO_RAD            (M_PI/180.0)      // conversion degree to radius
-#define SIZE_T_IS_SEA         (3601 * 1801)     // size of size is sea 
+/* Supported sea mask resolutions (points per degree). */
+#define IS_SEA_RES_6MIN       10
+#define IS_SEA_RES_1MIN       60
+#define IS_SEA_RES_30SEC     120
+#define IS_SEA_NLON(r)        (360 * (r) + 1)
+#define IS_SEA_NLAT(r)        (180 * (r) + 1)
+#define IS_SEA_NPOINTS(r)     ((size_t) IS_SEA_NLON(r) * IS_SEA_NLAT(r))
+#define IS_SEA_NBYTES(n)      (((n) + 7) / 8)
+
+/*! Sea mask: dimensions and bitmap in a single allocation. */
+typedef struct {
+   int resolution;                        // points per degree
+   int nLon;
+   int nLat;
+   size_t nPoints;
+   size_t nBytes;
+   uint8_t bits[];                        // bit 1 = sea, bit 0 = land/forbidden
+} SeaMask;
 #define MAX_N_WAY_POINT       10                // Max number of Way Points
 #define MAX_N_CMD             10
 #define PROG_NAME             "RCube"         
@@ -52,9 +69,10 @@
 
 #define MAX_COG_CAPS       (2 * MAX_COG_RANGE / MIN_COG_STEP + 1)
 
-#define MAX_SIZE_ISOC_OPT  (2 * MAX_N_SECTORS + 1)                               // Max size of stored isochrone   
-#define MAX_SIZE_ISOC      (MAX_COG_CAPS * MAX_SIZE_ISOC_OPT)   // Max number of candidate points
-#define MAX_N_ISOC            (384 + 1) * 4     // Max Hours in 16 days * 4 times per hours Max (tSep = 15 mn) required for STATIC way
+#define MAX_SIZE_ISOC_OPT  (2 * MAX_N_SECTORS + 1)                  // Max size of stored isochrone   
+#define MAX_SIZE_ISOC      (MAX_COG_CAPS * MAX_SIZE_ISOC_OPT)       // Max number of candidate points
+#define MIN_ROUTING_STEP_S 300                                      // 5 minutes
+#define MAX_N_ISOC         ((384 + 1) * 3600 / MIN_ROUTING_STEP_S)  // Max Hours in 16 days * 4 times per hours Max (tSep = 15 mn) required for STATIC way
 #define MAX_N_POL_MAT_COLS    128               // Max number of column in polar
 #define MAX_N_POL_MAT_LINES   128               // Max number of lines in polar
 #define MAX_SIZE_JSON_HEADER  10000             // Max size json header when reading polar json

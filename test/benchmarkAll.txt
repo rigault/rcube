@@ -1,0 +1,270 @@
+
+=== TimeStep: 15 min - Sectors: 180 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     5d 00:21:16            607.53       true       0.6212       0.00
+2     5d 00:11:52            604.95       true       0.6601       0.00
+3     5d 13:52:19            592.08       true       0.5508       0.00
+4     5d 17:34:43            601.93       true       0.3966       0.00
+5     4d 23:15:16            603.52       true       3.5538       0.00
+6     4d 23:46:17            604.72       true       3.6599       0.00
+
+=== TimeStep: 15 min - Sectors: 360 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 23:47:52            602.33       true       1.1301       0.00
+2     4d 22:10:18            601.81       true       0.9673       0.00
+3     5d 13:48:55            592.53       true       1.0695       0.00
+4     5d 14:17:32            590.01       true       0.7893       0.00
+5     4d 22:47:37            601.67       true       7.0107       0.00
+6     4d 23:30:21            605.85       true       7.5257       0.00
+
+=== TimeStep: 15 min - Sectors: 720 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 22:55:14            600.37       true       2.3087       0.00
+2     4d 21:57:35            605.46       true       2.0009       0.00
+3     5d 13:16:28            593.89       true       2.3329       0.00
+4     5d 13:33:51            592.99       true       1.5345       0.00
+5     4d 22:41:15            600.83       true      14.5518       0.00
+6     4d 22:00:11            601.81       true      15.2540       0.00
+
+=== TimeStep: 15 min - Sectors: 1440 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 22:19:13            598.70       true       4.9621       0.00
+2     4d 21:30:25            603.14       true       4.2760       0.00
+3     5d 12:41:56            591.98       true       4.6689       0.00
+4     5d 12:52:43            591.36       true       3.0156       0.00
+5     4d 22:12:36            599.84       true      29.3108       0.00
+6     4d 21:27:57            602.21       true      30.9894       0.00
+
+=== TimeStep: 15 min - Sectors: 2880 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 22:08:10            598.97       true      10.3738       0.00
+2     4d 21:20:07            603.73       true       9.0377       0.00
+3     5d 12:33:00            590.97       true       9.1085       0.00
+4     5d 12:32:33            589.84       true       6.2841       0.00
+5     4d 22:09:11            599.07       true      59.8600       0.00
+6     4d 21:17:12            602.06       true      61.8692       0.00
+
+=== TimeStep: 15 min - Sectors: 3600 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 22:01:23            602.49       true      12.9564       0.00
+2     4d 21:14:30            601.82       true      12.0342       0.00
+3     5d 12:33:12            591.75       true      11.5480       0.00
+4     5d 12:31:59            589.74       true       7.9902       0.00
+5     4d 22:04:57            602.77       true      74.6873       0.00
+6     4d 21:16:52            602.63       true      76.5791       0.00
+
+=== TimeStep: 30 min - Sectors: 180 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     5d 01:53:02            610.89       true       0.3014       0.00
+2     4d 22:30:47            609.34       true       0.2788       0.00
+3     5d 13:56:13            591.89       true       0.3027       0.00
+4     5d 14:48:08            593.68       true       0.2073       0.00
+5     4d 23:53:18            604.93       true       1.9626       0.00
+6     4d 23:09:17            604.34       true       1.9863       0.00
+
+=== TimeStep: 30 min - Sectors: 360 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 23:43:50            604.81       true       0.6309       0.00
+2     4d 23:01:27            603.89       true       0.5184       0.00
+3     5d 13:13:10            594.60       true       0.5867       0.00
+4     5d 13:24:50            591.45       true       0.3982       0.00
+5     5d 00:02:07            601.34       true       3.7410       0.00
+6     4d 21:38:08            602.42       true       3.8826       0.00
+
+=== TimeStep: 30 min - Sectors: 720 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 22:33:07            599.65       true       1.2813       0.00
+2     4d 21:31:32            599.89       true       1.0941       0.00
+3     5d 12:33:41            593.55       true       1.1815       0.00
+4     5d 12:30:47            591.70       true       0.8138       0.00
+5     4d 22:30:35            601.09       true       7.5776       0.00
+6     4d 21:19:04            601.55       true       7.5345       0.00
+
+=== TimeStep: 30 min - Sectors: 1440 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 22:28:58            599.58       true       2.6035       0.00
+2     4d 21:28:07            601.88       true       2.3555       0.00
+3     5d 12:25:42            592.10       true       2.3323       0.00
+4     5d 12:24:15            593.24       true       1.8136       0.00
+5     4d 22:04:04            600.63       true      16.0154       0.00
+6     4d 21:18:20            601.64       true      15.7240       0.00
+
+=== TimeStep: 30 min - Sectors: 2880 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:42:01            602.62       true       5.8727       0.00
+2     4d 21:17:19            603.18       true       5.1967       0.00
+3     5d 12:20:43            591.22       true       4.7120       0.00
+4     5d 12:20:43            591.22       true       3.3274       0.00
+5     4d 21:41:16            602.13       true      30.5592       0.00
+6     4d 21:09:30            600.42       true      30.2296       0.00
+
+=== TimeStep: 30 min - Sectors: 3600 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:27:15            599.70       true       6.7416       0.00
+2     4d 21:05:55            603.52       true       6.8679       0.00
+3     5d 12:20:43            591.22       true       6.0948       0.00
+4     5d 12:20:43            591.22       true       4.0344       0.00
+5     4d 21:27:49            599.12       true      38.1406       0.00
+6     4d 21:12:23            601.74       true      39.1489       0.00
+
+=== TimeStep: 60 min - Sectors: 180 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     5d 01:47:33            615.30       true       0.1663       0.00
+2     4d 23:13:00            608.24       true       0.1382       0.00
+3     5d 13:21:24            592.43       true       0.1582       0.00
+4     5d 12:37:14            590.94       true       0.1045       0.00
+5     5d 00:08:48            604.43       true       1.0135       0.00
+6     4d 21:52:09            603.38       true       0.9974       0.00
+
+=== TimeStep: 60 min - Sectors: 360 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 23:26:51            602.08       true       0.3348       0.00
+2     4d 22:13:03            607.69       true       0.2831       0.00
+3     5d 12:39:45            591.26       true       0.3024       0.00
+4     5d 12:35:33            592.41       true       0.1994       0.00
+5     4d 23:24:54            601.81       true       1.8768       0.00
+6     4d 21:23:11            602.45       true       1.9605       0.00
+
+=== TimeStep: 60 min - Sectors: 720 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 22:52:10            606.84       true       0.6592       0.00
+2     4d 21:22:46            603.18       true       0.5924       0.00
+3     5d 12:14:54            590.05       true       0.5902       0.00
+4     5d 12:32:07            592.72       true       0.4085       0.00
+5     4d 22:23:35            600.71       true       3.7683       0.00
+6     4d 21:24:12            603.71       true       3.8641       0.00
+
+=== TimeStep: 60 min - Sectors: 1440 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:47:26            605.11       true       1.3770       0.00
+2     4d 21:32:41            605.29       true       1.2971       0.00
+3     5d 12:09:38            591.20       true       1.1459       0.00
+4     5d 12:09:38            591.20       true       0.8245       0.00
+5     4d 21:46:14            599.98       true       7.4655       0.00
+6     4d 21:28:56            603.70       true       7.6349       0.00
+
+=== TimeStep: 60 min - Sectors: 2880 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:26:53            600.25       true       2.7734       0.00
+2     4d 21:17:17            601.85       true       2.7101       0.00
+3     5d 12:09:38            591.20       true       2.5439       0.00
+4     5d 12:09:38            591.20       true       1.7519       0.00
+5     4d 21:24:19            602.18       true      15.6646       0.00
+6     4d 21:15:12            602.89       true      16.7847       0.00
+
+=== TimeStep: 60 min - Sectors: 3600 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:22:15            601.90       true       3.5285       0.00
+2     4d 21:16:08            602.60       true       3.5063       0.00
+3     5d 12:09:38            591.20       true       2.8554       0.00
+4     5d 12:09:38            591.20       true       1.9978       0.00
+5     4d 21:20:46            602.21       true      18.6447       0.00
+6     4d 21:10:01            600.63       true      20.1860       0.00
+
+=== TimeStep: 120 min - Sectors: 180 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 23:31:20            604.58       true       0.0918       0.00
+2     4d 23:03:26            605.82       true       0.0816       0.00
+3     5d 11:44:05            590.79       true       0.0948       0.00
+4     5d 11:44:05            590.79       true       0.0570       0.00
+5     4d 23:42:50            609.77       true       0.4898       0.00
+6     4d 23:04:21            606.00       true       0.5286       0.00
+
+=== TimeStep: 120 min - Sectors: 360 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:42:38            599.30       true       0.1919       0.00
+2     4d 22:53:52            599.56       true       0.1707       0.00
+3     5d 11:44:05            590.79       true       0.1490       0.00
+4     5d 11:44:05            590.79       true       0.1365       0.00
+5     4d 21:39:51            596.97       true       1.0446       0.00
+6     4d 22:42:59            597.58       true       1.0473       0.00
+
+=== TimeStep: 120 min - Sectors: 720 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:54:13            596.73       true       0.3737       0.00
+2     4d 21:22:33            604.38       true       0.3623       0.00
+3     5d 11:44:05            590.79       true       0.3344       0.00
+4     5d 11:44:05            590.79       true       0.2189       0.00
+5     4d 21:42:16            595.36       true       1.9924       0.00
+6     4d 21:35:16            602.65       true       1.9101       0.00
+
+=== TimeStep: 120 min - Sectors: 1440 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:31:45            601.65       true       0.7156       0.00
+2     4d 21:13:23            601.82       true       0.7082       0.00
+3     5d 11:44:05            590.79       true       0.5602       0.00
+4     5d 11:44:05            590.79       true       0.3849       0.00
+5     4d 21:38:37            603.52       true       3.5331       0.00
+6     4d 21:13:23            601.82       true       3.7395       0.00
+
+=== TimeStep: 120 min - Sectors: 2880 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:14:59            603.82       true       1.4001       0.00
+2     4d 21:09:42            604.48       true       1.4162       0.00
+3     5d 11:44:05            590.79       true       1.1267       0.00
+4     5d 11:44:05            590.79       true       0.8935       0.00
+5     4d 21:15:15            603.86       true       7.4991       0.00
+6     4d 21:09:42            604.48       true       7.7749       0.00
+
+=== TimeStep: 120 min - Sectors: 3600 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:12:25            603.94       true       1.7682       0.00
+2     4d 21:09:16            603.75       true       1.7193       0.00
+3     5d 11:44:05            590.79       true       1.3806       0.00
+4     5d 11:44:05            590.79       true       0.9989       0.00
+5     4d 21:12:29            603.92       true       9.1044       0.00
+6     4d 21:10:02            603.97       true       9.3536       0.00
+
+=== TimeStep: 180 min - Sectors: 180 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:56:52            592.68       true       0.0605       0.00
+2     4d 21:48:38            597.87       true       0.0576       0.00
+3     5d 12:25:13            597.35       true       0.0545       0.00
+4     5d 12:25:13            597.35       true       0.0404       0.00
+5     4d 21:34:28            590.48       true       0.3175       0.00
+6     4d 20:37:01            593.12       true       0.3011       0.00
+
+=== TimeStep: 180 min - Sectors: 360 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:19:25            590.30       true       0.1193       0.00
+2     4d 20:36:46            594.91       true       0.1054       0.00
+3     5d 12:25:13            597.35       true       0.1015       0.00
+4     5d 12:25:13            597.35       true       0.0709       0.00
+5     4d 21:11:46            587.86       true       0.6123       0.00
+6     4d 20:33:40            594.89       true       0.6128       0.00
+
+=== TimeStep: 180 min - Sectors: 720 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 21:03:10            592.19       true       0.2349       0.00
+2     4d 20:36:23            594.87       true       0.2262       0.00
+3     5d 12:25:13            597.35       true       0.1911       0.00
+4     5d 12:25:13            597.35       true       0.1362       0.00
+5     4d 21:03:31            592.71       true       1.1881       0.00
+6     4d 20:31:11            595.31       true       1.1926       0.00
+
+=== TimeStep: 180 min - Sectors: 1440 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 20:39:29            595.83       true       0.4516       0.00
+2     4d 20:27:56            593.84       true       0.4419       0.00
+3     5d 12:25:13            597.35       true       0.3671       0.00
+4     5d 12:25:13            597.35       true       0.2620       0.00
+5     4d 20:39:26            595.83       true       2.3240       0.00
+6     4d 20:26:43            593.84       true       2.3465       0.00
+
+=== TimeStep: 180 min - Sectors: 2880 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 20:28:48            594.79       true       0.9173       0.00
+2     4d 20:27:00            594.88       true       0.9012       0.00
+3     5d 12:25:13            597.35       true       0.7082       0.00
+4     5d 12:25:13            597.35       true       0.5195       0.00
+5     4d 20:29:03            595.18       true       4.7210       0.00
+6     4d 20:26:19            593.86       true       4.6612       0.00
+
+=== TimeStep: 180 min - Sectors: 3600 ===
+Algo  Duration            Dist (NM)    Reached     Calc (s)  Remain NM
+1     4d 20:27:43            593.88       true       1.1179       0.00
+2     4d 20:25:46            593.73       true       1.1617       0.00
+3     5d 12:25:13            597.35       true       0.8781       0.00
+4     5d 12:25:13            597.35       true       0.6528       0.00
+5     4d 20:27:43            593.88       true       5.7700       0.00
+6     4d 20:25:46            593.73       true       6.0057       0.00

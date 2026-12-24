@@ -606,7 +606,7 @@ static void replicate(int n) {
     pOr and pDest modified
 */
 static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, double *lastStepDuration) {
-   const double minStep = 0.25;
+   const double minStep = MIN_ROUTING_STEP_S / 3600.0; // in hours
    bool motor = false;
    int amure, sail = 0;
    double timeToReach = 0;

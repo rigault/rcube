@@ -482,6 +482,8 @@ static char *testToJson (int serverPort, const char *clientIP, const char *userA
       "  \"Memory for Grib Wind\": %ld,\n"
       "  \"Memory for GribVrOld\": %ld,\n"
       "  \"Memory for Grib Current\": %ld,\n"
+      "  \"Sea mask resolution (arcmin)\": %.1f,\n"
+      "  \"Sea mask bitmap bytes\": %zu,\n"
       "  \"Compilation-date\": \"%s\",\n"
       "  \"PID\": %d,\n"
       "  \"Memory usage in bytes\": %" PRId64 ",\n"
@@ -490,7 +492,8 @@ static char *testToJson (int serverPort, const char *clientIP, const char *userA
       "  \"Authorization-Level\": %d\n}\n",
       PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, parameterFileName, serverPort, 
       gribReaderVersion (), 
-      windMem, oldWindMem, currentMem, __DATE__, getpid (), 
+      windMem, oldWindMem, currentMem,
+      tIsSea ? 60.0 / tIsSea->resolution : 0.0, tIsSea ? tIsSea->nBytes : (size_t) 0, __DATE__, getpid (), 
       memoryUsage(), clientIP, userAgent, level
    );
    return out;

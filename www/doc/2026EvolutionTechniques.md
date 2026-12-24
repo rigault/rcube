@@ -2,7 +2,7 @@
 
 **Moteur de routage C · Acquisition GRIB · API HTTP · Client Web · GPS/AIS · Outils Python**
 
-*Version enrichie à partir des échanges de développement retrouvés jusqu'au 21 décembre 2026.*
+*Version enrichie à partir des échanges de développement retrouvés jusqu'au 22 décembre 2026.*
 
 ## 1. Acquisition et gestion des données GRIB
 
@@ -316,7 +316,7 @@ Contrôle de cohérence à la réception de la requête : les pénalités sont p
 timeStep > max(penalty0, penalty1) + penalty2
 ```
 
-Toutes ces valeurs sont en secondes. Le moteur exige également un pas d'au moins 900 s (15 min). Le client affiche l'erreur retournée par le serveur. Ce contrôle évite un déplacement propulsé de durée nulle ou négative.
+Toutes ces valeurs sont en secondes. Le moteur exigeait également un pas d'au moins 900 s (15 min) ; depuis le 22 décembre, le minimum est de 300 s (5 min), voir section 12 quinquies. Le client affiche l'erreur retournée par le serveur. Ce contrôle évite un déplacement propulsé de durée nulle ou négative.
 
 ### 8.5. Mémoire, simplification du C et affichage Web
 
@@ -360,7 +360,7 @@ Une première phase de nettoyage du 18 décembre a été testée en environnemen
 | Paramètre | Recommandation |
 |---|---|
 | `algo` | 8 en première intention ; comparer avec 2 ou 7 si nécessaire |
-| `timeStep` | 1800 s (30 min) comme référence ; 900 s sur des cas exigeant une vérification plus fine |
+| `timeStep` | 1800 s (30 min) comme référence ; 900, 600 ou 300 s pour affiner les essais côtiers (section 12 quinquies) |
 | `nSectors` | 3600 comme compromis de référence ; 1800 pour les essais rapides, 7200 pour des vérifications ciblées |
 | `cogStep` | 1° |
 | `cogRange` | Demi-ouverture recommandée calculée à partir de la polaire |
@@ -611,7 +611,7 @@ Travaux sur une interface simplifiée de consultation de l'API RCube depuis un n
 
 #### Lancement et pas temporel
 
-- Valeur par défaut commune : `DEFAULT_TIME_STEP = 1800` secondes (30 minutes), dans les dialogues classiques et VR. Les pas proposés sont 15 min, 30 min, 1 h et 3 h.
+- Valeur par défaut commune : `DEFAULT_TIME_STEP = 1800` secondes (30 minutes), dans les dialogues classiques et VR. Les pas proposés étaient 15 min, 30 min, 1 h et 3 h ; le 22 décembre, ajout de 5 et 10 min (section 12 quinquies).
 - Une ancienne valeur de 3 h pouvait rester mémorisée dans `localStorage` à la suite du routage préliminaire. Le marqueur `routingTimeStepVersion` permet une migration unique de cette valeur historique vers 30 min ; les choix volontaires ultérieurs de 3 h restent mémorisés.
 - Suppression du routage préliminaire peu coûteux `requestTwo()` et de l'ajustement automatique `adjustIsoStep()`. Un lancement normal pour un seul bateau et un seul départ émet directement une requête avec le pas choisi. Les campagnes multi-départs et multi-bateaux conservent leurs traitements dédiés.
 
@@ -980,6 +980,72 @@ Le résultat de routage affiché est identique. Le gain sur la grille vent est d
 
 ---
 
+## 12 quinquies. Masque terre/mer dynamique et routage côtier (22 décembre 2026)
+
+### Représentation du masque
+
+Le tableau historique de 6 485 401 octets a été remplacé par un bitmap : un bit par point, 1 = mer autorisée, 0 = terre ou zone interdite. Le fichier texte reste compatible avec l'ancien format (suite de caractères ASCII 0/1, sans séparateur, LF final facultatif). La résolution est détectée par la taille exacte du fichier dans `readIsSea()` (`r3util.c`) : le fichier est validé, chargé dans une allocation unique `SeaMask` (résolution en points/degré, dimensions, nombre de points et d'octets, tableau flexible `bits[]`).
+
+| Résolution | Fichier | Points/degré | Grille (lon × lat) | Points | Octets du bitmap |
+|---|---|---:|---|---:|---:|
+| 6′ | `geo/issea.txt` | 10 | 3 601 × 1 801 | 6 485 401 | 810 676 |
+| 1′ | `geo/issea1min.txt` | 60 | 21 601 × 10 801 | 233 312 401 | 29 164 051 |
+| 30″ | `geo/issea30sec.txt` | 120 | 43 201 × 21 601 | 933 184 801 | 116 648 101 |
+
+Les points vont de (90° N, 180° W) à (90° S, 180° E), ligne par ligne du nord au sud et de l'ouest à l'est, en incluant les deux bornes. Pour une résolution r en points/degré, `nLon=360*r+1`, `nLat=180*r+1`, `nBytes=(nPoints+7)/8`. Dans `inline.h`, `isSea()` arrondit les indices `x=lon*r+180*r`, `y=-lat*r+90*r` puis calcule `k=y*nLon+x` (en size_t). Le résultat est `(bits[k >> 3] & (1u << (k & 7))) != 0` : bit de poids faible en premier. `isSeaTolerant()` conserve le OU logique des quatre points voisins (floor/ceil). Ces accès sont génériques, sans parcours de polygones dans la boucle interne du moteur. Comme auparavant, les coordonnées doivent appartenir au domaine de la grille ; un masque NULL est considéré comme maritime par ces fonctions.
+
+Le paramètre YAML `ISSEA: geo/issea30sec.txt` permet de choisir le nouveau masque sans recompilation (relance/rechargement nécessaire). Les autres résolutions restent disponibles. Les API serveur et C (type 0) exposent les champs numériques `Sea mask resolution (arcmin)` (6, 1 ou 0.5 ; 0 sans masque) et `Sea mask bitmap bytes` (octets du bitmap, hors en-tête).
+
+### Génération des données
+
+- 1′ : NOAA ETOPO1 Ice grid-registered (`ETOPO1_Ice_g_geotiff.tif`), 21 601 × 10 801 ; altitude négative classée mer, NoData exclu. `makeIsSea.py` produit 233 312 402 octets avec LF (154 118 889 points mer).
+- 30″ : NOAA ETOPO 2022 Ice Surface GeoTIFF (`ETOPO_2022_v1_30s_N90W180_surface.tif`), 43 200 × 21 600 pixels centrés, origine GDAL (-180, 90), 30″, Float32, NoData -99999. `makeIsSea30sec.py` lit par blocs de 256 lignes et interpole les quatre altitudes voisines aux nœuds de RCube (signe de la somme), exclut les données invalides, traite les pôles de manière conservatrice et duplique le méridien ±180°. Publication via fichier .part. Résultat : 933 184 802 octets avec LF, 615 390 362 points mer (65,9452 %). Le changement de résolution s'accompagne d'un changement de source topographique et de rééchantillonnage.
+
+### Zones interdites : réduction du temps de démarrage
+
+La conversion des indices en coordonnées de `updateIsSeaWithForbiddenAreas()` a d'abord été corrigée (division de l'indice de ligne entier, et non de l'indice linéaire par une valeur flottante). Avec le nouveau masque, l'ancien parcours global examinait jusqu'à 933 millions de points, chacun confronté aux polygones. La version finale inverse les boucles : rectangle englobant de chaque polygone, bornes arrondies vers l'extérieur avec marge d'un point et limitées à la grille, saut des bits déjà nuls, puis test `isInPolygon()` inchangé et effacement du bit. La méthode conserve la convention de longitude de l'ancien test (pas de nouvelle interprétation des polygones traversant l'antiméridien). Les zones se cumulent par effacement, y compris si elles se recouvrent. Aucun bitmap secondaire ni changement de `buildNextIsochrone()`.
+
+Mesure réelle sur le Beelink, même GRIB GFS 18Z 276 h, polaire Ultim_BP_XI, polaire de vagues et 20 zones de `VR/restrictedZones_Ultim.json` :
+
+| Démarrage complet | Avant optimisation | Après optimisation |
+|---|---:|---:|
+| Temps jusqu'à l'écoute HTTP | 109,44 s | 6,14 s |
+| VmRSS après requête type 0 (octets) | 455 864 320 | 455 921 664 |
+
+Gain observé : 103,30 s, facteur 17,8 (−94,4 %). Il s'agit du démarrage complet, non d'une mesure isolée de la fonction ; la mémoire est pratiquement inchangée. Tests synthétiques d'égalité bit à bit entre ancien et nouveau parcours, y compris frontières, recouvrements et grille complète à 30″ avec un polygone local, réussis. L'équivalence sur le fichier VR réel reste à vérifier.
+
+### Pas de routage minimal
+
+`MIN_ROUTING_STEP_S=300`, `MAX_N_ISOC=((384+1)*3600/MIN_ROUTING_STEP_S)=4620` (auparavant 1540). `routing()` utilise le minimum en heures. Les sélecteurs de `launch.js`, `launchVR.js` et `twa.js` ajoutent 5 et 10 min, valeur de référence/default de lancement maintenue à 30 min. Le contrôle strict `timeStep > max(penalty0, penalty1)+penalty2` est conservé. Le pas météo de `infoCoordToJson()` est indépendant et n'est pas modifié. Vérifier également que la restauration du pas dans localStorage accepte les nouveaux choix (scripts JS non audités lors de ce chantier). Le maximum réservé pour `isocArray` sur 384 h passe de 1,24 à 3,73 Go (allocation virtuelle maximale ; VmRSS réel et pic mémoire à distinguer).
+
+### Benchmarks reproductibles
+
+`bench/testIsSeaBitmap.c` : les trois fichiers réels ont passé la vérification intégrale des bits, 10 006 tests de coordonnées par résolution et un test de zone interdite (400, 14 400 et 57 600 bits mer effacés avant l'optimisation finale). Les contrôles synthétiques d'égalité de la nouvelle rasterisation sont complémentaires.
+
+`bench/benchmarkIsSea.sh` fixe le GRIB `GFS_20261222_06Z_384.grb2`, le départ à 06:00 UTC du 22 décembre 2026 (1797919200), la polaire `first260.pol`, les parcours Atlantic (60 min), Biscay (30 min) et Coastal (15 min), algos 1 et 8, forbid false/true et cinq répétitions (60 mesures + 12 préchauffages). Les réponses JSON, requêtes, temps serveur/HTTP, empreintes et métadonnées sont archivés ; le script contrôle la résolution avant/après les mesures. Les sommes de contrôle des données distantes n'ont pas été vérifiées dans les campagnes Beelink.
+
+| Version | Zenbook : 60 calculs (s) | Beelink : 60 calculs (s) |
+|---|---:|---:|
+| Tableau d'octets 6′ | 683,88 | 808,09 |
+| Bitmap fixe 6′ | 659,51 | 808,11 |
+| Bitmap dynamique 6′ | 646,37 | série partielle (26 mesures) |
+| Bitmap dynamique 1′ | 663,27 | 809,68 |
+| Bitmap dynamique 30″ | 690,76 | non mesuré |
+
+30″ contre 1′ : +4,15 % sur le Zenbook dans cette campagne ; contre l'ancien tableau d'octets, +1,01 %. Les trajectoires Atlantic/Biscay restent inchangées ; avec forbid=true, les routes Coastal changent. `bench/benchmarkTimeStep.sh` reprend le parcours Coastal (47.12,-2.50 à 47.42,-3.30), pas de 5/10/15 min, trois répétitions, algos 1 et 8 et les deux valeurs de forbid (36 mesures + 12 préchauffages). Sur ce second benchmark, le cumul 30″ est de 503,47 s contre 528,04 s à 1′ (−4,65 %), ce qui souligne la variabilité des mesures ; aucun surcoût systématique majeur n'est établi.
+
+| Pas Coastal, forbid=true (algos 1 et 8) | 6′ | 1′ | 30″ | Temps médians 30″ algo 1 / 8 (s) |
+|---|---|---|---|---:|
+| 15 min | alerte | alerte | aucune alerte | 8,08 / 5,79 |
+| 10 min | non testé | aucune alerte | aucune alerte | 12,48 / 8,50 |
+| 5 min | non testé | aucune alerte | aucune alerte | 25,26 / 17,12 |
+
+À 30″, algo 8 et pas de 15 min : 59,18 NM, 11 h 21 min 41 s, sans avertissement pour ce cas ; les paramètres identiques à 1′ donnent 59,12 NM, 11 h 21 min 56 s, avec avertissement. Avec forbid=false, les alertes côtières persistent. Toutes les destinations sont atteintes. Les tests à 30″ sont réalisés sur Zenbook ; le Beelink a validé le démarrage final mais pas encore la campagne complète à cette résolution. La mémoire résidente observée après la campagne Zenbook augmente d'environ 81 Mo entre 1′ et 30″ ; elle ne mesure pas le pic pendant le routage.
+
+**Conclusion :** configuration à 30″ retenue pour les essais et l'usage de référence, masques historiques disponibles, pas de 5/10 min optionnels. La résolution est douze fois plus fine qu'à l'origine, sans refonte du moteur. Le contrôle des segments reste postérieur au routage : `checkRoute()` / `segmentOverSea()` peuvent signaler une traversée terrestre, l'échantillonnage intermédiaire est actuellement à 1 NM. L'absence d'avertissement n'établit pas la navigabilité réelle ; obstacle inférieur à la grille, segment manqué, bathymétrie/tirant d'eau et données de navigation restent des limites. Le contrôle exhaustif des segments pendant la génération n'a pas été adopté.
+
+---
+
 ## 13. Synthèse des évolutions par composant
 
 | Composant | Évolutions |
@@ -1021,6 +1087,10 @@ Le résultat de routage affiché est identique. Le gain sur la grille vent est d
 | `r3server.c` | Help Info / API 0 : taille calculée des grilles en mémoire et VmRSS sur 64 bits |
 | `engine.c` / `r3.js` / Nginx | Horodatage des étapes avec waypoints, gestion des erreurs HTTP et délai proxy pour calculs longs |
 | `r3.css` | Marges adaptatives des dialogues SweetAlert2 |
+| `r3types.h` / `inline.h` / `r3util.c` | SeaMask bitmap dynamique 6′, 1′, 30″ ; rasterisation des zones par rectangle englobant |
+| `r3server.c` / `capi.c` | API 0 : résolution du masque et nombre d’octets du bitmap |
+| `engine.c` / `launch.js` / `launchVR.js` / `twa.js` | Pas minimal 5 min, choix supplémentaires 5 et 10 min |
+| `bench/` / `geo/` | Tests bitmap, benchmarks IsSea/TimeStep et génération ETOPO 2022 à 30″ |
 | Documentation technique | Mise à jour serveur/client, création de `Simulation_AIS.md`, nettoyage de `docpar.txt`, bilan final du moteur (section 8.9) et consolidation JavaScript (section 11.3) |
 
 ---
@@ -1046,6 +1116,7 @@ Le résultat de routage affiché est identique. Le gain sur la grille vent est d
 - Conserver les jeux de tests F/G et leurs paramètres pour reproduire des comparaisons de convergence et de performances (section 8).
 - Poursuivre les validations ciblées sur GRIB réels pour les cas particuliers (waypoints multiples, zones interdites, pénalités), en complément des tests synthétiques et essais Web validés en section 8.9.
 - Étudier la prise en compte du courant dans le dernier pas.
+- Vérifier l’équivalence de rasterisation sur les 20 zones VR réelles, les passages côtiers supplémentaires et les performances de routage à 30″ sur le Beelink (section 12 quinquies).
 
 ### Infrastructure
 
@@ -1089,6 +1160,7 @@ Le résultat de routage affiché est identique. Le gain sur la grille vent est d
 | 20 décembre 2026 | Choix Most recent / Most complete dans l’API et les dialogues Launch et TWA Route ; restauration de DESC, suppression de COMPETITORS et anciens paramètres, corrections de l’export YAML ; correction du temps entre waypoints, délai Nginx et gestion des erreurs HTTP JavaScript |
 | 21 décembre 2026 | API 22 Grib Get, téléchargement direct en thread, vérification des horizons estimés, rectangle, suivi, publication contrôlée ; marges SweetAlert2 |
 | 21 décembre 2026 | Interpolation GRIB par indices ; réduction de FlowP de 24 à 16 octets, estimations mémoire (API 5 et 22), benchmark et routage réel avant/après validés |
+| 22 décembre 2026 | Bitmap terre/mer à résolution dynamique jusqu’à 30″, pas de 5/10 min, benchmarks et optimisation du démarrage VR (109,44 → 6,14 s) |
 
 *Les périodes historiques 2025 sont conservées pour mémoire, sans les présenter comme des nouveautés 2026. Les développements non confirmés sont signalés comme études ou travaux à vérifier.*
 
@@ -1096,4 +1168,4 @@ Le résultat de routage affiché est identique. Le gain sur la grille vent est d
 
 **RCube — Documentation technique évolutive**
 
-*Dernière mise à jour : 21 décembre 2026.*
+*Dernière mise à jour : 22 décembre 2026.*

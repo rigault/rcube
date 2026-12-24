@@ -6,7 +6,8 @@ POLAR: pol/first260.pol
 POR: [48.11, -7.03]
 PDEST: [37.44, -62.23]
 WAVE_POL: wavepol/polwave.csv
-ISSEA: geo/issea.txt
+#ISSEA: geo/issea.txt   ISSEA: geo/issea1min.txt
+ISSEA: geo/issea30sec.txt
 LOG: routing.log
 FEEDBACK: feedback.log
 TIDES: geo/portprinc.csv
@@ -27,6 +28,7 @@ X_WIND: 1.00
 MAX_WIND: 100.00
 ALGO: 1
 N_SECTORS: 720
+DMS_DISP: 2
 # FORBID_ZONE_FILE: /home/rr/rcube/VR/restrictedRORC.json
 SPECIAL: 1
 NMEA:

@@ -166,6 +166,8 @@ static bool testToJson (char *out, size_t maxLen) {
       "  \"Memory for Grib Wind\": %zu,\n"
       "  \"Memory for GribVrOld\": %zu,\n"
       "  \"Memory for Grib Current\": %zu,\n"
+      "  \"Sea mask resolution (arcmin)\": %.1f,\n"
+      "  \"Sea mask bitmap bytes\": %zu,\n"
       "  \"Compilation-date\": \"%s\",\n"
       "  \"Memory usage in bytes\": %" PRId64 ",\n"
       "  \"API server port\": 0,\n"
@@ -173,7 +175,8 @@ static bool testToJson (char *out, size_t maxLen) {
       "  \"Client IP Address\": \"Local\",\n"
       "  \"User Agent\": \"C API\"\n}\n",
       PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, conf ? conf : "",
-      gribReaderVersion (), windMem, oldWindMem, currentMem, __DATE__, memoryUsage ());
+      gribReaderVersion (), windMem, oldWindMem, currentMem,
+      tIsSea ? 60.0 / tIsSea->resolution : 0.0, tIsSea ? tIsSea->nBytes : (size_t) 0, __DATE__, memoryUsage ());
    free (conf);
    if (n < 0 || (size_t)n >= maxLen)
       return capiError (out, maxLen, "Output buffer too small for system information");

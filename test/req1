@@ -1,0 +1,3 @@
+#!/bin/bash
+curl http://localhost:8080 -d "
+type=1&boat=banane,41.244772222222224,-16.787108333333336;&epochStart=1765829062&initialAmure=1&waypoints=41.068888,-17;41.707594,-17.953125&model=GFS&timeStep=7200&polar=pol/class40VR.csv&wavePolar=wavepol/polwave.csv&forbid=false&isoc=false&isodesc=false&withWaves=false&withCurrent=false&xWind=1&maxWind=100&penalty0=180&penalty1=180&penalty2=180&motorSpeed=0&threshold=0&dayEfficiency=1&nightEfficiency=1&cogStep=5&cogRange=90&jFactor=0&kFactor=1&nSectors=720&constWindTws=0&constWindTwd=0&constWave=0&constCurrentS=0&constCurrentD=0"

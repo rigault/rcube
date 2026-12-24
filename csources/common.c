@@ -307,8 +307,12 @@ bool initContext (const char *parameterFileName, const char *pattern) {
    nIsoc = 0;
    route.n = 0;
    route.destinationReached = false;
-   if (par.isSeaFileName [0] != '\0')
-      tIsSea = readIsSea (par.isSeaFileName);
+   if (par.isSeaFileName [0] != '\0') {
+      SeaMask *bitmap = readIsSea (par.isSeaFileName);
+      if (bitmap == NULL) return false;
+      free (tIsSea);
+      tIsSea = bitmap;
+   }
    updateIsSeaWithForbiddenAreas ();
    return true;
 }

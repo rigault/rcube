@@ -55,7 +55,7 @@ PolMat wavePolMat;
 Par par;
 
 /*! table describing if sea or earth */
-char *tIsSea = NULL; 
+SeaMask *tIsSea = NULL; 
 
 /*! geographic zone covered by grib file */
 Zone zone;                             // wind
@@ -511,32 +511,80 @@ char *lonToStr (double lon, int type, char *str, size_t maxLen) {
    return str;
 }
 
-/*! read issea file and fill table tIsSea. Return pointer*/
-char *readIsSea (const char *fileName) {
-   FILE *f = NULL;
-   int i = 0;
-   int c;
-   char *tIsSea = NULL;
-   int nSea = 0;
-   if ((f = fopen (fileName, "r")) == NULL) {
+/*! Read the text issea file and detect its resolution from the file size. */
+SeaMask *readIsSea (const char *fileName) {
+   FILE *f = fopen (fileName, "rb");
+   if (f == NULL) {
       fprintf (stderr, "In readIsSea, Error cannot open: %s\n", fileName);
       return NULL;
    }
-	 if ((tIsSea = (char *) malloc (SIZE_T_IS_SEA + 1)) == NULL) {
-		 fprintf (stderr, "In readIsSea, error Malloc");
-     fclose (f);
-		 return NULL;
-	 }
+   SeaMask *mask = NULL;
+   struct stat st;
+   if (fstat (fileno (f), &st) != 0 || !S_ISREG (st.st_mode) || st.st_size < 0) {
+      fprintf (stderr, "In readIsSea, cannot determine file size: %s\n", fileName);
+      goto error;
+   }
 
-   while (((c = fgetc (f)) != EOF) && (i < SIZE_T_IS_SEA)) {
-      if (c == '1') nSea += 1;
-      tIsSea [i] = c - '0';
-      i += 1;
+   const size_t size = (size_t) st.st_size;
+   const size_t n6min = IS_SEA_NPOINTS (IS_SEA_RES_6MIN);
+   const size_t n1min = IS_SEA_NPOINTS (IS_SEA_RES_1MIN);
+   const size_t n30sec = IS_SEA_NPOINTS (IS_SEA_RES_30SEC);
+   int r;
+   if (size == n6min || size == n6min + 1) r = IS_SEA_RES_6MIN;
+   else if (size == n1min || size == n1min + 1) r = IS_SEA_RES_1MIN;
+   else if (size == n30sec || size == n30sec + 1) r= IS_SEA_RES_30SEC;
+   else {
+      fprintf (stderr, "In readIsSea, unsupported file size: %zu bytes (%s)\n", size, fileName);
+      goto error;
+   }
+   const size_t nPoints = IS_SEA_NPOINTS (r);
+   const size_t nBytes = IS_SEA_NBYTES (nPoints);
+   mask = calloc (1, sizeof *mask + nBytes);
+   if (mask == NULL) {
+      fprintf (stderr, "In readIsSea, error Calloc\n");
+      goto error;
+   }
+   mask->resolution = r;
+   mask->nLon = IS_SEA_NLON (r);
+   mask->nLat = IS_SEA_NLAT (r);
+   mask->nPoints = nPoints;
+   mask->nBytes = nBytes;
+
+   size_t nSea = 0;
+   for (size_t i = 0; i < nPoints; i++) {
+      int c = fgetc (f);
+      if (c == '1') {
+         setBit (mask->bits, i);
+         nSea++;
+      }
+      else if (c != '0') {
+         fprintf (stderr, "In readIsSea, invalid or missing point at index %zu\n", i);
+         goto error;
+      }
+   }
+   /* Validate the optional final LF, the exact length and read status. */
+   int c = fgetc (f);
+   if (size == nPoints + 1) {
+      if (c != '\n') {
+         fprintf (stderr, "In readIsSea, expected final LF: %s\n", fileName);
+         goto error;
+      }
+      c = fgetc (f);
+   }
+   if (c != EOF || ferror (f)) {
+      fprintf (stderr, "In readIsSea, invalid file size or read error: %s\n", fileName);
+      goto error;
    }
    fclose (f);
-   printf ("isSea file     : %s, Size: %d, nIsea: %d, Proportion sea: %lf\n", fileName, i, nSea, (double) nSea/ (double) i); 
-   return tIsSea;
-} 
+   printf ("isSea file     : %s, Resolution: %.1f arcmin,  Grid: %d x %d, Points: %zu, Bitmap bytes: %zu, nIsea: %zu, Proportion sea: %lf\n",
+        fileName, 60.0 / r, mask->nLon, mask->nLat, nPoints, nBytes, nSea, (double) nSea / nPoints);
+   return mask;
+
+error:
+   fclose (f);
+   free (mask);
+   return NULL;
+}
 
 /*! fill str with polygon information */
 /*! return true if p is in polygon po
@@ -554,22 +602,57 @@ static bool isInPolygon (double lat, double lon, const MyPolygon *po) {
    return inside;
 }
 
-/*! return true if p is in forbid area */ 
-static bool isInForbidArea (double lat, double lon) {
-   for (int i = 0; i < par.nForbidZone; i++) {
-      if (isInPolygon (lat, lon, &forbidZones [i])) return true;
-   }
-   return false;
-}
-
-/*! complement according to forbidden areas */
+/*! complement according to forbidden areas.
+ * Rasterize only the bounding rectangle of each polygon, retaining the
+ * original ray-casting test and grid coordinate formulas.
+ */
 void updateIsSeaWithForbiddenAreas (void) {
-   if (tIsSea == NULL) return;
-   if (par.nForbidZone <= 0) return;
-   for (int i = 0; i < SIZE_T_IS_SEA; i++) {
-      const double lon = (i % 3601) / 10.0 - 180.0;
-      const double lat = 90.0 - (i / (3601.0 * 10.0));
-      if (isInForbidArea (lat, lon)) tIsSea [i] = 0;
+   if (tIsSea == NULL || par.nForbidZone <= 0) return;
+   const int r = tIsSea->resolution;
+   const int nLon = tIsSea->nLon;
+   const int nLat = tIsSea->nLat;
+
+   for (int i = 0; i < par.nForbidZone; i++) {
+      const MyPolygon *po = &forbidZones [i];
+      if (po->n <= 0 || po->points == NULL) continue;
+
+      double minLat = 90.0, maxLat = -90.0;
+      double minLon = 180.0, maxLon = -180.0;
+      bool finite = true;
+      for (int j = 0; j < po->n; j++) {
+         const Point *p = &po->points [j];
+         if (!isfinite (p->lat) || !isfinite (p->lon)) {
+            finite = false;
+            break;
+         }
+         minLat = fmin (minLat, p->lat);
+         maxLat = fmax (maxLat, p->lat);
+         minLon = fmin (minLon, p->lon);
+         maxLon = fmax (maxLon, p->lon);
+      }
+
+      int x0 = 0, x1 = nLon - 1, y0 = 0, y1 = nLat - 1;
+      if (finite) {
+         /* Round outwards, with a one-point margin for floating-point
+          * boundaries; clamp before converting to an integer.
+          * Longitudes are NOT wrapped: preserve isInPolygon semantics.
+          */
+         x0 = (int) fmax (0.0, fmin (nLon - 1, floor ((minLon + 180.0) * r) - 1));
+         x1 = (int) fmax (0.0, fmin (nLon - 1, ceil  ((maxLon + 180.0) * r) + 1));
+         y0 = (int) fmax (0.0, fmin (nLat - 1, floor ((90.0 - maxLat) * r) - 1));
+         y1 = (int) fmax (0.0, fmin (nLat - 1, ceil  ((90.0 - minLat) * r) + 1));
+      }
+
+      for (int y = y0; y <= y1; y++) {
+         const double lat = 90.0 - (double) y / r;
+         const size_t row = (size_t) y * nLon;
+         for (int x = x0; x <= x1; x++) {
+            const size_t k = row + x;
+            if (!getBit (tIsSea->bits, k)) continue;
+            const double lon = (double) x / r - 180.0;
+            if (isInPolygon (lat, lon, po)) clearBit (tIsSea->bits, k);
+         }
+      }
    }
 }
 

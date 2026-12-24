@@ -1,0 +1,163 @@
+#!/bin/bash
+
+set -euo pipefail
+
+# URLs
+remote_url="https://rcube.ddns.net/post-api/"
+remote_auth="-u admin:admin"
+local_url="http://localhost:8080"
+capi=0
+
+# 1er paramètre : loc ou remote
+mode="${1:-remote}"
+
+if [ "$mode" = "l" ]; then
+    server="$local_url"
+    auth=""
+elif [ "$mode" = "r" ]; then
+    server="$remote_url"
+    auth="$remote_auth"
+else capi=1
+fi
+
+# 2ème paramètre : type
+type="${2:-0}"
+
+cmd=""
+
+case "$type" in
+    0|3|7|8|9|13|15|18|19) # no parameters in these types
+        cmd="type=$type"
+        ;;
+
+    2)
+        cmd="type=2&boat=bidon,41.24,-16.0"
+        ;;
+
+    4)
+        cmd="type=4&polar=pol/first260.pol"
+        ;;
+    40)
+        cmd="type=4&polar=wavepol/polwave.csv"
+        ;;
+    41)
+        cmd="type=4&polar=pol/Ultim.csv"
+        ;;
+    42)
+        cmd="type=4&polar=pol/imoca_60_foils.json"
+        ;;
+    5)
+        cmd="type=5&model=GFS"
+        ;;
+    50)
+        cmd="type=5&grib=grib/reference.grb2"
+        ;;
+
+    51)
+        cmd="type=5&grib=currentgrib/UCMC_20251226_00Z_AtlN.grb"
+        ;;
+
+    52)
+        cmd="type=5&grib=currentgrib/"
+        ;;
+
+    6)
+        cmd="type=6&dir=pol&sortByName=true"
+        ;;
+
+    60) 
+        cmd="type=6&dir=grib"
+        ;;
+
+    10)
+        cmd="type=10&feedback=bugreport"
+        ;;
+
+    11)
+        cmd="type=11&file=routing.log"
+        ;;
+
+    12)
+        cmd="type=12&waypoints=47.2,-2.5"
+        ;;
+
+    14)
+        #cmd="type=14&grib=...&currentgrib="
+        cmd="type=14"
+        ;;
+
+    16)
+       if [ $capi -eq 1 ]; then
+          /home/rr/rcube/capi "type=16&model=GFS" 
+       else
+          echo "Téléchargement binaire type=16 depuis $server"
+          curl $auth -v -o data.bin "$server" -d "type=16&model=GFS"
+       fi
+       exit 0
+       ;;
+    160)
+        if [ $capi -eq 1 ]; then
+           /home/rr/rcube/capi "type=16&grib=grib/reference.grb2" 
+        else
+           echo "Téléchargement binaire type=16 depuis $server"
+           curl $auth -v -o data.bin "$server" -d "type=16&grib=grib/reference.grb2"
+        fi
+        exit 0
+        ;;
+    17)
+        cmd="type=17&boat=banane,41.25,-16,78&nSteps=10&TWA=90"
+        ;;    
+    1)
+        # Requête complète type=1
+        cmd="type=1"
+        cmd+="&boat=banane,41.244772222222224,-16.787108333333336;"
+        cmd+="&epochStart=$(date +%s)"
+        cmd+="&initialAmure=1"
+        cmd+="&waypoints=41.068888,-17;41.707594,-17.953125"
+        cmd+="&model=GFS"
+        cmd+="&timeStep=7200"
+        cmd+="&polar=pol/first260.pol"
+        cmd+="&wavePolar=wavepol/polwave.csv"
+        cmd+="&forbid=false"
+        cmd+="&isoc=false"
+        cmd+="&isodesc=false"
+        cmd+="&withWaves=true"
+        cmd+="&withCurrent=true"
+        cmd+="&xWind=1"
+        cmd+="&maxWind=100"
+        cmd+="&penalty0=180"
+        cmd+="&penalty1=180"
+        cmd+="&penalty2=180"
+        cmd+="&motorSpeed=0"
+        cmd+="&threshold=0"
+        cmd+="&dayEfficiency=1"
+        cmd+="&nightEfficiency=1"
+        cmd+="&cogStep=5"
+        cmd+="&cogRange=90"
+        cmd+="&jFactor=0"
+        cmd+="&kFactor=1"
+        cmd+="&nSectors=720"
+        cmd+="&constWindTws=0"
+        cmd+="&constWindTwd=0"
+        cmd+="&constWave=0"
+        cmd+="&constCurrentS=0"
+        cmd+="&constCurrentD=0"
+        ;;
+
+    *)
+        echo "Type inconnu : $type" >&2
+        exit 1
+        ;;
+esac
+
+if [ $capi -eq 1 ]; then
+   echo "Données : $cmd"
+   /home/rr/rcube/capi $cmd 
+else
+   echo "Serveur : $server"
+   echo "Type    : $type"
+   echo "Données : $cmd"
+   echo
+   curl $auth "$server" -d "$cmd"
+fi
+

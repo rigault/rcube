@@ -1,0 +1,23 @@
+#!/bin/bash
+if [ $# -eq 0 ]; then
+   LAT=45
+   LON=-10
+else
+   LAT=$1
+   LON=$2
+fi
+ALPHA_VR=0.5
+VR="true"
+NOW=`date +%s`
+N=3
+date -d "@$NOW"
+echo "LAT: $LAT"
+echo "LON: $LON"
+
+curl -s https://rcube.ddns.net/post-api/ -d "type=2&boat=bidon,$LAT,$LON&n=$N&epochStart=$NOW&VR=$VR&alphaVR=$ALPHA_VR" > rreq2.tmp
+cat rreq2.tmp
+
+grep " \[.*\]" rreq2.tmp | cut -d , -f 7,8 | tr -d ']' > rreq3.tmp
+#cat rreq3.tmp
+
+sed "s/^/TWD:/" rreq3.tmp | sed "s/,/, TWS:/"

@@ -1,0 +1,2 @@
+#!/bin/bash
+yamllint $1 && ./mkgrib $1

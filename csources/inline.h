@@ -13,25 +13,44 @@ static inline bool validRoutingAlgo(int algo) {
    return (algo >= 1 && algo <= 4) || algo == 7 || algo == 8;
 }
 
-/*! say if point is in sea */
-static inline bool isSea (char * isSeaArray, double lat, double lon) {
-   if (isSeaArray == NULL) return true;
-   int iLon = round (lon * 10  + 1800);
-   int iLat = round (-lat * 10  + 900);
-   return isSeaArray [(iLat * 3601) + iLon];
+/*! Read a bit (point 0 is the least significant bit of byte 0). */
+static inline bool getBit (const uint8_t *array, size_t index) {
+   return (array[index >> 3] >> (index & 7)) & 1u;   // byte = array[index / 8] , bit index % 8
+}
+
+/*! Set a bit to 1 (sea). */
+static inline void setBit (uint8_t *array, size_t index) {
+   array[index >> 3] |= (uint8_t) (1u << (index & 7));
+}
+
+/*! Clear a bit to 0 (earth or forbidden area). */
+static inline void clearBit (uint8_t *array, size_t index) {
+   array[index >> 3] &= (uint8_t) ~(1u << (index & 7));
 }
 
 /*! say if point is in sea */
-static inline bool isSeaTolerant (char * isSeaArray, double lat, double lon) {
-   if (isSeaArray == NULL) return true;
-   int iLonInf = floor (lon * 10  + 1800);
-   int iLonSup = ceil (lon * 10  + 1800);
-   int iLatInf = floor (-lat * 10  + 900);
-   int iLatSup = ceil (-lat * 10  + 900);
-   return isSeaArray [(iLatInf * 3601) + iLonInf]
-       || isSeaArray [(iLatInf * 3601) + iLonSup]
-       || isSeaArray [(iLatSup * 3601) + iLonInf]
-       || isSeaArray [(iLatSup * 3601) + iLonSup];
+static inline bool isSea (const SeaMask *mask, double lat, double lon) {
+   if (mask == NULL) return true;
+   const int r = mask->resolution;
+   int iLon = round (lon * r + 180 * r);
+   int iLat = round (-lat * r + 90 * r);
+   return getBit (mask->bits, (size_t) iLat * mask->nLon + iLon);
+}
+
+/*! say if point is in sea (tolerant) */
+static inline bool isSeaTolerant (const SeaMask *mask, double lat, double lon) {
+   if (mask == NULL) return true;
+   const int r = mask->resolution;
+   const double x = lon * r + 180 * r;
+   const double y = -lat * r + 90 * r;
+   int iLonInf = floor (x);
+   int iLonSup = ceil (x);
+   int iLatInf = floor (y);
+   int iLatSup = ceil (y);
+   return getBit (mask->bits, (size_t) iLatInf * mask->nLon + iLonInf)
+       || getBit (mask->bits, (size_t) iLatInf * mask->nLon + iLonSup)
+       || getBit (mask->bits, (size_t) iLatSup * mask->nLon + iLonInf)
+       || getBit (mask->bits, (size_t) iLatSup * mask->nLon + iLonSup);
 }
 
 /*! return angle on [0, 360 ] interval */

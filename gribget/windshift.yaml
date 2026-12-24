@@ -1,0 +1,19 @@
+# Synthetic GRIB - Wind shift from NE to NW
+---
+stepHours: 1
+dataDate: 20261213
+dataTime: 0
+
+areas:
+  - name: 0
+    latFirst: 40
+    latLast: 25
+    lonFirst: -50
+    lonLast: -30
+
+    # t, twd, tws, w
+    winds:
+      - [0,    45, 15, 0]
+      - [24,   45, 15, 0]
+      - [27,  -45, 15, 0]
+      - [240, -45, 15, 0]
