@@ -1,3 +1,31 @@
-git add www
-git commit -m "second commit"
-git push -u origin main
+#!/bin/bash
+
+set -e
+
+cd "$HOME/rcube"
+
+if [ $# -eq 0 ]; then
+    echo "Usage: gitupdate \"Commit message\""
+    exit 1
+fi
+
+git add -A
+
+if git diff --cached --quiet; then
+    echo "No changes to commit."
+    exit 0
+fi
+
+git diff --cached --stat
+
+read -r -p "Commit and push? [y/N] " answer
+
+if [[ "$answer" != "y" ]]; then
+    echo "Cancelled. Changes remain staged."
+    exit 0
+fi
+
+git commit -m "$*"
+git push
+
+echo "GitHub update completed successfully."
