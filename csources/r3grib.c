@@ -12,6 +12,10 @@
 #include "readgriball.h"
 
 #define  EPSILON 0.001                 // for approximat value
+                                       //
+typedef struct {
+   double u, v, g, w;
+} FlowValues;
 
 /*! return difference in hours between two zones (current zone and Wind zone) */
 double zoneTimeDiff (const Zone *zone1, const Zone *zone0) {
@@ -370,10 +374,6 @@ static inline double flowBilinear (double p00, double p10, double p01,
    double p11, double fx, double fy) {
    return flowLerp (flowLerp (p00, p10, fx), flowLerp (p01, p11, fx), fy);
 }
-
-typedef struct {
-   double u, v, g, w;
-} FlowValues;
 
 /*! Spatial interpolation on a single forecast time plane.
     Only the meteorological components of FlowP are used. */

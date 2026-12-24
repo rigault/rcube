@@ -66,6 +66,9 @@
 !/www/package.json
 !/www/package-lock.json
 
+# For IoS
+/www/www4Ios
+
 # ==================================================
 # Generated and temporary files
 # ==================================================

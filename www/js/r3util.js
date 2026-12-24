@@ -819,6 +819,7 @@ function helpInfoHtml(data, full) {
     API server port: ${data["API server port"]}<br>
     Memory usage: ${data["Memory usage in bytes"].toLocaleString("fr-FR")}<br>
     Authorization-Level: ${data["Authorization-Level"]}<br>
+    Sea mask resolution (arcmin): ${data["Sea mask resolution (arcmin)"] ?? "N/A"}<br>
     Client IP address: ${data["Client IP Address"]}<br>
     User Agent: ${data["User Agent"]}<br>
     Compilation-date: ${data["Compilation-date"]}<br>
