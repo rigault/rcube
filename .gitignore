@@ -49,7 +49,6 @@
 !/www/js/
 !/www/js/*
 /www/js/*/
-/www/js/r3param.js
 
 # Documentation
 # No subdirectories

@@ -1,3 +1,7 @@
+// Current authentication credentials.
+let userId = "";
+let password = "";
+
 /**
  * Automatically add authentication to Rcube API requests.
  */
@@ -718,7 +722,7 @@ async function promptForCreds() {
       didOpen: () => {
          const popup = Swal.getPopup();
          const user = popup.querySelector("#swal-user");
-         user.value = userId === "anonymous" ? "" : userId;
+         user.value = userId;
          (user.value ? popup.querySelector("#swal-pass") : user).focus();
       },
       preConfirm: async () => {
@@ -751,8 +755,8 @@ async function promptForCreds() {
    }
    if (res.isDenied) {
       ++authStatusGeneration;
-      userId = "anonymous";
-      password = "anonymous";
+      userId = "";
+      password = "";
       updateAuthIndicator("guest");
       return "guest";
    }
