@@ -328,11 +328,6 @@ async function getGrib () {
    } finally { gribGetBusy = false; }
 }
 
-document.addEventListener ('DOMContentLoaded', () => {
-   if (typeof gribSyncActivated !== 'undefined' && gribSyncActivated === true)
-      document.getElementById ('gribSyncMenu').style.display = '';
-});
-
 /** Send a request to the local RCube server. */
 async function gribSyncRequest (action, model = '') {
    const params = new URLSearchParams ({type: REQ.SYNC_GRIB, action});

@@ -24,6 +24,7 @@
 <a href="#chap3">3. Documentation</a>
 <a href="#chap4">4. Files</a>
 <a href="#chap5">5. Configuration and initialization</a>
+<a href="#serverCapabilities"> &nbsp; Embedded/Cloud and server capabilities</a>
 <a href="#chap6">6. Server communication</a>
 <a href="#chap7">7. Routing and weather tools</a>
 <a href="#technicalRouting"> &nbsp; Routing parameters and recommendations</a>
@@ -131,12 +132,12 @@
 </div> <!-- menu -->
 <div class="main">
 <h1 id="chap1">1. Introduction</h1>
-<p><em>Routing and client documentation updated on 22 December 2026.</em></p>
+<p><em>Routing and client documentation updated on 25 December 2026.</em></p>
 
 <p>The RCube client is a standard web front end built with HTML, CSS, and JavaScript. 
 The entry point is <code>index.html</code>, which defines the menus, map container, animation controls and status bar. The client uses classic JavaScript scripts sharing global state. Routing calculations and GRIB processing are performed by the C server; the client sends HTTP requests and displays the results.</p>
 
-<p>GPS and AIS data are acquired directly by the embedded r3server through NMEA serial ports (see the server technical annex).</p>
+<p>The same client files are used in both embedded and Cloud deployments. The embedded r3server can acquire GPS and AIS through NMEA serial ports; optional services are discovered from the server at startup (see <a href="#serverCapabilities">server capabilities</a>).</p>
 
 <p>The client uses the following libraries:</p>
 
@@ -159,7 +160,7 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
   <li>1 — OSM: OpenStreetMap with OpenSeaMap overlays; wind is displayed using wind barbs.</li>
   <li>2 — LOCAL: local GeoJSON map and wind barbs (see annex).</li>
 </ul>
-<p>WINDY and OSM require access to external map services. LOCAL does not require an external map provider, but routing still requires access to the RCube server.</p>
+<p>WINDY and OSM require access to external map services. LOCAL does not require an external map provider, but routing still requires access to the RCube server. Map mode is independent of deployment: any of the three basemaps can be used with either the embedded or Cloud server subject to map/data availability.</p>
 <p>For OSM, use <code>https://tile.openstreetmap.org/{z}/{x}/{y}.png</code> with linked OpenStreetMap copyright attribution. Access the application through HTTP or HTTPS (e.g. <code>http://localhost:8080/</code> onboard); opening HTML directly with file:// may cause tile HTTP 403 errors due to missing Referer. OSM still requires Internet access.</p>
 <p><code>chooseMapMode()</code> displays a SweetAlert2 dialog. <code>initMapAccordingToMode()</code> dispatches to <code>loadWindyAndInit()</code>, <code>initMapOSM()</code> or <code>initMapGeoJson()</code>. Common initialization is performed by <code>additionalInit()</code>.</p>
 
@@ -272,10 +273,10 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <td>r3.js</td><td>Core application logic, global state, routing requests, competitors, waypoints, POIs, route display, animation and persistence.</td>
 </tr>
 <tr>
-<td>r3util.js</td><td>Weather forecasts, meteograms, Windy/RCube wind comparison, authentication and server diagnostics.</td>
+<td>r3util.js</td><td>Weather forecasts, meteograms, Windy/RCube wind comparison, runtime authentication, server capability discovery and diagnostics.</td>
 </tr>
 <tr>
-<td>r3param.js</td><td>Deployment configuration, server URLs, authentication settings, Windy API key, GPS and AIS settings.</td>
+<td>r3param.js</td><td>Shared client configuration, automatic API URL selection, initial capability flags, Windy API key and polling intervals.</td>
 </tr>
 <tr>
 <td>r3par.js</td><td>Routing parameters UI, including the Technical tab and polar-based recommendations. Associated with r3par.css.</td>
@@ -317,22 +318,42 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <p>package.json and eslint.config.js define the behavior. </p>
 
 <h1 id="chap5">5. Configuration and initialization</h1>
-<p>The file <code>js/r3param.js</code> contains deployment-specific settings.</p>
+<p>Since 25 December 2026, a single <code>js/r3param.js</code> is distributed to both embedded and Cloud installations. Server-specific service configuration belongs in <code>par/routing.yaml</code>, not in JavaScript.</p>
+<h2 id="serverCapabilities">Embedded/Cloud and server capabilities</h2>
+<pre>const isCloud = (window.location.hostname === "rcube.ddns.net");
+let apiUrl = isCloud
+   ? `${window.location.origin}/post-api/?_=${Date.now()}`
+   : window.location.origin;</pre>
+<table><thead><tr><th>Setting</th><th>Embedded (typical)</th><th>Cloud (typical)</th></tr></thead><tbody>
+<tr><td>Web access</td><td>http://localhost:8080</td><td>https://rcube.ddns.net</td></tr>
+<tr><td>API</td><td>Same origin, direct C server</td><td>Same origin, /post-api/ via Nginx</td></tr>
+<tr><td>Authentication</td><td>AUTHENT: 0 (trusted local machine)</td><td>AUTHENT: 1 (HTTPS)</td></tr>
+<tr><td>GPS / AIS / Track / Grib Sync</td><td>Enabled according to server configuration</td><td>Normally disabled</td></tr>
+<tr><td>Grib Get</td><td>Available to administrators</td><td>Available to administrators</td></tr>
+<tr><td>Map mode</td><td>LOCAL, OSM or WINDY</td><td>LOCAL, OSM or WINDY</td></tr>
+</tbody></table>
+<p>The hostname selects the API endpoint, not the available services. The same-origin rule also avoids cross-origin requests for local HTTP; this configuration assumes the production Cloud hostname or a directly accessed C server.</p>
 <table><caption>Client configuration</caption><thead><tr><th>Parameter</th><th>Meaning</th></tr></thead><tbody>
-<tr><td><code>apiUrl</code></td><td>RCube API URL.</td></tr>
-<tr><td><code>userId, password</code></td><td>Runtime credentials, initially empty; never embed privileged credentials.</td></tr>
+<tr><td><code>isCloud, apiUrl</code></td><td>Automatically selected deployment endpoint.</td></tr>
 <tr><td><code>rCubeKey</code></td><td>Windy API key.</td></tr>
 <tr><td><code>DMSType</code></td><td>Coordinate display format.</td></tr>
-<tr><td><code>gpsActivated, aisActivated</code></td><td>Service activation flags.</td></tr>
-<tr><td><code>gpsTimer, aisTimer</code></td><td>Polling intervals in seconds; zero disables polling.</td></tr>
+<tr><td><code>gpsActivated, aisActivated, trackActivated, gribSyncActivated</code></td><td>Mutable capability flags, initially false; populated from API 0, not manually configured.</td></tr>
+<tr><td><code>gpsTimer, aisTimer</code></td><td>Polling intervals (2 and 5 seconds); zero disables the corresponding polling.</td></tr>
 <tr><td><code>clearAppState</code></td><td>Clear browser local storage at startup.</td></tr>
 <tr><td><code>marksFile</code></td><td>Virtual Regatta marks file.</td></tr>
-<tr><td><code>gribSyncActivated</code></td><td>Enable the Grib Sync menu when true; otherwise hidden.</td></tr>
-</tbody>
-</table>
-<p>JavaScript configuration is visible to browser users. Do not embed privileged credentials in distributed scripts. Use HTTPS for remote authentication and restrict public API keys where supported.</p>
+</tbody></table>
+<p><code>userId</code> and <code>password</code> are runtime variables in <code>r3util.js</code>, initially empty. JavaScript configuration is visible to browser users: do not embed privileged credentials in distributed scripts. Use HTTPS for remote authentication and restrict public API keys where supported.</p>
+<p><code>loadServerCapabilities()</code> in <code>r3util.js</code> sends POST <code>type=0</code> (REQ.TEST), with <code>cache: "no-store"</code> and a ten-second timeout. The response includes four service flags and the informational boolean <code>authent</code>. Each service is enabled only if its field is strictly the JSON boolean <code>true</code>. Missing or malformed flags remain disabled; HTTP, JSON, application or network failure resets all four flags to false and logs a warning. Thus older servers without these fields do not activate unconfirmed services. The flags describe configured availability, not sensor reception, active recording or the user's authorization level.</p>
 <h2>Startup sequence</h2>
-<ol><li>On <code>DOMContentLoaded</code>, call <code>refreshAuthIndicator()</code> asynchronously and restore state using <code>loadAppState()</code>, or clear local storage if requested.</li><li>Select the map mode using <code>chooseMapMode()</code>.</li><li>Save the state using <code>saveAppState()</code>.</li><li>Call <code>initMapAccordingToMode()</code>. The startup exception handler selects LOCAL mode if an exception is caught.</li></ol>
+<ol>
+<li>On <code>DOMContentLoaded</code>, call <code>refreshAuthIndicator()</code> asynchronously and initiate <code>loadServerCapabilities()</code>, followed by <code>updateCapabilityMenus()</code>.</li>
+<li>In parallel, restore state using <code>loadAppState()</code> (or clear local storage), select the map mode using <code>chooseMapMode()</code>, and save using <code>saveAppState()</code>.</li>
+<li>Wait for capability discovery before calling <code>initMapAccordingToMode()</code>, including the fallback to LOCAL when map selection fails.</li>
+<li><code>updateCapabilityMenus()</code> shows the initially hidden Track, Grib Sync and Developer AIS Dump entries only when the corresponding capability is true. Common map initialization starts the enabled GPS/AIS and Track polling; the Grib Sync dialog also checks its flag.</li>
+</ol>
+<p>Capabilities are retrieved at page startup, not continually refreshed. After changing server configuration, restart r3server and reload the client. The authentication indicator remains a separate check; server-side authorization remains authoritative.</p>
+<h2>Deployment</h2>
+<p>The common <code>r3param.js</code> is now included in Git and in the Web upload procedure: remove its exclusion from <code>.gitignore</code> and from the upload rsync command. A separate <code>r3paramCloud.js</code> is no longer needed. Deploy the changed HTML, JavaScript and C server together. Preserve each machine's own <code>par/routing.yaml</code>; the Web upload does not transfer it.</p>
 <h2>Application state persistence</h2>
 <p><code>saveAppState()</code> and <code>loadAppState()</code> in <code>r3.js</code> use browser <code>localStorage</code>.</p>
 <ul><li><code>competitors</code>: names, positions and colors.</li><li><code>polarName</code>: confirmed routing wind polar (bare filename).</li><li><code>polWaveName</code>: confirmed routing wave polar (bare filename).</li><li><code>POIs</code>: serializable points of interest.</li><li><code>myWayPoints</code>: waypoints and destination.</li><li><code>mapMode</code>: selected map mode.</li><li><code>routeParam</code>: routing parameters, including the shared boolean <code>mostComplete</code> and TWA segments.</li><li><code>routingTimeStepVersion</code>: version marker for the time-step migration.</li></ul>
@@ -347,7 +368,7 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <p>A 504 Gateway Timeout may mean that Nginx stopped waiting while the C server is still calculating. A direct localhost request can help diagnose this; the proxy read timeout may need to be increased. <code>requestOne()</code> clears its spinner in a finally block and awaits the final display update; clipboard failures do not block routing. <code>requestBestTime()</code> stops subsequent trials on the first technical failure while retaining previous results. Requests are not automatically retried.</p>
 <h2>Authentication and security</h2>
 <p><code>promptForCreds()</code> validates candidate runtime credentials using <code>probeAuthorizationLevel()</code> before committing them. The probe sends POST <code>type=0</code> through the original fetch function (10-second timeout) and reads <code>Authorization-Level</code>: a strictly positive level confirms sign-in, while 0 or HTTP 401 rejects it. A network or malformed-response error is reported separately. An unsuccessful attempt does not overwrite the credentials already in use.</p>
-<p><code>refreshAuthIndicator()</code> runs at startup. The Sign in button reports <em>Checking…</em>, <em>Guest</em>, the validated user name, <em>Unknown</em> if verification fails, or <em>Local</em> when this authentication scheme is not enabled for the API URL. Selecting <em>Continue as guest</em> resets runtime credentials to anonymous. LOCAL map mode is independent of API authentication; the indicator is not a continuous server health check.</p>
+<p><code>refreshAuthIndicator()</code> runs at startup. The Sign in button reports <em>Checking…</em>, <em>Guest</em>, the validated user name, <em>Unknown</em> if verification fails, or <em>Local</em> when this authentication scheme is not enabled for the API URL. Selecting <em>Continue as guest</em> clears both runtime credential strings. LOCAL map mode is independent of API authentication; the indicator is not a continuous server health check.</p>
 <p>The wrapper in <code>r3util.js</code> retains the original <code>window.fetch</code> and limits automatic Basic authentication to the exact string <code>apiUrl</code> on RCube's production HTTPS hostname. <code>rcubeAuthHeaders()</code> preserves other headers, removes any previous Authorization header, and uses <code>TextEncoder</code> to encode <code>user:password</code> as UTF-8 bytes before Base64. Guest requests have no explicit Basic header. Both guest and authenticated requests to that API use <code>credentials: "omit"</code> to avoid reusing browser-managed credentials, and <code>redirect: "error"</code>. Base64 is not encryption; HTTPS is essential.</p>
 <p>Requests using a Request object or a different URL representation do not receive the header from this wrapper. Local HTTP requests do not receive it. Administrative permissions remain enforced by the server; do not embed privileged credentials in distributed JavaScript or localStorage. The wrapper is not a general-purpose authentication mechanism for arbitrary URLs. A command-line diagnostic is <code>curl -u admin -d "type=0" https://rcube.ddns.net/post-api/</code>; curl prompts for the password, and the useful result is the returned authorization level.</p>
 <p>See the <a href="r3ServerTechDoc.html">Server Technical Documentation</a> for the API specification.</p>
@@ -412,21 +433,18 @@ The entry point is <code>index.html</code>, which defines the menus, map contain
 <p>Press <kbd>Ctrl+D</kbd> to toggle the Developer menu. It provides wind comparison, isochrone and parameter dumps, file inspection, GPX route access, AIS diagnostics, replay, server reinitialization and port dumps. It also links to API testing and technical documentation.</p>
 
 <h2 id="jsMaintenance">JavaScript maintenance and regression tests</h2>
-<p>The 19 December 2026 audit covered the 27 application JavaScript files and four top-level HTML pages, excluding deployment-specific <code>r3param.js</code>, libraries and backup copies. Obsolete functions, five unused global definitions, one identical duplicate (<code>downloadTextFile()</code>, retained in <code>util.js</code>), unused local bindings and associated comments were removed. The cleanup reduced the source by 375 net lines before the subsequent GRIB Check correction. Remaining functions referenced by HTML handlers or other classic scripts must not be deleted on the basis of per-file usage alone.</p>
+<p>The 19 December 2026 audit covered the 27 application JavaScript files and four top-level HTML pages, excluding the then deployment-specific <code>r3param.js</code>, libraries and backup copies. Obsolete functions, five unused global definitions, one identical duplicate (<code>downloadTextFile()</code>, retained in <code>util.js</code>), unused local bindings and associated comments were removed. The cleanup reduced the source by 375 net lines before the subsequent GRIB Check correction. Remaining functions referenced by HTML handlers or other classic scripts must not be deleted on the basis of per-file usage alone.</p>
 <p>Verification included parsing all supplied scripts and inline HTML scripts, cross-file reference checks, simulated tests for time-step migration, polar persistence, conventional/VR routing dialogs, authentication, report output and eight GRIB Check scenarios. The application owner then confirmed the corrected Web workflow. Simulated tests do not replace end-to-end testing against the live API and actual Windy/Leaflet services.</p>
 <p>Updated script URLs in the HTML pages carry version query parameters to avoid reusing old cached scripts. Keep backup directories outside the public web root, especially if they contain old deployment configurations.</p>
 
 <h1 id="chap9">9. GPS and AIS</h1>
 <h2>Configuration</h2>
-<p>Example settings in <code>r3param.js</code> for onboard use:</p>
-<pre>let apiUrl = "http://localhost:8080";
-let gpsActivated = true;
-let aisActivated = true;
-let gpsTimer = 2;
-let aisTimer = 5;</pre>
-<p>Intervals are in seconds; these are recommended values, not mandatory defaults. Disable the flags for deployments without onboard sensors. Both services use the same API URL. No separate AIS/GPS server is required.</p>
+<p>Configure NMEA serial ports on the embedded server in <code>par/routing.yaml</code>; leave the list empty or omit it on the Cloud server. API 0 currently reports both <code>gpsActivated</code> and <code>aisActivated</code> as true when at least one NMEA port is configured, regardless of which messages are actually received. A valid GPS fix and recent AIS targets are determined separately by APIs 18 and 19. In the shared <code>r3param.js</code>, the polling intervals remain:</p>
+<pre>const gpsTimer = 2;
+const aisTimer = 5;</pre>
+<p>Intervals are in seconds. A timer of zero prevents polling even when the capability is present. Both services use the same API URL. No separate AIS/GPS server is required.</p>
 <h2>Acquisition and display</h2>
-<p><code>additionalInit()</code> in init.js starts polling after map initialization. In aisgps.js, <code>fetchGpsPosition()</code> sends REQ.NMEA_GPS (18) and <code>fetchAisPosition()</code> sends REQ.NMEA_AIS (19), using HTTP POST. <code>showBoatPosition()</code> updates the GPS marker and removes it when the position is invalid. <code>showAisTargets()</code> maintains Leaflet markers by MMSI, updating existing markers rather than duplicating them. Missing targets are removed on a complete response; the collision-enabled client also removes non-updated markers on truncated responses.</p>
+<p><code>additionalInit()</code> in init.js starts each enabled polling loop after map initialization, provided its interval is positive. In aisgps.js, <code>fetchGpsPosition()</code> sends REQ.NMEA_GPS (18) and <code>fetchAisPosition()</code> sends REQ.NMEA_AIS (19), using HTTP POST. <code>showBoatPosition()</code> updates the GPS marker and removes it when the position is invalid. <code>showAisTargets()</code> maintains Leaflet markers by MMSI, updating existing markers rather than duplicating them. Missing targets are removed on a complete response; the collision-enabled client also removes non-updated markers on truncated responses.</p>
 <h2>Own boat GPS symbol</h2>
 <p><code>createGpsIcon(cog)</code> creates a 44 × 44 pixel Leaflet DivIcon with a blue SVG arrow, white outline and dashed localization circle. <code>showBoatPosition()</code> updates the icon using setIcon() at each GPS update. The anchor is centered (22,22) and zIndexOffset is 1000. The arrow rotates clockwise from north according to COG; an unavailable COG is represented by a blue dot. COG is direction of motion over ground, not heading, and may be unstable at low speed. No server or GPS JSON change is needed.</p>
 <svg width="66" height="66" viewBox="0 0 100 100"><circle cx="50" cy="50" r="35" fill="#e5f3ff" stroke="#0077dd" stroke-dasharray="4 4"/><g transform="rotate(270 50 50)"><path d="M50 12 L69 78 L50 66 L31 78 Z" fill="#0077dd" stroke="white" stroke-width="5"/><path d="M50 12 L69 78 L50 66 L31 78 Z" fill="none" stroke="#003b70" stroke-width="1.5"/></g></svg>
@@ -449,12 +467,12 @@ let aisTimer = 5;</pre>
 </tbody></table>
 <p><code>createAisIcon()</code> preserves the AIS class color and shape. <code>aisAlarmStyle()</code> installs a one-second CSS animation once (disabled for reduced-motion preference). <code>aisPopupContent()</code> and <code>aisDump()</code> display distance, CPA, TCPA in minutes and risk. Null values are displayed as a dash; negative TCPA is displayed as Passed. The dump is a snapshot, sorted by alarm, watch, unknown, then no alert, and by non-negative TCPA within each group.</p>
 <p>Red and orange halos and simultaneous alerts were verified using simulated GPS and AIS. Loss of GPS, stale data and other edge cases remain to be validated. No alert is not a guarantee of safety.</p>
-<p>GPS and AIS acquisition works offline in LOCAL mode. See the <a href="r3ServerTechDoc.html#Annexe1">server documentation</a> for serial configuration, JSON fields and simulation. AIS does not replace a proper navigational watch.</p>
+<p>GPS and AIS acquisition by the embedded server does not require Internet access; use the LOCAL basemap when external map services are unavailable. See the <a href="r3ServerTechDoc.html#Annexe1">server documentation</a> for serial configuration, JSON fields and simulation. AIS does not replace a proper navigational watch.</p>
 
 <h1 id="chap10">10. GPS track management</h1>
 <h2>Architecture and initialization</h2>
 <p>Unlike a calculated route, a GPS track describes the actual voyage. The C server records valid NMEA GPS positions in CSV files independently of the browser. Only one track can be active at a time. Closing the browser does not stop recording. The former client-side GPS point accumulation in <code>aisgps.js</code> and the legacy <code>trace.js</code> are replaced by <code>track.js</code>.</p>
-<ul><li><code>r3.js</code>: defines <code>REQ.TRACK = 20</code>.</li><li><code>index.html</code>: loads <code>js/track.js</code> and provides the <code>trackMenu</code> button calling <code>trackManage()</code>.</li><li><code>init.js</code>: calls <code>trackInit()</code> after map initialization. Polling is independent of the GPS/AIS display flags.</li><li><code>r3.css</code>: dashboard presentation, responsive statistics grid and enabled/disabled button styles.</li></ul>
+<ul><li><code>r3.js</code>: defines <code>REQ.TRACK = 20</code>.</li><li><code>index.html</code>: loads <code>js/track.js</code> and provides the <code>trackMenu</code> button calling <code>trackManage()</code>, shown only when <code>trackActivated</code> is true.</li><li><code>init.js</code>: calls <code>trackInit()</code> after map initialization. Polling requires <code>trackActivated</code> from API 0, independently of the GPS/AIS display flags.</li><li><code>r3.css</code>: dashboard presentation, responsive statistics grid and enabled/disabled button styles.</li></ul>
 <h2>Server requests</h2>
 <p><code>trackRequest()</code> and <code>trackPost()</code> send form-encoded POST requests to <code>apiUrl</code>, with a five-second timeout and HTTP/JSON error handling. <code>trackList()</code> uses request 6 with <code>dir=track</code> and retains valid CSV file names.</p>
 <table><thead><tr><th>Action (type=20)</th><th>Parameters</th><th>Purpose</th></tr></thead><tbody>
@@ -467,7 +485,7 @@ let aisTimer = 5;</pre>
 </tbody></table>
 <p>See the <a href="r3ServerTechDoc.html#trackAPI">server API specification</a> for JSON fields and validation rules.</p>
 <h2>Map display and polling</h2>
-<p><code>trackInit()</code> starts <code>trackRefresh()</code> immediately and every five seconds. <code>trackBusy</code> prevents overlapping operations. The menu shows a red recording indicator or a pause symbol; idle displays Track. On reload, the active track is automatically retrieved from the server.</p>
+<p>When <code>trackActivated</code> is true, <code>trackInit()</code> starts <code>trackRefresh()</code> immediately and every five seconds; otherwise no Track polling starts. <code>trackBusy</code> prevents overlapping operations. The menu shows a red recording indicator or a pause symbol; idle displays Track. On reload, the active track is automatically retrieved from the server.</p>
 <p><code>trackLayers</code> is a Map indexed by CSV file name. Each entry contains a Leaflet polyline (orange, 2 pixels, opacity 0.8), its segments and the next read offset. <code>trackShow()</code> requests only missing points, following <code>next</code> and <code>more</code> (up to 20 pages per call, up to 2000 points per server page). Each point is <code>[time, lat, lon, cog, sog, segment]</code>. A change of segment starts a separate polyline part, avoiding a straight line across an interruption. Multiple tracks can be visible. <code>trackHide()</code> removes only the map layer; <code>trackHidden</code> prevents automatic redisplay of a manually hidden active track during the current browser session.</p>
 <h2>Track dashboard</h2>
 <p><code>trackManage()</code> opens a SweetAlert2 dialog with Start, Pause, Resume and Stop controls, enabled according to the server state. The file list offers visibility checkboxes and reopen, rename and delete actions. Deletion requires confirmation. The active file cannot be renamed or deleted. Reopening an old file requires no other active track and creates a new segment. The dialog is reopened after an action and <code>trackDashboardUpdate()</code> refreshes its statistics during polling.</p>
@@ -480,7 +498,7 @@ let aisTimer = 5;</pre>
 <h1 id="chap11">11. GRIB synchronization and direct download</h1>
 <p>Grib Sync (API 21) copies existing data from the reference server. Grib Get (API 22) obtains wind GRIB files directly from the original providers. Both operations require administrator authorization; neither transfers GRIB file contents through the browser.</p>
 <h2>Configuration and files</h2>
-<p>The Grib Sync entry in the Grib menu is intended for a local RCube server, for example on board. Set <code>const gribSyncActivated = true;</code> in <code>r3param.js</code> to enable it. The entry is hidden by default and shown by the DOMContentLoaded handler in <code>gribsync.js</code>. This flag controls the interface only, not server authorization.</p>
+<p>The Grib Sync entry is intended primarily for the embedded RCube server. Set <code>GRIB_SYNC: 1</code> in the server YAML file and restart r3server to enable API 21. The default is disabled. The menu is initially hidden and shown by <code>updateCapabilityMenus()</code> in <code>index.html</code> if API 0 returns <code>gribSyncActivated: true</code>. <code>gribSyncManage()</code> also checks this flag. The server independently rejects requests when synchronization is disabled and continues to enforce administrator authorization. Grib Get (API 22) is unaffected.</p>
 <ul><li><code>r3.js</code>: defines <code>REQ.SYNC_GRIB = 21</code>.</li><li><code>index.html</code>: loads <code>js/gribsync.js</code> and defines <code>gribSyncMenu</code>, calling <code>gribSyncManage()</code>.</li><li><code>r3.css</code>: styles the synchronization table and status cells.</li></ul>
 <h2>Synchronization requests (API 21)</h2>
 <p><code>gribSyncRequest(action, model)</code> sends a form-encoded POST to <code>apiUrl</code> with a ten-second per-request timeout, checking HTTP and _Error responses. <code>gribSyncWait()</code> retains support for older asynchronous servers by polling action=status every second while state=running. The current C implementation is synchronous for check/start and returns idle for status; thus a long synchronization can exceed the client's ten-second request timeout. There is no permanent polling timer. See the <a href="r3ServerTechDoc.html#gribSyncAPI">server API specification</a>.</p>

@@ -81,6 +81,7 @@ const int typeLevel [MAX_TYPE] = {
 char parameterFileName [MAX_SIZE_FILE_NAME];
 
 static bool stopServer = false;
+static bool trackActivated = false;        // true if track storage was initialized
 static double lastFeedbackTime = -60.0; // protect for Mail
                                         //
 struct uploadStatus {
@@ -489,12 +490,22 @@ static char *testToJson (int serverPort, const char *clientIP, const char *userA
       "  \"Memory usage in bytes\": %" PRId64 ",\n"
       "  \"Client IP Address\": \"%s\",\n"
       "  \"User Agent\": \"%s\",\n"
-      "  \"Authorization-Level\": %d\n}\n",
+      "  \"Authorization-Level\": %d,\n"
+      "  \"authent\": %s,\n"
+      "  \"gpsActivated\": %s,\n"
+      "  \"aisActivated\": %s,\n"
+      "  \"trackActivated\": %s,\n"
+      "  \"gribSyncActivated\": %s\n}\n",
       PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, parameterFileName, serverPort, 
       gribReaderVersion (), 
       windMem, oldWindMem, currentMem,
       tIsSea ? 60.0 / tIsSea->resolution : 0.0, tIsSea ? tIsSea->nBytes : (size_t) 0, __DATE__, getpid (), 
-      memoryUsage(), clientIP, userAgent, level
+      memoryUsage(), clientIP, userAgent, level,
+      par.authent ? "true" : "false",
+      par.nNmea > 0 ? "true" : "false",
+      par.nNmea > 0 ? "true" : "false",
+      trackActivated ? "true" : "false",
+      par.gribSync ? "true" : "false"
    );
    return out;
 }
@@ -754,6 +765,10 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       }
       break;
    case REQ_SYNC_GRIB:
+      if (!par.gribSync) {
+         snprintf (outBuffer, maxLen, "{\"_Error\":\"GRIB synchronization disabled\"}\n");
+         break;
+      }
       gribSyncRequest (clientReq->action, clientReq->model, outBuffer, maxLen);
       break;
    case REQ_GRIB_GET:
@@ -1099,9 +1114,12 @@ int main (int argc, char *argv[]) {
       return EXIT_FAILURE;
    }
    const double elapsed = monotonic () - start;
-   char trackPath[MAX_SIZE_FILE_NAME];
-   if (!buildRootName (par.trackDir, trackPath, sizeof trackPath) || !trackInit (trackPath, par.trackInterval))
-      fprintf (stderr, "Track initialization failed\n");
+   if (par.trackDir[0] != '\0' && par.trackInterval > 0) {
+      char trackPath[MAX_SIZE_FILE_NAME];
+      trackActivated = buildRootName (par.trackDir, trackPath, sizeof trackPath) &&
+                       trackInit (trackPath, par.trackInterval);
+      if (!trackActivated) fprintf (stderr, "Track initialization failed\n");
+   }
    // GPS thread
    for (int i = 0; i < par.nNmea; i++) {
       int ret = pthread_create (&thread, NULL, getNmea, (void *)(intptr_t)i);

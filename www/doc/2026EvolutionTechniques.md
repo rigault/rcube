@@ -2,7 +2,7 @@
 
 **Moteur de routage C · Acquisition GRIB · API HTTP · Client Web · GPS/AIS · Outils Python**
 
-*Version enrichie à partir des échanges de développement retrouvés jusqu'au 22 décembre 2026.*
+*Version enrichie à partir des échanges de développement retrouvés jusqu'au 25 décembre 2026.*
 
 ## 1. Acquisition et gestion des données GRIB
 
@@ -757,7 +757,7 @@ La réponse AIS fournit notamment le MMSI, le type de message de position, les c
 
 ### 12.4 Client Web — Affichage GPS et AIS
 
-- Intégration dans `aisgps.js`, avec activation et périodes d'interrogation définies dans `r3param.js` (`gpsActivated`, `aisActivated`, `gpsTimer`, `aisTimer`).
+- Intégration dans `aisgps.js`, avec activation initialement manuelle et périodes d'interrogation définies dans `r3param.js` (`gpsActivated`, `aisActivated`, `gpsTimer`, `aisTimer`). Depuis le 25 décembre, les capacités sont lues via l'API 0 (section 12 sexies).
 - Interrogation périodique de l'API depuis l'initialisation du client ; périodes recommandées de 2 secondes pour le GPS et 5 secondes pour l'AIS.
 - Affichage de la position GPS et, initialement, de la trace du bateau côté navigateur (remplacée le 29 novembre par le module Track serveur).
 - Gestion des marqueurs AIS Leaflet par MMSI : création, actualisation et retrait des cibles.
@@ -820,7 +820,7 @@ Les tests de perte GPS, de données périmées, des valeurs numériques et des c
 
 - Nouveau module `track.c` / `track.h`, initialisé avant les threads NMEA ; les positions GPS valides alimentent `trackUpdate()`.
 - Enregistrement autonome, même navigateur fermé. Une seule trace active, fichier CSV synchronisé sur disque, colonnes `time,lat,lon,cog,sog,segment`.
-- Paramètres YAML `TRACK_DIR: track/` et `TRACK_INTERVAL: 10` (secondes). Horloge monotone pour l'échantillonnage, date GPS pour les points.
+- Paramètres YAML `TRACK_DIR: track/` et `TRACK_INTERVAL: 10` (secondes, valeurs initiales historiques ; depuis le 25 décembre, chaîne vide et 0 par défaut, voir section 12 sexies). Horloge monotone pour l'échantillonnage, date GPS pour les points.
 - Requête `REQ_TRACK` (20) : `start`, `status`, `pause`, `resume`, `stop`, `points`, `rename`, `delete`. Listage via `type=6&dir=track`. Lecture paginée avec `from`, `next`, `more` (2000 points maximum par page).
 - Pause, reprise d'un fichier arrêté et récupération au redémarrage via `.active`. Nouveau segment après reprise ou interruption GPS ; aucune distance cumulée entre segments. Stop ferme le fichier déjà sauvegardé.
 - Statistiques : nombre de points, dates du premier et dernier point, distance en NM, SOG moyen et maximal, état et erreur.
@@ -879,7 +879,7 @@ Permettre au RCube local, notamment à bord, de récupérer les prévisions déj
 
 ### Client Web
 
-- Nouveau `gribsync.js`, entrée Grib Sync conditionnée par `gribSyncActivated` dans `r3param.js`.
+- Nouveau `gribsync.js`, entrée Grib Sync initialement conditionnée par une valeur manuelle de `gribSyncActivated` dans `r3param.js` ; depuis le 25 décembre, cette capacité provient du serveur (section 12 sexies).
 - Vérification à l'ouverture, tableau SweetAlert2, sélection des mises à jour disponibles et volume total dynamique.
 - Synchronisation séquentielle des modèles sélectionnés, interrogation de status chaque seconde pendant le travail et bilan final. Pas d'interrogation périodique permanente.
 
@@ -1046,6 +1046,97 @@ Gain observé : 103,30 s, facteur 17,8 (−94,4 %). Il s'agit du démarrage comp
 
 ---
 
+## 12 sexies. Unification des déploiements Embarqué et Cloud (25 décembre 2026)
+
+### Objectif et architecture
+
+Un seul jeu de sources C et de fichiers Web pour les deux environnements. La distinction se fait par configuration et non par duplication du code. Le fond de carte LOCAL, OSM ou Windy reste un choix indépendant du mode de déploiement.
+
+| Réglage | Embarqué (Zenbook) | Cloud (Beelink) |
+|---|---|---|
+| Accès Web | http://localhost:8080 | https://rcube.ddns.net |
+| API | Directe, même origine | /post-api/ via Nginx |
+| AUTHENT | 0, machine de confiance | 1, HTTPS et niveaux Nginx |
+| GPS/AIS | Ports NMEA configurés | Pas de NMEA |
+| Track | Répertoire et intervalle configurés | Désactivé |
+| Grib Sync (21) | 1 | Désactivé |
+| Grib Get (22) | Administrateur | Administrateur |
+
+Le serveur C reste à l'écoute sur 127.0.0.1. Le choix LOCAL du fond de carte ne signifie pas que le serveur est local.
+
+### Configuration et serveur C
+
+Extraits du fichier de paramètres, en complément des réglages de routage existants :
+
+```yaml
+# Embarqué
+AUTHENT: 0
+NMEA:
+  - [/dev/ttyACM0, 13]  # B9600, GPS
+  - [/dev/ttyUSB0, 15]  # B38400, AIS
+TRACK_DIR: track
+TRACK_INTERVAL: 2
+GRIB_SYNC: 1
+```
+
+```yaml
+# Cloud
+AUTHENT: 1
+# Pas de NMEA, TRACK_DIR, TRACK_INTERVAL ni GRIB_SYNC.
+```
+
+- `r3types.h` : ajout de `gribSync` dans `Par`.
+- `r3util.c` : lecture et export de GRIB_SYNC (0 ou 1). Suppression des anciennes valeurs automatiques Track : grâce à l'initialisation à zéro de `Par`, `trackDir` vaut une chaîne vide, `trackInterval`, `nNmea` et `gribSync` valent 0 en l'absence de réglage. L'export omet les paramètres Track vides/nuls.
+- `r3server.c` : initialiser Track uniquement si le répertoire est défini et l'intervalle positif ; `trackActivated` reflète le succès de cette initialisation. L'intervalle autorisé par le module est de 1 à 3600 secondes. Absence de configuration normale, sans message d'échec. API 20 renvoie « Track unavailable » si le stockage est indisponible.
+- API 21 : rejet si GRIB_SYNC désactivé (« GRIB synchronization disabled »), en plus du contrôle administrateur existant. L'API 22 reste indépendante.
+- Les modules NMEA et Track ne nécessitent pas de refonte. Les paramètres de services sont pris en compte au démarrage : redémarrer après modification du YAML.
+
+### API 0 : découverte des capacités
+
+La réponse `REQ_TEST` conserve ses champs existants, dont `Authorization-Level`, et ajoute cinq booléens :
+
+| Champ | Embarqué (exemple) | Cloud (exemple) | Signification |
+|---|---|---|---|
+| authent | false | true | Contrôle d'autorisation activé |
+| gpsActivated | true | false | Au moins un port NMEA configuré |
+| aisActivated | true | false | Même condition NMEA |
+| trackActivated | true | false | Initialisation du stockage réussie |
+| gribSyncActivated | true | false | GRIB_SYNC activé |
+
+Les flags GPS et AIS n'attestent pas de la réception des deux types de données : on ne spécialise pas les ports par type de message. La validité du GPS, les cibles AIS et l'état d'enregistrement restent fournis par les API 18, 19 et 20. Les capacités ne remplacent pas les autorisations.
+
+### Client JavaScript unifié
+
+`r3param.js` commun aux deux environnements :
+
+```js
+const isCloud = (window.location.hostname === "rcube.ddns.net");
+let apiUrl = isCloud
+   ? `${window.location.origin}/post-api/?_=${Date.now()}`
+   : window.location.origin;
+```
+
+- Conservation des paramètres client (clé Windy, format DMS, intervalles GPS 2 s et AIS 5 s). Les quatre flags de capacité sont initialisés à false.
+- `r3util.js` : identifiants d'authentification dynamiques `userId` et `password`, initialement vides. Sign in les valide par REQ.TEST et les conserve en mémoire ; Continue as guest les efface. Basic Auth reste limité à l'URL exacte de l'API de production HTTPS, indépendamment de la carte choisie et du champ authent.
+- `loadServerCapabilities()` interroge la requête 0 avec un délai de 10 s et sans cache. Seule la valeur booléenne true active un service ; champ absent/invalide, échec réseau, HTTP, JSON ou applicatif ne doivent pas activer les services non confirmés.
+- `index.html` : découverte des capacités en parallèle de la restauration de l'état et du choix cartographique ; attente avant l'initialisation de la carte, même en repli LOCAL. `updateCapabilityMenus()` affiche ou masque Track, Grib Sync et AIS Dump. Ils sont masqués initialement.
+- GPS/AIS : `additionalInit()` démarre les interrogations 18/19 uniquement lorsque les capacités correspondantes sont confirmées et les périodes positives. Track : interrogation 20 toutes les 5 s uniquement si trackActivated. `gribsync.js` n'a plus de gestionnaire DOMContentLoaded propre à l'affichage du menu Grib Sync ; le dialogue conserve son contrôle de la capacité.
+- Indicateur d'authentification indépendant de ces services ; Grib Get reste proposé indépendamment de Grib Sync. Pas de nouvelle interrogation périodique permanente des capacités.
+
+### Procédures Git et transfert Web
+
+Le fichier `www/js/r3param.js` n'est plus spécifique à chaque machine : suppression de son exclusion dans `.gitignore` et dans le rsync d'upload. `gitupdate` conserve son fonctionnement et la copie distincte `r3paramCloud.js` devient inutile. Les paramètres `routing.yaml` propres à chaque machine doivent être préservés (le transfert Web ne copie pas `par/` ; attention également aux mises à jour Git du YAML versionné). Le déploiement coordonné du serveur et du client garantit la disponibilité du nouveau contrat API.
+
+### Redémarrage depuis le bureau
+
+Proposition d'évolution du script existant sur le Zenbook, qui démarre le serveur et ouvre Chrome : si le port 8080 est déjà en écoute, demander l'arrêt via POST `type=-1793` (REQ_KILL, niveau administrateur 10), attendre la libération du port, puis relancer `./r3server 8080 /home/rr/rcube/par/routing.yaml` en arrière-plan avec `nohup` et journal `/home/rr/rcube/r3server.log`. Attendre la disponibilité HTTP de `/index.html` avant d'ouvrir Chrome. En cas d'échec, afficher une erreur Zenity sans lancer un second processus ni forcer l'arrêt. Le fichier .desktop peut conserver Terminal=false. Éviter le redémarrage pendant un calcul ou un téléchargement.
+
+### Validation
+
+Tests isolés de lecture et réexport YAML avec et sans services, ainsi que tests simulés JavaScript (14 cas) pour la découverte des capacités, les erreurs, les menus et l'ordre d'initialisation. Fonctionnement serveur et client confirmé par l'utilisateur. La procédure de redémarrage du lanceur reste à vérifier sur le poste. Documentation technique serveur et client et glossaire des paramètres mis à jour.
+
+---
+
 ## 13. Synthèse des évolutions par composant
 
 | Composant | Évolutions |
@@ -1091,6 +1182,9 @@ Gain observé : 103,30 s, facteur 17,8 (−94,4 %). Il s'agit du démarrage comp
 | `r3server.c` / `capi.c` | API 0 : résolution du masque et nombre d’octets du bitmap |
 | `engine.c` / `launch.js` / `launchVR.js` / `twa.js` | Pas minimal 5 min, choix supplémentaires 5 et 10 min |
 | `bench/` / `geo/` | Tests bitmap, benchmarks IsSea/TimeStep et génération ETOPO 2022 à 30″ |
+| `r3types.h` / `r3util.c` / `r3server.c` | Déploiement configurable Embarqué/Cloud ; défauts Track désactivés, GRIB_SYNC, cinq booléens de l'API 0 |
+| `r3param.js` / `r3util.js` / `index.html` / `gribsync.js` | Configuration Web unique, sélection automatique d'URL, découverte des capacités serveur, menus et polling conditionnels |
+| `.gitignore` / `upload` | Distribution du même r3param.js ; préservation des YAML de chaque machine |
 | Documentation technique | Mise à jour serveur/client, création de `Simulation_AIS.md`, nettoyage de `docpar.txt`, bilan final du moteur (section 8.9) et consolidation JavaScript (section 11.3) |
 
 ---
@@ -1126,6 +1220,7 @@ Gain observé : 103,30 s, facteur 17,8 (−94,4 %). Il s'agit du démarrage comp
 
 ### Client Web
 
+- Vérifier le redémarrage du serveur embarqué depuis l’icône du bureau avec le script Bash adapté.
 - Pérenniser les tests de non-régression JavaScript ; vérifier les parcours de connexion, lancement de routage, persistance et diagnostic GRIB sur un serveur de test.
 - Envisager une restauration plus robuste des clés `localStorage` individuelles en cas de donnée invalide, sans effacer l’ensemble de la configuration.
 
@@ -1161,6 +1256,7 @@ Gain observé : 103,30 s, facteur 17,8 (−94,4 %). Il s'agit du démarrage comp
 | 21 décembre 2026 | API 22 Grib Get, téléchargement direct en thread, vérification des horizons estimés, rectangle, suivi, publication contrôlée ; marges SweetAlert2 |
 | 21 décembre 2026 | Interpolation GRIB par indices ; réduction de FlowP de 24 à 16 octets, estimations mémoire (API 5 et 22), benchmark et routage réel avant/après validés |
 | 22 décembre 2026 | Bitmap terre/mer à résolution dynamique jusqu’à 30″, pas de 5/10 min, benchmarks et optimisation du démarrage VR (109,44 → 6,14 s) |
+| 25 décembre 2026 | Unification Embarqué/Cloud : client commun, services YAML, capacités API 0, menus et polling conditionnels, adaptation Git/upload et proposition de redémarrage depuis le bureau |
 
 *Les périodes historiques 2025 sont conservées pour mémoire, sans les présenter comme des nouveautés 2026. Les développements non confirmés sont signalés comme études ou travaux à vérifier.*
 
@@ -1168,4 +1264,4 @@ Gain observé : 103,30 s, facteur 17,8 (−94,4 %). Il s'agit du démarrage comp
 
 **RCube — Documentation technique évolutive**
 
-*Dernière mise à jour : 22 décembre 2026.*
+*Dernière mise à jour : 25 décembre 2026.*

@@ -42,6 +42,45 @@ window.fetch = function (url, options = {}) {
 };
 
 /**
+ * Read server capabilities before initializing navigation features.
+ * Missing, invalid or unavailable capabilities must not enable a feature.
+ */
+async function loadServerCapabilities () {
+   const controller = new AbortController();
+   const timeout = setTimeout(() => controller.abort(), 10000);
+   try {
+      const response = await fetch (apiUrl, {
+         method: "POST",
+         headers: {"Content-Type": "application/x-www-form-urlencoded"},
+         body: `type=${REQ.TEST}`,
+         cache: "no-store",
+         signal: controller.signal
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (data._Error) throw new Error(data._Error);
+
+      gpsActivated = data.gpsActivated === true;
+      aisActivated = data.aisActivated === true;
+      trackActivated = data.trackActivated === true;
+      gribSyncActivated = data.gribSyncActivated === true;
+
+      console.log("Server capabilities:", {
+         gpsActivated, aisActivated, trackActivated, gribSyncActivated
+      });
+      if (![data.gpsActivated, data.aisActivated, data.trackActivated,
+            data.gribSyncActivated].every(value => typeof value === "boolean")) {
+         console.warn("Incomplete server capabilities; unconfirmed features remain disabled.");
+      }
+   } catch (error) {
+      gpsActivated = aisActivated = trackActivated = gribSyncActivated = false;
+      console.warn("Unable to retrieve server capabilities:", error.message);
+   } finally {
+      clearTimeout(timeout);
+   }
+}
+
+/**
  * Sign-in status is based on the server's reported authorization level (REQ.TEST).
  * Level 0 is guest, including an invalid password silently mapped to anonymous by nginx.
  */

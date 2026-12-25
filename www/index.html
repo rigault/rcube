@@ -31,8 +31,8 @@
    <script src="js/r3besttime.js"></script>
    <script src="js/r3routereport.js?v=20261219e"></script>
    <script src="js/util.js?v=20261219e"></script>
-   <script src="js/r3util.js?v=20261219e"></script>
-   <script src="js/r3param.js"></script>
+   <script src="js/r3util.js?v=20261225"></script>
+   <script src="js/r3param.js?v=20261225"></script>
    <script src="js/r3par.js?v=20261219e"></script>
    <script src="js/feedback.js"></script>
    <script src="js/stamina.js"></script>
@@ -46,7 +46,7 @@
    <script src="js/marks.js?v=20261219e"></script>
    <script src="js/meters.js"></script>
    <script src="js/track.js"></script>
-   <script src="js/gribsync.js"></script>
+   <script src="js/gribsync.js?v=20261225"></script>
    <script src="js/windUtil.js"></script>
    <script src="js/r3.js?v=20261219e"></script>   
    <script src="js/twa.js"></script>
@@ -86,7 +86,7 @@
          </div>
       </div>
       <div class="dropdown">
-         <button class="menu" id="trackMenu" onclick="trackManage()">Track</button>
+         <button class="menu" id="trackMenu" style="display:none" onclick="trackManage()">Track</button>
       </div>
       <div class="dropdown">
          <button class="menu">Tech</button>
@@ -133,7 +133,7 @@
             <button class="menu-link" onclick="parDump();">Par Dump</button>
             <button class="menu-link" onclick="chooseDumpFile ();">File Dump</button>
             <button class="menu-link" onclick="showGpxRoute();">GPX Route</button>
-            <button class="menu-link" onclick="aisDump();">AIS Dump</button>
+            <button class="menu-link" id="aisDumpMenu" style="display:none" onclick="aisDump();">AIS Dump</button>
             <button class="menu-link" onclick="replay ();">Replay</button>
             <button class="menu-link" onclick="initServer();">ReInit</button>
             <button class="menu-link" onclick="dumpPorts(ports);">dump Ports</button>
@@ -242,18 +242,33 @@
         });
       }
    }
+   function updateCapabilityMenus () {
+      for (const [id, enabled] of [
+         ["trackMenu", trackActivated],
+         ["gribSyncMenu", gribSyncActivated],
+         ["aisDumpMenu", aisActivated]
+      ]) {
+         const button = document.getElementById(id);
+         if (button) button.style.display = enabled ? "" : "none";
+      }
+   }
+
    document.addEventListener('DOMContentLoaded', async () => {
       refreshAuthIndicator();
+      // Retrieve capabilities in parallel with the map choice.
+      const capabilitiesReady = loadServerCapabilities().then(updateCapabilityMenus);
       try {
          if (clearAppState) localStorage.clear(); else loadAppState ();
          mapMode = await chooseMapMode(mapMode);
          console.log('Selected map mode:', mapMode);
          saveAppState ();
+         await capabilitiesReady;
          initMapAccordingToMode();
       } catch (e) {
          console.error('Error choosing map mode:', e);
          // fallback
          mapMode = MAP_MODE.LOCAL;
+         await capabilitiesReady;
          initMapAccordingToMode();
       }
    });

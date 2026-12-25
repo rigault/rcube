@@ -2,10 +2,11 @@ const isCloud = (window.location.hostname === "rcube.ddns.net");
 
 let DMSType = DMS_DISPLAY.DMS;
 
-const gpsActivated = !isCloud;
-const aisActivated = !isCloud;
-const trackActivated = !isCloud;
-const gribSyncActivated = !isCloud;
+// Server capabilities (REQ.TEST), disabled until confirmed.
+let gpsActivated = false;
+let aisActivated = false;
+let trackActivated = false;
+let gribSyncActivated = false;
 
 const gpsTimer = 2;
 const aisTimer = 5;

@@ -31,6 +31,7 @@
    <a href="#routingRecommendations"> &nbsp; Paramètres recommandés</a>
    <a href="#routingBibliography"> &nbsp; Bibliographie routage</a>
    <a href="#chap6">6. Fichier de configuration du serveur</a>
+   <a href="#deploymentModes"> &nbsp; Embarqué / Cloud</a>
    <a href="#chap7">7. Code source</a>
    <a href="#chap8">8. Chargement des Grib</a>
    <a href="#chap9">9. Génération de Grib</a>
@@ -138,7 +139,7 @@
 <div class="main">
 
 <h1 id="chap1">1. Introduction</h1>
-<p><em>Documentation du routage et de l’API actualisée le 22 décembre 2026.</em></p>
+<p><em>Documentation du routage et de l’API actualisée le 25 décembre 2026.</em></p>
 
 <p>Le serveur est essentiellement constitué du logiciel <code>r3Server</code> qui gère une API REST pour le calcul de routes.</p>
 <p>Il existe aussi des pages statiques (html, css, js...) utiles à l'application. Le logiciel <code>r3Server</code> est aussi un serveur Web, même si il est
@@ -155,7 +156,8 @@ recommandé d'utiliser Nginx pour&nbsp;:</p>
 <p></p>
 <p>En annexe, on trouvera la description de l’acquisition GPS et AIS intégrée à r3server, pour une utilisation embarquée.</p>
 
-<p>Le serveur C écoute exclusivement sur l'interface de boucle locale (127.0.0.1), afin d'empêcher tout contournement de l'authentification réalisée par NGINX.</p>
+<p>Deux modes de déploiement utilisent désormais les mêmes sources C et les mêmes fichiers Web : Embarqué (accès direct à http://localhost:8080, sans Nginx) et Cloud (accès HTTPS à https://rcube.ddns.net, via Nginx). Les fonctionnalités optionnelles sont définies côté serveur dans <code>par/routing.yaml</code> et annoncées au client par la requête 0. Le choix du fond de carte LOCAL, OSM ou Windy est indépendant du déploiement. Voir <a href="#deploymentModes">les configurations types</a>.</p>
+<p>Le serveur C écoute exclusivement sur l'interface de boucle locale (127.0.0.1), afin d'empêcher tout contournement de l'authentification réalisée par NGINX en mode Cloud. En mode Embarqué, le navigateur s'exécute sur la même machine.</p>
 
 <p>Pour tester le serveur depuis une autre machine du LAN, utiliser l'accès via https et Nginx :</p>
 <p>Exemple de requête</p>
@@ -170,7 +172,7 @@ recommandé d'utiliser Nginx pour&nbsp;:</p>
 <p> De façon générale, l'installation du serveur suppose&nbsp;:</p>
 
 <ul>
-<li>La disponibilité d'un serveur accessible d'Internet,</li>
+<li>La disponibilité d’une machine Linux ; l’accès Internet et Nginx sont requis pour un hébergement Cloud public, pas pour l’usage embarqué local,</li>
 <li>l'installation de l'environnement (gcc, eccodes, curl) sur le serveur,</li>
 <li>le téléchargement des fichiers sources dans un répertoire <code>csources</code>,</li>
 <li>la compilation et l'édition de lien de ces sources,</li>
@@ -179,8 +181,7 @@ recommandé d'utiliser Nginx pour&nbsp;:</p>
 <li>la présence d'au moins un fichier polaire dans le répertoire <code>pol</code>,</li>
 <li>la présence d'au moins un fichier grib dans le répertoire <code>grib</code>. Utilisation recommandée de l'utilitaire <code>r3gribget</code> pour cela,</li>
 <li>la présence des fichiers statiques html, js, css dans le répertoire <code>www</code>,</li>
-<li>l'assurance que le fichier javascript <code>r3param.js</code> contient la clef d'accès à Windy et le nom ou l'adresse IP du serveur
-avec le ou les numéros de ports choisis côté serveur (8080 et suivants en général), </li>
+<li>la configuration commune <code>r3param.js</code> (clé Windy, intervalles d'interrogation et sélection automatique de l'URL de l'API selon le site chargé), sans identifiants en dur,</li>
 <li>le lancement du serveur,</li>
 <li>quelques tests en mode client avec curl,</li>
 <li>un test avec un navigateur est maintenant possible ;-)</li>
@@ -362,6 +363,15 @@ ou
     <p> Le numéro de port est obligatoire. Recommandé: 8080 </p>
     <p>Si le nom du fichier de paramètre est absent, le serveur utilise "routing.yaml". </p>
 
+<h2 id="embeddedRestart">Démarrage et redémarrage en mode embarqué</h2>
+<p>Sur le Zenbook, le lanceur du bureau appelle un script Bash qui travaille dans <code>/home/rr/rcube</code>, lance le serveur avec <code>par/routing.yaml</code> et ouvre Chrome à l'adresse <code>http://localhost:8080</code>. Le fichier .desktop peut conserver <code>Terminal=false</code>. Le journal du serveur est <code>/home/rr/rcube/r3server.log</code>.</p>
+<p>La requête administrative <code>REQ_KILL = -1793</code> demande un arrêt normal du serveur (niveau 10 requis). Avec AUTHENT: 0, les requêtes locales disposent de ce niveau. L'arrêt ne constitue pas un redémarrage en lui-même :</p>
+<pre>curl -fs --max-time 15 -d "type=-1793" http://localhost:8080</pre>
+<p>Procédure proposée pour faire du lanceur existant un lanceur de redémarrage : détecter si le port est en écoute (<code>ss</code>), demander l'arrêt si nécessaire, attendre que le port soit libéré, puis lancer :</p>
+<pre>cd /home/rr/rcube
+nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3server.log 2&gt;&amp;1 &amp;</pre>
+<p>Attendre ensuite qu'une requête HTTP vers <code>/index.html</code> réussisse avant d'ouvrir Chrome. Si l'arrêt, la libération du port ou le démarrage échoue, interrompre le script et afficher une erreur via Zenity ; ne pas lancer un second serveur ni forcer l'arrêt. Éviter cette opération pendant un calcul ou un téléchargement. Le nouveau comportement du lanceur reste à vérifier sur le poste.</p>
+
 <h1 id="chap5">5. API</h1>
 <h2> Présentation </h2>
 <p> L'API est une API REST. Les requêtes sont des requêtes HTTP POST sur le port spécifié lors du lancement du serveur.</p>
@@ -448,7 +458,7 @@ ou
          </tr>
          <tr><td>19</td><td>NMEA AIS</td><td>Liste des cibles AIS. Pas de paramètre.</td></tr>
          <tr><td>20</td><td>Track (REQ_TRACK)</td><td>Enregistrement et gestion des traces GPS. Paramètre action obligatoire. Voir <a href="#trackAPI">description des actions</a>.</td></tr>
-         <tr><td>21</td><td>Grib Sync (REQ_SYNC_GRIB)</td><td>Synchronisation des GRIB. Accès administrateur. Voir <a href="#gribSyncAPI">description des actions</a>.</td></tr>
+         <tr><td>21</td><td>Grib Sync (REQ_SYNC_GRIB)</td><td>Synchronisation des GRIB. GRIB_SYNC: 1 et accès administrateur requis. Voir <a href="#gribSyncAPI">description des actions</a>.</td></tr>
          <tr><td>22</td><td>Grib Get (REQ_GRIB_GET)</td><td>Acquisition directe d’un GRIB vent en arrière-plan. Accès administrateur. Voir <a href="#gribGetAPI">description des actions</a>.</td></tr>
        </tbody>
    </table>
@@ -647,26 +657,55 @@ curl https://rcube.ddns.net/post-api/ -d "type=0"
   "Conf File": "Exist: /home/rr/rcube/par/routing.yaml",
   "API server port": 8080,
   "Grib Reader": "ECCODES 2.34.1",
-  "Memory for Grib Wind": 251982432,
+  "Memory for Grib Wind": 389360160,
   "Memory for GribVrOld": 0,
   "Memory for Grib Current": 0,
-  "Compilation-date": "Dec 18 2026",
-  "PID": 183508,
-  "Memory usage in bytes": 280477696,
+  "Sea mask resolution (arcmin)": 0.5,
+  "Sea mask bitmap bytes": 116648101,
+  "Compilation-date": "Dec 25 2026",
+  "PID": 290097,
+  "Memory usage in bytes": 531144704,
   "Client IP Address": "90.105.63.148",
   "User Agent": "curl/8.18.0",
-  "Authorization-Level": 0
+  "Authorization-Level": 10,
+  "authent": false,
+  "gpsActivated": false,
+  "aisActivated": false,
+  "trackActivated": false,
+  "gribSyncActivated": false
 }
 </pre>
 
 <p>Les trois champs <code>Memory for Grib Wind</code>, <code>Memory for GribVrOld</code> et <code>Memory for Grib Current</code> donnent la taille calculée des tableaux météo en octets, en fonction de <code>sizeof(FlowP)</code> (16 octets depuis le 21 décembre 2026). <code>Memory usage in bytes</code> correspond à VmRSS, la mémoire résidente du processus Linux, convertie en octets (entier 64 bits). Elle n'est pas nécessairement supérieure à la taille allouée des grilles, notamment parce que des pages réservées par <code>calloc()</code> peuvent ne pas être résidentes. Voir <a href="#flowpMemory">la représentation mémoire des grilles</a>. Les chiffres de l'exemple ci-dessus sont antérieurs à cette optimisation.</p>
 
-<p>Depuis le 22 décembre, les réponses type 0 du serveur et de <code>capi</code> comportent aussi deux champs numériques (extrait de la réponse à 30″) :</p>
-<pre>{
-  "Sea mask resolution (arcmin)": 0.5,
-  "Sea mask bitmap bytes": 116648101
-}</pre>
+<h5 id="serverSeeMask">See mask resolution et Sea mask bitmap bytes</h5>
 <p>La résolution vaut 6, 1 ou 0.5 (0 sans masque). Le nombre d’octets décrit le bitmap seul, pas le fichier ASCII ni la mémoire totale du processus.</p>
+
+<h5 id="serverCapabilities">Capacités du serveur</h5>
+<table><thead><tr><th>Champ JSON</th><th>Condition d'activation</th></tr></thead><tbody>
+<tr><td><code>authent</code></td><td>AUTHENT activé ; distinct du niveau de la requête.</td></tr>
+<tr><td><code>gpsActivated</code></td><td>Au moins un port NMEA configuré (<code>par.nNmea &gt; 0</code>).</td></tr>
+<tr><td><code>aisActivated</code></td><td>Même condition NMEA : le type de données reçu n'est pas déduit du port.</td></tr>
+<tr><td><code>trackActivated</code></td><td>Stockage Track initialisé avec succès.</td></tr>
+<tr><td><code>gribSyncActivated</code></td><td>GRIB_SYNC activé.</td></tr>
+</tbody></table>
+
+<p>Extraits illustratifs pour les configurations types, en supposant une initialisation Track réussie :</p>
+<table><thead><tr><th>Embarqué</th><th>Cloud</th></tr></thead><tbody><tr><td><pre>{
+  "authent": false,
+  "gpsActivated": true,
+  "aisActivated": true,
+  "trackActivated": true,
+  "gribSyncActivated": true
+}</pre></td><td><pre>{
+  "authent": true,
+  "gpsActivated": false,
+  "aisActivated": false,
+  "trackActivated": false,
+  "gribSyncActivated": false
+}</pre></td></tr></tbody></table>
+
+<p>Les capacités ne sont pas un contrôle d'accès, ni un indicateur de réception GPS/AIS ou d'enregistrement en cours. Les réponses 18, 19 et 20 fournissent les états effectifs. Le client utilise ces booléens au démarrage pour les menus et interrogations périodiques ; le serveur contrôle ses propres autorisations. En Cloud, une requête invitée peut obtenir ces informations même avec AUTHENT activé.</p>
 
 <h4>Requête de routage pour un seul bateau type=1</h4>
 <p>Lance un routage pour un seul bateau. La comparaison de plusieurs compétiteurs est gérée par le client Web, qui envoie une requête indépendante pour chaque bateau. En mode classique, <code>model=GFS&amp;mostComplete=true</code> demande le GRIB GFS dont la fin de prévision est la plus lointaine (voir <a href="#gribSelection">sélection du GRIB</a>).</p>
@@ -1258,7 +1297,7 @@ curl http://localhost:8080 -d "type=20&amp;action=delete&amp;file=voyage.csv"</p
    "error": false
 }</pre>
 <p>Exemple fictif. Les actions autres que points renvoient ce même format en cas de succès. state vaut idle, recording ou paused. nPoints est le nombre de points enregistrés ; interval est exprimé en secondes ; startTime et lastTime sont les dates Unix du premier et du dernier point. distance est exprimée en milles marins et ne cumule que les déplacements à l’intérieur des segments. avgSog est la moyenne arithmétique des vitesses valides et maxSog leur maximum (en nœuds). error signale une erreur interne d’enregistrement ou de récupération. Après stop, les statistiques de la trace active sont réinitialisées. Le numéro de segment n’est pas inclus dans status.</p>
-<p>En cas de rejet d’une action, la réponse est de la forme <code>{"_Error":"Track already active"}</code>.</p>
+<p>En cas de rejet d’une action, la réponse est de la forme <code>{"_Error":"Track already active"}</code>. Si le stockage Track n’est pas initialisé, l’API renvoie <code>{"_Error":"Track unavailable"}</code>.</p>
 <h5>Réponse JSON : points</h5>
 <pre>{
    "file": "test.csv",
@@ -1272,7 +1311,7 @@ curl http://localhost:8080 -d "type=20&amp;action=delete&amp;file=voyage.csv"</p
 }</pre>
 <p>Chaque point contient dans l’ordre : time (secondes Unix GPS), lat, lon (degrés décimaux), cog (degrés), sog (nœuds), segment (entier, à partir de 0). Une valeur -1 indique un COG ou SOG indisponible. Au maximum 2000 points par réponse, éventuellement moins selon la taille du tampon HTTP. Si more vaut true, demander la page suivante avec from égal à next. Le client doit dessiner séparément les segments pour ne pas relier les positions de part et d’autre d’une interruption.</p>
 <h5>Implémentation serveur</h5>
-<p>Le module track.c, avec son interface track.h, est initialisé avant les threads NMEA par trackInit(). Les positions GPS valides sont transmises par nmea.c à trackUpdate(). L’échantillonnage utilise une horloge monotone ; la date enregistrée est celle du GPS. Un mutex interne protège l’enregistrement et les actions HTTP. common.c décode les paramètres, r3server.c appelle trackRequest() pour REQ_TRACK.</p>
+<p>Le module track.c, avec son interface track.h, est initialisé avant les threads NMEA par trackInit() seulement si TRACK_DIR est non vide et TRACK_INTERVAL strictement positif. Sa réussite détermine la capacité trackActivated ; une configuration absente ne déclenche pas d’erreur d’initialisation. Les positions GPS valides sont transmises par nmea.c à trackUpdate(). L’échantillonnage utilise une horloge monotone ; la date enregistrée est celle du GPS. Un mutex interne protège l’enregistrement et les actions HTTP. common.c décode les paramètres, r3server.c appelle trackRequest() pour REQ_TRACK.</p>
 <pre>time,lat,lon,cog,sog,segment
 1795968000,47.2500000,-2.3666667,0.00,5.00,0
 1795968010,47.2502315,-2.3666667,0.00,5.00,0</pre>
@@ -1280,7 +1319,7 @@ curl http://localhost:8080 -d "type=20&amp;action=delete&amp;file=voyage.csv"</p
 <p>Les tests serveur avec simulateur GPS ont validé les actions, la lecture CSV, la segmentation et la récupération après redémarrage. Pas encore d’export GPX, de statistiques historiques dédiées ni d’indicateur de fraîcheur GPS dans status. L’API de modification et de suppression doit rester réservée à un réseau de confiance ou être protégée par un contrôle d’accès adapté.</p>
 
 <h4 id="gribSyncAPI">Grib Sync type=21 (REQ_SYNC_GRIB)</h4>
-<p>Récupération par le serveur RCube local des GRIB déjà acquis sur le serveur de référence. Accès administrateur. Dans l'implémentation C actuelle, <code>check</code> et <code>start</code> sont synchrones : le résultat est renvoyé en fin de requête.</p>
+<p>Récupération par le serveur RCube local des GRIB déjà acquis sur le serveur de référence. Accès administrateur et GRIB_SYNC: 1 obligatoires ; lorsque cette fonctionnalité est désactivée, une requête autorisée renvoie <code>{"_Error":"GRIB synchronization disabled"}</code>. GRIB_SYNC ne conditionne pas l’API 22. Dans l'implémentation C actuelle, <code>check</code> et <code>start</code> sont synchrones : le résultat est renvoyé en fin de requête.</p>
 <table><thead><tr><th>Action</th><th>Paramètres</th><th>Rôle</th></tr></thead><tbody>
 <tr><td>check</td><td>—</td><td>Compare l'inventaire distant et les fichiers locaux pour GFS, ARPEGE, ECMWF et RTOFS.</td></tr>
 <tr><td>start</td><td>model (obligatoire)</td><td>Télécharge le fichier distant sélectionné pour un modèle.</td></tr>
@@ -1401,10 +1440,29 @@ FORBID_ZONES:
    <pre>AUTHENT: 1
 MAIL_PW_FILE: /chemin/prive/mail/password</pre>
    <p>En hébergement derrière NGINX, AUTHENT doit être activé. Le mot de passe SMTP est lu par <code>readSecret()</code> depuis un fichier distinct, protégé en mode 600 (répertoire 700). Le paramètre <code>MAIL_PW_FILE</code> remplace le stockage du mot de passe en clair dans routing.yaml. Les exports publics et les dumps de paramètres ne doivent pas contenir le secret. Saildocs utilise également un fichier secret externe.</p>
-   <h3>Paramètres Track</h3>
-   <pre>TRACK_DIR: track/
-TRACK_INTERVAL: 10</pre>
-   <p>Valeurs par défaut : track/ sous le répertoire de travail et intervalle de 10 secondes. TRACK_INTERVAL doit être compris entre 1 et 3600 secondes. Le répertoire de stockage est créé à l’initialisation si son répertoire parent existe.</p>
+   <h3 id="deploymentModes">Configurations Embarqué et Cloud</h3>
+   <p>Les deux déploiements utilisent le même exécutable et le même client Web. Seul le fichier de paramètres de chaque machine définit les services effectivement configurés. Extraits à compléter avec les paramètres habituels de routage et les chemins locaux :</p>
+   <h4>Embarqué (Zenbook, sans Nginx)</h4>
+   <pre>AUTHENT: 0
+NMEA:
+  - [/dev/ttyACM0, 13]  # B9600, GPS
+  - [/dev/ttyUSB0, 15]  # B38400, AIS
+TRACK_DIR: track
+TRACK_INTERVAL: 2
+GRIB_SYNC: 1</pre>
+   <h4>Cloud (serveur derrière Nginx)</h4>
+   <pre>AUTHENT: 1</pre>
+   <p>Omettre NMEA, TRACK_DIR, TRACK_INTERVAL et GRIB_SYNC en Cloud, ou mettre explicitement GRIB_SYNC: 0. Les paramètres sont indépendants ; AUTHENT ne désactive pas en lui-même les services optionnels. AUTHENT: 0 est réservé à la machine embarquée de confiance.</p>
+   <table><thead><tr><th>Paramètre</th><th>Valeur par défaut</th><th>Rôle</th></tr></thead><tbody>
+   <tr><td>AUTHENT</td><td>0</td><td>Désactive les contrôles de niveau (niveau administrateur) ; 1 les active.</td></tr>
+   <tr><td>NMEA</td><td>Aucun port</td><td>Liste de trois couples port/indice de débit au maximum.</td></tr>
+   <tr><td>TRACK_DIR</td><td>Chaîne vide</td><td>Répertoire de stockage des CSV, relatif à WD ou selon les règles de résolution des chemins du serveur.</td></tr>
+   <tr><td>TRACK_INTERVAL</td><td>0</td><td>Intervalle minimal en secondes ; 1 à 3600 pour activer le stockage avec un répertoire non vide.</td></tr>
+   <tr><td>GRIB_SYNC</td><td>0</td><td>1 autorise le service de synchronisation (API 21), en plus du contrôle du niveau administrateur.</td></tr>
+   </tbody></table>
+   <p>Les anciennes valeurs automatiques Track (track/ et 10 s) ont été supprimées. <code>readParam()</code> initialise la structure <code>Par</code> à zéro avant lecture. Le répertoire Track est créé à l’initialisation si son parent existe. <code>writeParam()</code> omet TRACK_DIR vide et TRACK_INTERVAL nul et écrit GRIB_SYNC. Les capacités sont décrites dans <a href="#serverCapabilities">la réponse de la requête 0</a>. Les booléens YAML sont exprimés sous la forme 0 ou 1.</p>
+   <p>Redémarrer le serveur après modification de ces réglages, puis recharger le client : l'initialisation des ports NMEA et du stockage Track intervient au démarrage de r3server et n'est pas remplacée par une simple réinitialisation de routage.</p>
+   <p>Le fichier commun <code>www/js/r3param.js</code> est désormais versionné et inclus dans le transfert des fichiers Web. Retirer son exclusion dans .gitignore et dans le script upload. Le transfert Web ne copie pas <code>par/</code> : conserver les YAML propres à chaque machine, y compris lors d'une mise à jour Git.</p>
    <h3>Paramètres du moteur de routage</h3>
 <p>Les noms de paramètres correspondants sont <code>ALGO</code>, <code>T_STEP</code> (heures, à distinguer du <code>timeStep</code> de l’API en secondes), <code>RANGE_COG</code>, <code>COG_STEP</code>, <code>N_SECTORS</code> et <code>PENALTY0/1/2</code> (secondes). Voir les <a href="#routingRecommendations">recommandations</a>. Les anciens réglages d’affichage GTK4 ont été retirés ; le formatage des coordonnées textuelles utilisé par le C (<code>DMS_DISP</code>) est conservé. Le dump brut (API 7) écrit <code>POR</code>, <code>PDEST</code>, <code>WP</code> et <code>FORBID_ZONES</code> en degrés décimaux numériques à six décimales, sans symbole degré, indépendamment de ce réglage ; <code>VR</code> est écrit comme entier 0 ou 1. La liste <code>NMEA</code> est écrite à partir de l’indice 0. <code>MOST_RECENT_GRIB</code> conserve son rôle lors de l’initialisation du serveur ; <code>mostComplete</code> ne constitue pas un nouveau paramètre YAML.</p>
 <p><code>ISSEA: geo/issea30sec.txt</code> sélectionne le masque à 30″ ; les deux anciens fichiers restent utilisables. <code>FORBID_ZONE_FILE</code> permet de charger un fichier de zones. Voir <a href="#seaMask">masque terre/mer</a>.</p>
@@ -2149,6 +2207,7 @@ crontab -l
   <p>Pour vérifier uniquement les identifiants, sans lancer un routage :</p>
   <pre><code>curl -u alice -d "type=0" https://rcube.ddns.net/post-api/</code></pre>
   <p>Le mot de passe est saisi à l'invite de curl. Lire <code>Authorization-Level</code> dans la réponse JSON : 0 indique un accès invité et non une connexion authentifiée. C'est également le contrôle utilisé par le menu Sign in du client Web depuis le 19 décembre 2026.</p>
+  <p>En mode embarqué de confiance, AUTHENT: 0 donne le niveau administrateur (10) sans identifiants. Le client n’envoie pas de Basic Auth à l’API HTTP locale. Le choix LOCAL du fond de carte n’a aucun effet sur l’authentification.</p>
   <p>Pour tester ensuite une requête de routage :</p>
   <pre><code>curl https://rcube.ddns.net/post-api/ -u alice \
   -d "type=1&amp;boat=hoho, 47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=true"
@@ -2177,16 +2236,16 @@ crontab -l
 
 <h1 id="chap12">12. Comportements bizarres</h1>
 
-Pour fonctionner sans NGINX (en local) et éviter les erreurs CORS&nbsp;:
+<p>Pour fonctionner sans NGINX en mode embarqué et éviter les requêtes cross-origin :</p>
 <ul>
 <li>Mettre dans <code>par/routing.yaml</code> <code>AUTHENT: 0</code> uniquement pour un serveur local de confiance. Ne jamais utiliser ce réglage pour un backend de production : il désactive le contrôle des niveaux.</li>
-<li>Eviter d'envoyer dans le fetch l'authentication header. 
-Pour cela dans <code>r3param.js</code> mettre <code>userId = ""</code> et <code>password = ""</code>.</li> 
+<li>Ouvrir http://localhost:8080 dans le navigateur. Le fichier commun <code>r3param.js</code> sélectionne automatiquement l'origine de la page pour l'API ; <code>r3util.js</code> ne transmet pas les identifiants Basic Auth à l'API HTTP locale. Plus aucun réglage manuel des identifiants dans r3param.js.</li>
+<li>Si un menu ou une interrogation GPS/AIS/Track manque, vérifier la réponse à <code>type=0</code> et la configuration serveur, et recharger la page après redémarrage. Le fond de carte n'active pas ces fonctionnalités.</li>
 </ul>
 
 <h1 id="Annexe1">Annexe 1, Acquisition GPS et AIS</h1>
 <h2>Architecture</h2>
-<p>Le module <code>nmea.c</code> et son interface <code>nmea.h</code> sont intégrés à r3server. Aucun serveur AIS indépendant ni gpsd n’est nécessaire. En mode LOCAL, le navigateur et le serveur embarqué fonctionnent sans Internet ni Nginx.</p>
+<p>Le module <code>nmea.c</code> et son interface <code>nmea.h</code> sont intégrés à r3server. Aucun serveur AIS indépendant ni gpsd n’est nécessaire. En mode embarqué, l’acquisition NMEA fonctionne sans Internet ni Nginx ; choisir le fond de carte LOCAL lorsque le réseau externe est indisponible.</p>
 <pre>GPS USB (NMEA RMC) ──┐
                      ├── r3server / nmea.c ── HTTP POST 18 / 19 ── navigateur
 AIS USB (AIVDM) ─────┘</pre>
@@ -2197,9 +2256,10 @@ ls -l /dev/ttyUSB* /dev/ttyACM*
 sudo usermod -aG dialout $USER</pre>
 <p>Fermer puis rouvrir la session après modification du groupe. Les noms des ports peuvent changer au branchement ; vérifier aussi /dev/serial/by-id/.</p>
 <p>Dans <code>par/routing.yaml</code> :</p>
-<pre>NMEA: /dev/ttyACM0 13  # B9600, GPS
-NMEA: /dev/ttyUSB0 15  # B38400, AIS</pre>
-<p>13 et 15 sont les indices de vitesse Linux utilisés par le code, et non les débits en bauds. Sans ligne NMEA, l’acquisition est désactivée. Ne configurer ces ports que sur le serveur embarqué.</p>
+<pre>NMEA:
+  - [/dev/ttyACM0, 13]  # B9600, GPS
+  - [/dev/ttyUSB0, 15]  # B38400, AIS</pre>
+<p>13 et 15 sont les indices de vitesse Linux utilisés par le code, et non les débits en bauds. Sans port NMEA configuré, l’acquisition est désactivée. Le format historique sur une ligne reste accepté. Les deux capacités GPS et AIS annoncent la présence d’une configuration NMEA, pas la réception effective des données. Dans le déploiement type, ne configurer ces ports que sur le serveur embarqué.</p>
 <p>Pour vérifier les trames, serveur arrêté :</p>
 <pre>stty -F /dev/ttyACM0 9600 raw -echo
 cat /dev/ttyACM0
@@ -2232,7 +2292,9 @@ AIS_MAX_CPA_AGE: 60</pre>
 <pre>sudo apt install socat
 socat -d -d PTY,raw,echo=0,link=/tmp/ais-in PTY,raw,echo=0,link=/tmp/ais-out</pre>
 <p>Laisser socat actif. Remplacer temporairement la ligne AIS dans routing.yaml par :</p>
-<pre>NMEA: /tmp/ais-out 15</pre>
+<pre>NMEA:
+  - [/dev/ttyACM0, 13]
+  - [/tmp/ais-out, 15]</pre>
 <p>Relancer r3server, puis dans un autre terminal injecter le fichier de test :</p>
 <pre>while true; do cat ais-test.txt &gt; /tmp/ais-in; sleep 5; done</pre>
 <p>Vérifier les requêtes 18 et 19 avec curl, puis les symboles dans le navigateur. Arrêter la boucle pour observer le vieillissement des cibles. Restaurer le port physique après les tests. La simulation ne valide pas la réception radio réelle.</p>

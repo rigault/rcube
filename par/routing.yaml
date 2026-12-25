@@ -37,3 +37,4 @@ NMEA:
   - [/tmp/ais-out, 15]
 TRACK_DIR: track
 TRACK_INTERVAL: 2
+GRIB_SYNC: 1

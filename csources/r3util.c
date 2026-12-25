@@ -718,8 +718,6 @@ bool readParam (const char *fileName) {
    char *pLine = &buffer [0];
    memset (&par, 0, sizeof (Par));
    strlcpy (par.boatName, "noname", sizeof par.boatName);
-   strlcpy (par.trackDir, "track/", sizeof par.trackDir);
-   par.trackInterval = 10;
    par.algo = 1;
    par.tStep = 1.0;
    par.cogStep = 5;
@@ -807,6 +805,7 @@ bool readParam (const char *fileName) {
       else if (sscanf (pLine, "VR:%d", &vr) == 1) par.VR = (vr != 0);
       else if (sscanf (pLine, "VR_ALPHA:%lf", &par.alphaVR) > 0);
       else if (sscanf (pLine, "AUTHENT:%d", &par.authent) > 0);
+      else if (sscanf (pLine, "GRIB_SYNC:%d", &par.gribSync) == 1);
       else if (sscanf (pLine, "MOST_RECENT_GRIB:%d", &par.mostRecentGrib) > 0);
       else if (sscanf (pLine, "START_TIME:%lf", &par.startTimeInHours) > 0);
       else if (sscanf (pLine, "T_STEP:%lf", &par.tStep) > 0);
@@ -975,9 +974,10 @@ bool writeParam (const char *fileName, bool header, bool password, bool yaml) {
    fprintfNoNull (f, "SMTP_SERVER:      %s\n", par.smtpServer);
    fprintfNoNull (f, "SMTP_USER_NAME:   %s\n", par.smtpUserName);
    fprintfNoNull (f, "SMTP_TO:          %s\n", par.smtpTo);
-   fprintf (f, "TRACK_DIR:        %s\n", par.trackDir);
-   fprintf (f, "TRACK_INTERVAL:   %d\n", par.trackInterval);
+   fprintfNoNull (f, "TRACK_DIR:        %s\n", par.trackDir);
+   fprintfNoZeroInt (f, "TRACK_INTERVAL:   %d\n", par.trackInterval);
    fprintf (f, "AUTHENT:          %d\n", par.authent);
+   fprintf (f, "GRIB_SYNC:        %d\n", par.gribSync);
    if (par.nNmea > 0) {
       fprintf (f, "NMEA:\n");
       for (int i = 0; i < par.nNmea; i++)

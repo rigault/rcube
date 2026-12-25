@@ -343,6 +343,7 @@ typedef struct {
 /*! Parameters */
 typedef struct {
    char description [MAX_SIZE_LINE];         // comment about parameter file
+   int gribSync;                             // 1 if GRIB synchronization is enabled
    int authent;                              // 1 if Authentication is enabled   
    int allwaysSea;                           // if 1 (true) then isSea is allways true. No earth avoidance !
    int algo;                                 // number of algorithm

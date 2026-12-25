@@ -1,7 +1,7 @@
 Name              Comment
 DESC:             Optional single-line description of the parameter file (up to 1023 bytes; omit #, which starts a comment).
 WD:               Working directory. Place before parameters that use relative file paths; DESC may precede WD.
-AUTHENT:          Enable server authentication: 1 = enabled, 0 = disabled (default).
+AUTHENT:          Server authorization checks: 1 = enabled (Cloud behind Nginx), 0 = disabled (default; trusted embedded server only, administrator level).
 WEB:              Web document directory.
 LOG:              Server request log file (logRequest).
 FEEDBACK:         User feedback file.
@@ -52,9 +52,10 @@ SMTP_SERVER:      SMTP server URL (e.g. smtps://smtp.example.org).
 SMTP_USER_NAME:   SMTP user name.
 SMTP_TO:          Destination email address used by r3server.
 MAIL_PW_FILE:     Path to the SMTP password file. One line containing the password; recommended permissions: 600.
-NMEA:             List of [serial port, Linux baud rate index] pairs (maximum 3). Example: - [/dev/ttyUSB0, 15] (38400 baud).
-TRACK_DIR:        Directory for GPS track CSV files (default: track/).
-TRACK_INTERVAL:   Minimum interval in seconds between GPS track points (default: 10); fixed 5 m displacement filter in track.c.
+NMEA:             List of [serial port, Linux baud rate index] pairs (maximum 3). Example: - [/dev/ttyUSB0, 15] (38400 baud). Omit to disable NMEA acquisition (default: no ports).
+TRACK_DIR:        Directory for GPS track CSV files. Default: empty (disabled).
+TRACK_INTERVAL:   Minimum interval in seconds between GPS track points (1 to 3600 when enabled; default: 0, disabled). Fixed 5 m displacement filter in track.c. Track requires both a non-empty directory and a positive interval, and successful initialization.
+GRIB_SYNC:        1 = enable synchronization from the reference server (API 21); 0 = disabled (default). Administrator access still required. Does not control direct GRIB Get (API 22).
 AIS_CPA_WARNING:  AIS warning distance / closest point of approach, in nautical miles (default: 0.5).
 AIS_TCPA_WARNING: AIS warning time to closest point of approach, in seconds (default: 1800).
 AIS_CPA_ALARM:    AIS alarm distance / closest point of approach, in nautical miles (default: 0.3).
@@ -78,3 +79,21 @@ Notes:
   - VR is exported as an integer (0 or 1).
   - T_STEP is in hours here, whereas the HTTP API timeStep is in seconds.
   - 3600 * T_STEP must be strictly greater than max(PENALTY0, PENALTY1) + PENALTY2.
+
+Deployment examples (in addition to the normal routing and file parameters):
+
+  Embedded, without Nginx:
+    AUTHENT: 0
+    NMEA:
+      - [/dev/ttyACM0, 13]  # 9600 baud, GPS
+      - [/dev/ttyUSB0, 15]  # 38400 baud, AIS
+    TRACK_DIR: track
+    TRACK_INTERVAL: 2
+    GRIB_SYNC: 1
+
+  Cloud, behind Nginx:
+    AUTHENT: 1
+    # Omit NMEA, TRACK_DIR, TRACK_INTERVAL and GRIB_SYNC (disabled by default).
+
+  Restart r3server after changing these settings. API 0 reports the server
+  capabilities as booleans. The selected browser basemap is independent.
