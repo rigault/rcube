@@ -542,12 +542,13 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
             const char *date, const char *clientIPAddress, const char *userAgent, char *outBuffer, size_t maxLen) {
    char polarPath [MAX_SIZE_FILE_NAME];
    char gribPath [MAX_SIZE_FILE_NAME];
-   char tempFileName [MAX_SIZE_FILE_NAME];   
+   char tempFileName [MAX_SIZE_FILE_NAME], tempFileName1 [MAX_SIZE_FILE_NAME]; 
    double topLat = 0.0, leftLon = 0.0, bottomLat = 0.0, rightLon = 0.0; // used only for GRIB GET start
    char checkMessage [MAX_SIZE_TEXT];
    char errMessage [MAX_SIZE_TEXT] = "";
    char directory [MAX_SIZE_DIR_NAME];
    char str [MAX_SIZE_NAME];
+   char cmd [MAX_SIZE_TEXT];
    char *strTemp = NULL;
    int  len;
    double now;
@@ -631,17 +632,29 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       break;
    case REQ_PAR_RAW:
       // yaml style if model = 1
-      bool yaml = clientReq->model [0] == 'y';
+      bool yaml = clientReq->model [0] == 'y' || clientReq->model[0] == 'j';
       buildRootName (TEMP_FILE_NAME, tempFileName, sizeof tempFileName);
       writeParam (tempFileName, false, false, yaml);
-      strTemp = readTextFile (tempFileName, errMessage, sizeof errMessage);
+      if (clientReq->model[0] == 'j') {
+          printf ("yaml file: %s\n", tempFileName); 
+          buildRootName (TEMP_FILE_NAME1, tempFileName1, sizeof tempFileName1);      
+          printf ("json file: %s\n", tempFileName1);
+          snprintf (cmd, sizeof cmd, "yq . %s > %s", tempFileName, tempFileName1);  
+          int status = system(cmd);
+          if (status == -1) {
+             snprintf (outBuffer, maxLen, "{\n  \"_Error\": \"%s\"\n}\n", "Translation yaml to Json. Check yq install");             
+             break;
+          }
+          else strTemp = readTextFile (tempFileName1, errMessage, sizeof errMessage);
+      }
+      else strTemp = readTextFile (tempFileName, errMessage, sizeof errMessage);
       if (strTemp == NULL) {
          snprintf (outBuffer, maxLen, "{\n  \"_Error\": \"%s\"\n}\n", errMessage);
          break;
       }
       strlcat (outBuffer, strTemp, maxLen);
       free (strTemp);
-      if (yaml) normalizeSpaces (outBuffer);
+      if (clientReq->model[0] == 'y') normalizeSpaces (outBuffer);
       break;
    case REQ_PAR_JSON:
       paramToStrJson (&par, outBuffer, maxLen);

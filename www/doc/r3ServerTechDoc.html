@@ -499,7 +499,7 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
             <td>wavePolar</td><td>Chaîne de caractères</td><td>Nom de la polaire de vagues.</td><td>Pour requête 1, 4, 17.</td><td>Par défaut fourni par le serveur.</td>
          </tr>
          <tr>
-            <td>model</td><td>Chaîne de caractères</td><td>Modèle du GRIB vent (sélection du fichier par le serveur)</td><td>Pour requêtes 1, 2, 5, 6, 16, 17, 21 et 22</td><td>Pour 21 : GFS, ARPEGE, ECMWF ou RTOFS (start) ; check traite les quatre. Pour 22 : GFS, ECMWF, ARPEGE ou AROME (start). Pour 6 : filtre de liste. Pour les autres : modèle disponible, par exemple GFS, ECMWF ou ARPEGE.</td>
+            <td>model</td><td>Chaîne de caractères</td><td>Modèle du GRIB vent (sélection du fichier par le serveur). Ou format  du fichier de sortie</td><td>Pour requêtes 1, 2, 5, 6, 7, 16, 17, 21 et 22</td><td>Pour 21 : GFS, ARPEGE, ECMWF ou RTOFS (start) ; check traite les quatre. Pour 22 : GFS, ECMWF, ARPEGE ou AROME (start). Pour 6 : filtre de liste. Pour les autres hors 7: modèle disponible, par exemple GFS, ECMWF ou ARPEGE. Pour 7 : raw, yaml ou json</td>
          </tr>
          <tr>
             <td>mostComplete</td><td>Booléen : true | false</td><td>Si un modèle est demandé sans fichier explicite : sélectionner le GRIB vent d'échéance finale UTC la plus lointaine (<code>true</code>) ou le fichier le plus récent (<code>false</code>). Voir <a href="#gribSelection">règles de sélection</a>.</td><td>Pour requêtes 1, 2, 5, 16, 17.</td><td>false</td>
@@ -1070,8 +1070,9 @@ ou
 
 </pre>
 <h4>Paramètres (RAW) type=7</h4>
-<p>Permet de dumper les paramètres courants du serveur au format brut (RAW). Réservé au niveau administrateur ; le mot de passe mail ne doit pas être exporté.</p>
-<p>Voir section suivante pour comprendre les paramètres de configuration du serveur </p>
+<p>Permet de dumper les paramètres courants du serveur au format brut (RAW). Réservé au niveau administrateur.</p>
+<p>Voir section suivante pour comprendre les paramètres de configuration du serveur.</p>
+<p>Le paramètre option <code>model</code> peut être utilisé pour spécifier le format de la sortie "raw", "yaml" ou "json".</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -u admin -d "type=7"
 </pre>

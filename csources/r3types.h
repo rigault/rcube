@@ -21,7 +21,8 @@
 #define WORKING_DIR           "" //ATT          // Default Working Dir if nothing specified in routing.par file
 //#define WORKING_DIR           "/home/rr/routing/"
 #define PARAMETERS_FILE       WORKING_DIR"par/routing.yaml" // default parameter file
-#define TEMP_FILE_NAME        "routing.tmp"     // temporary file
+#define TEMP_FILE_NAME        "routing.tmp"   // temporary file
+#define TEMP_FILE_NAME1        "routing1.tmp"   // temporary file
 #define MIN_LAT               (-80.0)           // Minimum latitude for getCoord
 #define MAX_LAT               80.0              // Maximum latitude for getCoord
 #define MIN_LON               (-180.0)          // Minimum longitude for getCoord

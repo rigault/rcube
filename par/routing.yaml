@@ -11,7 +11,7 @@ ISSEA: geo/issea30sec.txt
 LOG: routing.log
 FEEDBACK: feedback.log
 TIDES: geo/portprinc.csv
-WEB:/home/rr/rcube/www/
+WEB: /home/rr/rcube/www/
 MOST_RECENT_GRIB: 1
 START_TIME: 70.40
 VR_STAMINA: 100.00
