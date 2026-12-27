@@ -170,7 +170,7 @@ static bool reduce (const char *dir, const char *inFile, const char *shortNames,
 }
 
 /*! Download a file using cURL */
-static bool downloadFile (const char *url, const char *output) {
+bool downloadFile (const char *url, const char *output) {
    CURL *curl = curl_easy_init();
    if (!curl) {
        fprintf(stderr, "❌ Error: Unable to initialize cURL.\n");
@@ -207,7 +207,7 @@ static bool downloadFile (const char *url, const char *output) {
 }
 
 /*! Get the latest run datetime according to mode (NOAA, etc) */
-static void getRunDatetime (int mode, int delay, char *yyyy, char *mm, char *dd, char *hh) {
+void getRunDatetime (int mode, int delay, char *yyyy, char *mm, char *dd, char *hh) {
    char strDate [64];
    time_t now = time (NULL);
    struct tm t = *gmtime(&now); // Copie locale de la structure tm
@@ -275,8 +275,8 @@ static void concatenateGrib (const char *gribDir, const char *root, const char *
 }
 
 /*! Process NOAA GRIB downloads with maxStep limit */
-static int fetchNoaa (const char *gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon,
-                      char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
+int fetchNoaa (const char *gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon,
+               char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
    char yyyy [5], mm [3], dd [3], hh [3], tmpPrefix [MAX_SIZE_LINE];
    int lastStep = -1;
    getRunDatetime (NOAA, NOAA_DELAY, yyyy, mm, dd, hh);
@@ -337,8 +337,8 @@ static int fetchNoaa (const char *gribDir, int maxStep, double topLat, double le
 }
 
 /*! Process ECMWF GRIB downloads with maxStep limit */
-static int fetchEcmwf (const char *gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon, 
-                      char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
+int fetchEcmwf (const char *gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon, 
+                char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
    char yyyy [5], mm [3], dd [3], hh [3];
    char tmpPrefix [MAX_SIZE_LINE];
    int lastStep = -1;
@@ -393,8 +393,8 @@ static int fetchEcmwf (const char *gribDir, int maxStep, double topLat, double l
 }
 
 /*! Process ARPEGE GRIB downloads with maxStep limit */
-static int fetchArpege (const char *gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon, 
-                        char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
+int fetchArpege (const char *gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon, 
+                 char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
    char yyyy [5], mm [3], dd [3], hh [3];
    char tmpPrefix [MAX_SIZE_LINE];
 
@@ -459,8 +459,8 @@ static int fetchArpege (const char *gribDir, int maxStep, double topLat, double 
 
 
 /*! Process AROME GRIB downloads with maxStep limit */
-static int fetchArome (const char* gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon, 
-                       char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
+int fetchArome (const char* gribDir, int maxStep, double topLat, double leftLon, double bottomLat, double rightLon, 
+                char *outFileName, size_t fileNameLen, char *message, size_t maxLen) {
    char yyyy [5], mm [3], dd [3], hh [3];
    char tmpPrefix [MAX_SIZE_LINE];
    const int resolution = 1; // 0.1 degree

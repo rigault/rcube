@@ -1,6 +1,10 @@
 #!/bin/bash
 CFLAGS="-Wall -Wextra -Wpedantic -Wformat=2 -Wwrite-strings -Wredundant-decls -Wmissing-include-dirs -Wnested-externs -O2 -Wno-format-nonliteral"
-gcc $CFLAGS -o r3gribget r3gribget.c -lcurl
+gcc $CFLAGS -c r3gribget.c
+gcc $CFLAGS -c ../csources/gribget.c
+gcc $CFLAGS -c -Wno-format-nonliteral ../csources/r3util.c
+gcc $CFLAGS r3util.o gribget.o r3gribget.o -o r3gribget -lm -lcurl
+rm -f *.o
 mv r3gribget ../.
 
 

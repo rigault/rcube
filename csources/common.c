@@ -251,6 +251,7 @@ bool initContext (const char *parameterFileName, const char *pattern) {
       return false;
    }
    printf ("Parameters File: %s\n", parameterFileName);
+   printf ("StaticFile Path: %s\n", par.web);
 
    if (par.VR) {
        if (!ensureVrGribsLoaded(errMessage, sizeof errMessage)) {
@@ -270,7 +271,8 @@ bool initContext (const char *parameterFileName, const char *pattern) {
          }
          printf ("Grib loaded    : %s\n", par.gribFileName);
          printf ("Grib DateTime0 : %s\n", gribDateTimeToStr (zone.dataDate [0], zone.dataTime [0], str, sizeof str));
-       }
+      }
+      else initZone (&zone); // no file found. Zone provides arbitrary limits
 
       if (par.currentGribFileName [0] != '\0') {
          if (readGribAll(par.currentGribFileName, &currentZone, CURRENT)) {
@@ -309,7 +311,10 @@ bool initContext (const char *parameterFileName, const char *pattern) {
    route.destinationReached = false;
    if (par.isSeaFileName [0] != '\0') {
       SeaMask *bitmap = readIsSea (par.isSeaFileName);
-      if (bitmap == NULL) return false;
+      if (bitmap == NULL) {
+         fprintf(stderr, "In initContext, Error reading isSeaFile %s\n", par.isSeaFileName);        
+         return false;
+      }
       free (tIsSea);
       tIsSea = bitmap;
    }

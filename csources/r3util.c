@@ -69,10 +69,10 @@ double monotonic (void) {
    return (double) ts.tv_sec + (double) ts.tv_nsec * 1e-9;
 }
 
-/*! Check if a file exists and is non-empty */
+/*! Check if a file exists and is non-empty and is a file not a directory */
 bool fileExists (const char *filename) {
    struct stat buffer;
-   return (stat (filename, &buffer) == 0 && buffer.st_size > 0);
+   return ((stat (filename, &buffer) == 0) && (buffer.st_size > 0));
 }
 
 /* Size of file */
@@ -718,6 +718,8 @@ bool readParam (const char *fileName) {
    char *pLine = &buffer [0];
    memset (&par, 0, sizeof (Par));
    strlcpy (par.boatName, "noname", sizeof par.boatName);
+   strlcpy (par.workingDir, ".", sizeof par.workingDir); // default Working dir
+   strlcpy (par.web, "www", sizeof par.web);
    par.algo = 1;
    par.tStep = 1.0;
    par.cogStep = 5;
@@ -729,7 +731,7 @@ bool readParam (const char *fileName) {
    par.xWind = 1.0;
    par.maxWind = 50.0;
    par.staminaVR = 100.0;
-   // AIS parameter for collisio, detection
+   // AIS parameter for collision detection
    par.aisCpaWarning = 0.5;
    par.aisTcpaWarning = 1800;
    par.aisCpaAlarm = 0.3;

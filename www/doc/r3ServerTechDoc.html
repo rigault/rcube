@@ -25,23 +25,18 @@
    <a href="#chap3">3. Documentation</a>
    <a href="#chap4">4. Lancement de l'application</a>
    <a href="#chap5">5. API</a>
-   <a href="#gribSelection"> &nbsp; Sélection du GRIB par modèle</a>
-    <a href="#seaMask"> &nbsp; Masque terre/mer et zones interdites</a>
-   <a href="#routingAlgorithms"> &nbsp; Algorithmes de routage</a>
-   <a href="#routingRecommendations"> &nbsp; Paramètres recommandés</a>
-   <a href="#routingBibliography"> &nbsp; Bibliographie routage</a>
    <a href="#chap6">6. Fichier de configuration du serveur</a>
-   <a href="#deploymentModes"> &nbsp; Embarqué / Cloud</a>
    <a href="#chap7">7. Code source</a>
    <a href="#chap8">8. Chargement des Grib</a>
    <a href="#chap9">9. Génération de Grib</a>
    <a href="#chap10">10. Hébergement</a>
    <a href="#chap11">11. Authentification</a>
    <a href="#chap12">12. Comportements bizarres</a>
-   <a href="#Annexe1"> Annexe 1, Acquisition GPS et AIS</a>
-   <a href="#Annexe2"> Annexe 2, Conventions, nommage</a>
-   <a href="#Annexe3"> Annexe 3, Transformations de Grib</a>
-   <a href="#Annexe4"> Annexe 4, Exemple de session MAJ serveur</a>
+   <a href="#routingBibliography">Bibliographie routage</a>
+   <a href="#Annexe1">Annexe 1, Acquisition GPS et AIS</a>
+   <a href="#Annexe2">Annexe 2, Conventions, nommage</a>
+   <a href="#Annexe3">Annexe 3, Transformations de Grib</a>
+   <a href="#Annexe4">Annexe 4, Exemple de session MAJ serveur</a>
    <p></p>
 
    <table>
@@ -311,9 +306,8 @@ ou
 		
       <h3>gribget</h3>
       <p>gribget contient le programme source <code>r3gribget.c</code> ainsi que <code>ccg</code>.</p>
-      <p><code>r3gribget.c</code> est programme indépendant utilisant quand même glibwrapper.h.</p>
 
-      <p><code>saildocs.py</code> est un script utilisé pour récupérer pat mail les fichiers "courants" RTOFS.</p>
+      <p><code>saildocs.py</code> est un script utilisé pour récupérer par mail les fichiers "courants" RTOFS.</p>
 
       <p><code>r3gribsync.py</code> synchronise les GRIB depuis le serveur de référence via HTTPS (voir <a href="#gribSyncTool">outil de synchronisation</a>).</p>
       <h3>currentgrib</h3>
@@ -383,12 +377,23 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
 <p>La commande curl envoie sur le port 8080 (ici au serveur local) la requête HTTP POST dont le contenu est spécifié après -d.</p>
 <p>La réponse est généralement au format JSON ; certaines requêtes retournent du texte brut ou des données binaires.</p>
 
-<h2> Détail de la requête </h2>
+<h2> Structure de la requête </h2>
 <p> L'ordre dans lequel les paramètres sont indiqués n'a pas d'importance.</p>
 <p> Ils sont séparés par l'esperluète &amp;.</p>
 
 <p> Exemple&nbsp;: </p>
 <pre>type=1&amp;boat=hoho,47.0,-3.0&amp;waypoints=47.5,-3.0;47.0,-5.0&amp;timeStep=3600&amp;isoc=false</pre>
+<p> La liste des requêtes est définie par&nbsp;:</p>
+<pre><code>
+  enum {REQ_TEST = 0, REQ_ROUTING = 1, REQ_COORD = 2, REQ_FORBID = 3, REQ_POLAR = 4, 
+      REQ_GRIB = 5, REQ_DIR = 6, REQ_PAR_RAW = 7, REQ_PAR_JSON = 8, 
+      REQ_INIT = 9, REQ_FEEDBACK = 10, REQ_DUMP_FILE = 11, REQ_NEAREST_PORT = 12, 
+      REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17, 
+      REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20, REQ_SYNC_GRIB = 21, REQ_GRIB_GET = 22
+  };
+</code></pre>
+
+/*! Client Request description */
 
 <h3>Type de la requête</h3>
    <table>
@@ -400,69 +405,69 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
       </thead>
       <tbody>
          <tr>
-            <td>0</td><td>Test</td><td>Pour vérifier réponse serveur.</td>
+            <td>0 REQ_TEST</td><td>Test</td><td>Pour vérifier réponse serveur.</td>
          </tr>
          <tr>
-            <td>1</td><td>Demande de routage pour un seul bateau</td><td>La principale requête.</td>
+            <td>1 REQ_ROUTING</td><td>Demande de routage pour un seul bateau</td><td>La principale requête.</td>
          </tr>
          <tr>
-            <td>2</td><td>Demande d'informations géographiques et météorologiques sur un point.</td><td>Coordonnées lat, lon du point et, optionnellement, <code>grib</code> ou <code>model</code> avec <code>mostComplete</code>.</td>
+            <td>2 REQ_COORD</td><td>Demande d'informations géographiques et météorologiques sur un point.</td>
+            <td>Coordonnées lat, lon du point et, optionnellement, <code>grib</code> ou <code>model</code> avec <code>mostComplete</code>.</td>
          </tr>
          <tr>
-            <td>3</td><td>Demande les polygones d'interdiction</td><td>Sans paramètres.</td>
+            <td>3 REQ_FORBID</td><td>Demande les polygones d'interdiction</td><td>Sans paramètres.</td>
          </tr>
          <tr>
-            <td>4</td><td>Demande de polaire.</td><td>Le nom de la polaire doit être donné.</td>
+            <td>4 REQ_POLAR</td><td>Demande de polaire.</td><td>Le nom de la polaire doit être donné.</td>
          </tr>
          <tr>
-            <td>5</td><td>Demande des informations Grib.</td><td>Nom du fichier ou modèle avec <code>mostComplete</code> facultatif.</td>
+            <td>5 REQ_GRIB</td><td>Demande des informations Grib.</td><td>Nom du fichier ou modèle avec <code>mostComplete</code> facultatif.</td>
          </tr>
          <tr>
-            <td>6</td><td>Liste un répertoire sur le serveur.</td><td>Le nom du répertoire doit être donné.</td>
+            <td>6 REQ_DIR</td><td>Liste un répertoire sur le serveur.</td><td>Le nom du répertoire doit être donné.</td>
          </tr>
          <tr>
-            <td>7</td><td>Demande le jeu de paramètres courant au serveur. Réponse au format brut (RAW)</td><td>Pas d'élément à ajouter.</td>
+            <td>7 REQ_PAR_RAW</td><td>Demande le jeu de paramètres courant au serveur. Réponse au format brut (RAW)</td><td>Pas d'élément à ajouter.</td>
          </tr>
          <tr>
-            <td>8</td><td>Demande le jeu de paramètres courant au serveur. Réponse au format Json.</td><td>Pas d'élément à ajouter.</td>
+            <td>8 REQ_PAR_JSON</td><td>Demande le jeu de paramètres courant au serveur. Réponse au format Json.</td><td>Pas d'élément à ajouter.</td>
          </tr>
          <tr>
-            <td>9</td><td>Réinitialise le serveur</td><td>Pas d'élément à ajouter.</td>
+            <td>9 REQ_INIT</td><td>Réinitialise le serveur</td><td>Pas d'élément à ajouter.</td>
          </tr>
          <tr>
-            <td>10</td><td>Envoie feedback vers le serveur</td><td>Le feedback doit être donné.</td>
+            <td>10 REQ_FEEDBACK</td><td>Envoie feedback vers le serveur</td><td>Le feedback doit être donné.</td>
          </tr>
          <tr>
-            <td>11</td><td>Dump fichier texte</td><td>Le nom du fichier doit être donné..</td>
+            <td>11 REQ_DUMP_FILE</td><td>Dump fichier texte</td><td>Le nom du fichier doit être donné..</td>
          </tr>
          <tr>
-            <td>12</td><td>Demande le port le plus proche</td><td>A éviter. Préférer la gestion à partir du client. La latitude et la longitude du point doivent être donnés.</td>
+            <td>12 REQ_NEAREST_PORT</td><td>Demande le port le plus proche</td><td>A éviter. Préférer la gestion à partir du client. La latitude et la longitude du point doivent être donnés.</td>
          </tr>
          <tr>
-            <td>13</td><td>Marques</td><td>Pas de paramètre.</td>
+            <td>13 REQ_MARKS</td><td>Marques</td><td>Pas de paramètre.</td>
          </tr>
          <tr>
-            <td>14</td><td>Vérification de grib</td><td>Le nom du grib vent et du grib courant doivent être donnés.</td>
+            <td>14 REQ_CHECK_GRIB</td><td>Vérification de grib</td><td>Le nom du grib vent et du grib courant doivent être donnés.</td>
          </tr>
          <tr>
-            <td>15</td><td>Route au format GPX</td><td>Pas de paramètre.</td>
+            <td>15 REQ_GPX_ROUTE</td><td>Route au format GPX</td><td>Pas de paramètre.</td>
          </tr>
          <tr>
-            <td>16</td><td>Dump Grib au format interne float array de uv[gw]</td><td><code>model</code> ou <code>grib</code> ; <code>mostComplete</code> et <code>onlyUV</code> facultatifs.</td>
+            <td>16 REQ_GRIB_DUMP</td><td>Dump Grib au format interne float array de uv[gw]</td><td><code>model</code> ou <code>grib</code> ; <code>mostComplete</code> et <code>onlyUV</code> facultatifs.</td>
          </tr>         
          <tr>
-            <td>17</td><td>TWA Route</td><td>Position initiale, cmd indispensable. Plus les paramètres de route.</td>
+            <td>17 REQ_ANGLE</td><td>TWA Route</td><td>Position initiale, cmd indispensable. Plus les paramètres de route.</td>
          </tr>         
          <tr>
-           <td>18</td><td>NMEA GPS</td><td>Position GPS du serveur. Pas de paramètre.</td>
+           <td>18 REQ_NMEA_GPS</td><td>NMEA GPS</td><td>Position GPS du serveur. Pas de paramètre.</td>
          </tr>
-         <tr><td>19</td><td>NMEA AIS</td><td>Liste des cibles AIS. Pas de paramètre.</td></tr>
-         <tr><td>20</td><td>Track (REQ_TRACK)</td><td>Enregistrement et gestion des traces GPS. Paramètre action obligatoire. Voir <a href="#trackAPI">description des actions</a>.</td></tr>
-         <tr><td>21</td><td>Grib Sync (REQ_SYNC_GRIB)</td><td>Synchronisation des GRIB. GRIB_SYNC: 1 et accès administrateur requis. Voir <a href="#gribSyncAPI">description des actions</a>.</td></tr>
-         <tr><td>22</td><td>Grib Get (REQ_GRIB_GET)</td><td>Acquisition directe d’un GRIB vent en arrière-plan. Accès administrateur. Voir <a href="#gribGetAPI">description des actions</a>.</td></tr>
+         <tr><td>19 REQ_NMEA_AIS</td><td>NMEA AIS</td><td>Liste des cibles AIS. Pas de paramètre.</td></tr>
+         <tr><td>20 REQ_TRACK</td><td>Track</td><td>Enregistrement et gestion des traces GPS. Paramètre action obligatoire. Voir <a href="#trackAPI">description des actions</a>.</td></tr>
+         <tr><td>21 REQ_GRIB_SYNC</td><td>Grib Sync</td><td>Synchronisation des GRIB. GRIB_SYNC: 1 et accès administrateur requis. Voir <a href="#gribSyncAPI">description des actions</a>.</td></tr>
+         <tr><td>22 REQ_GRIB_GET</td><td>Grib Get</td><td>Acquisition directe d’un GRIB vent en arrière-plan. Accès administrateur. Voir <a href="#gribGetAPI">description des actions</a>.</td></tr>
        </tbody>
    </table>
-
 <h3>Paramètres de la requêtes</h3>
 
 <p>La latitude (lat) est un nombre décimal sur l'intervalle [-90..90]. </p>
@@ -639,8 +644,9 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
 <p>En mode non-VR, un <code>grib</code> explicite est prioritaire sur <code>model</code> et <code>mostComplete</code>. Sans fichier explicite ni modèle, les requêtes 1, 2 et 17 utilisent le GRIB vent déjà chargé. Les requêtes 5 et 16 exigent un fichier ou un modèle. Pour les requêtes 1, 2 et 17 en mode <code>VR=true</code>, le mécanisme de mélange de deux cycles GFS est inchangé : le choix Most complete ne s'applique pas. La sélection des GRIB de courant et les requêtes 6, 14 et 21 ne sont pas modifiées. Ce booléen appartient à la requête (<code>ClientRequest.mostComplete</code>), pas au YAML : il est indépendant du paramètre serveur <code>MOST_RECENT_GRIB</code> utilisé à l'initialisation.</p>
 <p>Le champ <code>grib</code> du résultat de routage indique le fichier réellement utilisé. Pour les métadonnées suivies d'un export binaire, il est recommandé de sélectionner le modèle avec la requête 5, puis de passer le nom exact renvoyé (<code>name</code>) à la requête 16 : un téléchargement peut sinon faire changer le fichier retenu entre les deux requêtes.</p>
 
-<h3>Utilisation</h3>
-<h4>Requête test type= 0</h4>
+<h2>Liste des Requêtes</h2>
+
+<h3>0 REQ_TEST Requête Test</h3>
 <p>Permet de vérifier la présence du serveur et le niveau d’autorisation de la requête via le champ <code>Authorization-Level</code>. Pour l’API HTTPS avec authentification, un niveau 0 correspond à un accès invité ; un niveau strictement positif indique un accès au niveau associé à l’utilisateur validé. En présence du mécanisme de repli anonyme de NGINX, une réponse HTTP réussie ne suffit donc pas à valider les identifiants.</p>
 
 <p>Exemple de Requête&nbsp;:</p>
@@ -707,7 +713,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=0"
 
 <p>Les capacités ne sont pas un contrôle d'accès, ni un indicateur de réception GPS/AIS ou d'enregistrement en cours. Les réponses 18, 19 et 20 fournissent les états effectifs. Le client utilise ces booléens au démarrage pour les menus et interrogations périodiques ; le serveur contrôle ses propres autorisations. En Cloud, une requête invitée peut obtenir ces informations même avec AUTHENT activé.</p>
 
-<h4>Requête de routage pour un seul bateau type=1</h4>
+<h3>1 REQ_ROUTING Requête de routage</h3>
 <p>Lance un routage pour un seul bateau. La comparaison de plusieurs compétiteurs est gérée par le client Web, qui envoie une requête indépendante pour chaque bateau. En mode classique, <code>model=GFS&amp;mostComplete=true</code> demande le GRIB GFS dont la fin de prévision est la plus lointaine (voir <a href="#gribSelection">sélection du GRIB</a>).</p>
 
 <p>Exemple de requête (avec un GRIB disponible pour la date de départ) :</p>
@@ -926,17 +932,8 @@ sea = (bits[k &gt;&gt; 3] &amp; (1u &lt;&lt; (k &amp; 7))) != 0;</pre>
 <p>Depuis le 19 décembre 2026, les dialogues de lancement du client Web proposent par défaut un pas de 1800 s (choix 5 et 10 min ajoutés le 22 décembre) et transmettent explicitement le pas choisi, sans routage préliminaire automatique. Ce réglage client est distinct des valeurs par défaut de l’API et de <code>T_STEP</code> exprimé en heures dans le fichier YAML.</p>
 <p>Le plafond <code>MAX_N_ISOC</code> passe de 1540 à 4620 ; sur 384 h, la réservation maximale de <code>isocArray</code> passe d’environ 1,24 à 3,73 Go (mémoire virtuelle, non VmRSS). Ces choix sont issus des campagnes synthétiques F et des tests G sur GRIB réels. Sur G1 (Class40, GFS du 17/12/2026, 30 min, 3600 classes, cogRange 140°), l'algo 2 donne 200667 s de navigation en 28,56 s de calcul et l'algo 8 donne 200547 s en 8,99 s ; à 7200 bandes, l'algo 8 donne 200474 s en 18,70 s. Ce sont des mesures d'un cas, pas une garantie générale de vitesse ou de qualité. Les pas de 3 h ne sont pas retenus comme référence : une durée plus courte à pas plus grossier ne prouve pas une meilleure route. Les modes VMG limitent le domaine de recherche et sont à employer avec prudence.</p>
 <p>Le routage par isochrones avec élagage est une méthode approchée. Les vérifications de convergence et les comparaisons d'algorithmes restent utiles ; la qualité dépend également de la polaire, des données météo et des contraintes.</p>
-<h5 id="routingBibliography">Références bibliographiques</h5>
-<ol>
-   <li>James, R. W. (1957). <a href="https://trid.trb.org/View/388400"><em>Application of Wave Forecasts to Marine Navigation.</em></a> U.S. Navy Hydrographic Office. Méthode historique de recherche de routes à temps de parcours minimal à partir des prévisions.</li>
-   <li>Hagiwara, H. (1989). <a href="https://repository.tudelft.nl/file/File_6395e12e-fc79-40cc-a626-d0f2c8fb6405"><em>Weather Routing of (Sail-Assisted) Motor Vessels.</em></a> Thèse de doctorat, TU Delft. Méthode des isochrones modifiée et partition du domaine de recherche.</li>
-   <li>Guillou, G., Lemarchand, L. et Babau, J.-P. (2019). <a href="https://onepetro.org/SNAMECSYS/proceedings-abstract/CSYS19/CSYS19/D023S003R003/3501"><em>Sailboat Routing with Multiple Objectives for Sailing Races.</em></a> 23rd Chesapeake Sailing Yacht Symposium, SNAME-CSYS-2019-011. Application au voilier et limites de l’optimalité des isochrones.</li>
-   <li>Zis, T. P. V., Psaraftis, H. N. et Ding, L. (2020). <a href="https://doi.org/10.1016/j.oceaneng.2020.107697"><em>Ship Weather Routing: A Taxonomy and Survey.</em></a> Ocean Engineering, 213, 107697. Panorama des méthodes de routage et intérêt de benchmarks reproductibles.</li>
-   <li>Chen, Y., Tian, W. et Mao, W. (2024). <a href="https://doi.org/10.1080/17445302.2024.2329011"><em>Strategies to Improve the Isochrone Algorithm for Ship Voyage Optimisation.</em></a> Ships and Offshore Structures, 19(12), 2137–2149. Discussion des bandes parallèles de Hagiwara et de stratégies d’amélioration de la convergence.</li>
-</ol>
-<p>Les références apportent le contexte méthodologique ; les règles de sélection et les recommandations numériques de RCube proviennent de son implémentation et de ses propres tests.</p>
 
-<h4>Élément sur un point type=2</h4>
+<h3>2 REQ_COORD Info sur un point et Météogramme</h3>
 
 <p>Requête donnant des informations sur un point. La requête a pour paramètres&nbsp;</p>
 
@@ -981,7 +978,7 @@ curl https://rcube.ddns.net/post-api/ -u admin -d "type=2&amp;boat=bidon,41.24,-
 }
 </pre>
 
-<h4>Liste les polygones d'interdiction type=3</h4>
+<h3>3 REQ_FORBID Liste les polygones d'interdiction</h3>
 
 <p> Requête sans paramètre, renvoie un tableau de polygones.</p>
 <p> Chaque polygone est un tableau de coordonnées. </p>
@@ -996,7 +993,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=3"
 ]
 </pre>
 
-<h4 id="polarAPI">Chargement de la polaire type=4 (REQ_POLAR)</h4>
+<h3 id="polarAPI">4 REQ_POLAR Chargement de la polaire</h3>
 
 <p>Exemples de Requête&nbsp;:</p>
 <pre>
@@ -1015,7 +1012,7 @@ curl http://localhost:8080 -d "type=4&amp;polar=pol/first260.pol"
 <p>Exemples vérifiés : <code>first260.pol</code> → 120° ; <code>class40-2021.json</code> → 135°. La mesure constitue une recommandation empirique, pas une garantie d'optimalité.</p>
 <pre>curl http://localhost:8080 -d "type=4&amp;polar=pol/class40-2021.json" | jq .cogRangeReco</pre>
 
-<h4>Méta information sur un fichier Grib type=5</h4>
+<h3>5 REQ_GRIB Méta information sur un fichier Grib</h3>
 La requête contient soit&nbsp;:
 <ul>
 <li>Le nom du modèle (par exemple GFS, ECMWF, ARPEGE ou SYN). Par défaut, le fichier le plus récent est sélectionné ; <code>mostComplete=true</code> demande la fin de prévision la plus lointaine selon les <a href="#gribSelection">règles de sélection</a>.</li>
@@ -1031,7 +1028,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=5&amp;model=GFS&amp;mostComplete=
 <p>Les méta informations sur le grib et non pas le fichier Grib lui même.</p>
 <p>Depuis le 21 décembre 2026, la réponse JSON comprend le champ numérique <code>"flowPointBytes": 16</code> (valeur de <code>sizeof(FlowP)</code>). Avec <code>nTimeStamp</code>, <code>nLat</code> et <code>nLon</code>, le client peut estimer la mémoire nécessaire à la grille après chargement : <code>flowPointBytes * (nTimeStamp + 1) * nLat * nLon</code> pour ecCodes. Voir <a href="#flowpMemory">la représentation mémoire</a>. Il ne s'agit pas de la taille du fichier GRIB.</p>
 
-<h4>Répertoire type=6</h4>
+<h3>6 REQ_DIR Répertoire</h3>
 <p>Liste le répertoire donné en paramètre <code>dir=</code>. Ce peut être&nbsp;:</p>
 <ul>
 <li><code>pol</code> pour la liste des fichiers polaires,</li>
@@ -1069,7 +1066,7 @@ ou
 ]
 
 </pre>
-<h4>Paramètres (RAW) type=7</h4>
+<h3>7 REQ_PAR_RAW Paramètres</h3>
 <p>Permet de dumper les paramètres courants du serveur au format brut (RAW). Réservé au niveau administrateur.</p>
 <p>Voir section suivante pour comprendre les paramètres de configuration du serveur.</p>
 <p>Le paramètre option <code>model</code> peut être utilisé pour spécifier le format de la sortie "raw", "yaml" ou "json".</p>
@@ -1087,7 +1084,8 @@ BOAT_NAME:        pistache
 ALGO:              8
 ...
 </pre>
-<h4>Paramètres (Json) type=8</h4>
+
+<h3>8 REQ_PAR_JSON Sous ensemble de paramètres en Json</h3>
 <p>Permet de dumper les paramètres courants du serveur au format Json.</p>
 <p>Voir section suivante pour comprendre les paramètres de configuration du serveur </p>
 <pre>
@@ -1105,7 +1103,8 @@ curl https://rcube.ddns.net/post-api/ -d "type=8"
    "issea": "issea.txt"
 }
 </pre>
-<h4>Réinit type=9</h4>
+
+<h3>9 REQ_REINIT Réinitialisation</h3>
 <p>Utilisé notamment pour faire en sorte que le serveur charge le grib le plus récent.</p>
 <p>Le script suivant <code>r3init</code> réinitialise l'ensemble des instances. </p>
 <pre>#!/bin/bash
@@ -1114,19 +1113,19 @@ for port in 8080 8081; do
 done
 </pre>
 
-<h4>Feedback  type=10</h4>
+<h3>10 REQ_FEEDBACK Feedback</h3>
 <p>Utilisé pour permettre à l'utilisateur de donner un feedback. Limitation à un envoi par minute et par processus serveur.</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -d "type=10&amp;feedback=bug report..."
 </pre>
 
-<h4>Dump type=11</h4>
+<h3>11 REQ_DUMP_FILE Dump File</h3>
 <p>Utilisé pour télécharger un fichier texte. Mode "RAW", réservé au niveau administrateur. La lecture de fichiers arbitraires reste possible pour ce niveau.</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -u admin -d "type=11&amp;file=routing.log"
 </pre>
 
-<h4>Port le plus proche type=12</h4>
+<h3>12 REQ_NEAREST_PORT Port le plus proche</h3>
 <p>Utilisé pour trouver le port le plus proche (SHOM) et l'identifiant Marée Info.</p>
 <p> Peut être aussi générée à partir du client.</p>
 <pre>
@@ -1134,23 +1133,23 @@ curl https://rcube.ddns.net/post-api/ -d "type=12&amp;waypoints=47.2,-2.5"
 {"nearestPort": "LE_POULIGUEN", "idPort": 115}
 </pre>
 
-<h4>Marques type=13</h4>
+<h3>13 REQ_MARKS Marques</h3>
 <p>Pas de paramètre.</p>
 <p>Donne au format Json les marques. Utilisation avec Vitual Regatta.</p>
 
-<h4>Vérification de Grib type=14</h4>
+<h3>14 REQ_CHECK_GRIB Vérification de Grib</h3>
 <p>Paramètres obligatoires : <code>grib</code> (fichier de vent) et <code>currentGrib</code> (fichier de courant), avec leurs chemins relatifs complets. Les noms ci-dessous sont des exemples à remplacer par des fichiers effectivement présents sur le serveur.</p>
 <pre>curl http://localhost:8080 -d "type=14&amp;grib=grib/reference.grb2&amp;currentGrib=currentgrib/referenceCurrent.grb2"</pre>
 <p>Renvoie au format texte les informations sur la cohérence des GRIB. La requête 8 permet de connaître les fichiers courants du serveur ; une valeur vide ou égale à <code>"."</code> peut indiquer qu'un fichier n'est pas renseigné. Depuis le 19 décembre 2026, le client Web propose au besoin de sélectionner le fichier manquant avant d'envoyer la requête 14. Il n'envoie plus de simple répertoire <code>currentgrib/</code> sans nom de fichier. Ce choix de diagnostic ne modifie pas les paramètres du routage.</p>
 
 <p>Depuis la suppression des coordonnées stockées dans <code>FlowP</code>, les contrôles d'indices géographiques sont effectués au chargement et le compteur <code>outZone</code> est supprimé. Les contrôles de cohérence météorologique, des dimensions, des échéances et du recouvrement restent disponibles.</p>
 
-<h4>Route au format GPX type 15</h4>
+<h3>15 REQ_GPX_ROUTE Route au format GPX</h3>
 <p>Pas de paramètre.</p>
 <p>Renvoie la route stockée dans le serveur au format GPX.</p>
 <p>Attention en cas d'utilisateurs multiples, c'est la dernière route calculée qui est envoyée, pas nécessairement celle de l'utilisateur qui fait la demande...</p>
 
-<h4>Téléchargement du grib type 16</h4>
+<h3>16 REQ_GRIB_DUMP Téléchargement du grib</h3>
 <p>Accepte <code>model</code> et <code>mostComplete</code>, ou <code>grib</code> pour imposer un fichier précis. Après une requête 5, utiliser de préférence le nom exact retourné pour garantir la correspondance des métadonnées et de la grille.</p>
 <pre>
 curl -sS http://localhost:8080 -d "type=16&amp;model=GFS&amp;mostComplete=true" -o data.bin
@@ -1176,7 +1175,7 @@ curl -sS http://localhost:8080 -d "type=16&amp;model=GFS&amp;mostComplete=true" 
 <p>La taille du fichier en octets est&nbsp;: 4 * N.</p>
 <p>La réduction de la structure interne <code>FlowP</code> à 16 octets ne change ni cet ordre de composantes, ni la taille des valeurs exportées, ni le format de la réponse binaire.</p>
 
-<h4>TWA Route type=17</h4>
+<h3>17 REQ_ANGLE TWA Route</h3>
 <p>Utilisé pour calculer une route sur la base de segments à TWA constant ou HDG constant. Le choix du GRIB par modèle accepte <code>mostComplete=true|false</code>, comme la requête 1.</p>
 <pre>
 curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;cmd=90,7200,1;120,3600,0&amp;model=GFS&amp;mostComplete=true"
@@ -1216,7 +1215,7 @@ curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;c
 }
 </pre>
 
-<h4>GPS type=18</h4>
+<h3>18 REQ_NMEA_GPS</h3>
 <p>Position du bateau acquise par NMEA. Voir <a href="#Annexe1">l’annexe 1</a>.</p>
 <pre>curl http://localhost:8080 -d "type=18"</pre>
 <pre>
@@ -1236,7 +1235,9 @@ curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;c
 </pre>
 <p>Sans port NMEA : <code>{"enabled":false}</code>. Sans position valide ou après plus de 5 secondes : <code>{"enabled":true,"valid":false}</code>. </p>
 <p>Le temps est en secondes Unix, les coordonnées en degrés décimaux, la vitesse en nœuds. L’altitude et le nombre de satellites ne sont pas renseignés par RMC.</p>
-<h4>AIS type=19</h4>
+
+<h3>19 REQ_NMEA_AIS AIS</h3>
+<p>Liste des bateaux à portée de l'AIS.</p>
 <pre>curl http://localhost:8080 -d "type=19"</pre>
 <pre>
 {
@@ -1255,7 +1256,8 @@ curl https://rcube.ddns.net/post-api/ -d "type=17&amp;boat=bidon,47.5,-2.5&amp;c
 <p>Exemple fictif. <code>type</code> désigne le dernier message de position AIS. SOG en nœuds, COG et heading en degrés, age en secondes, dimensions et tirant d’eau en mètres. -1 indique une vitesse ou une orientation indisponible ; les données statiques inconnues sont vides ou nulles au sens numérique (0). <code>nTargets</code> compte les cibles effectivement renvoyées ; <code>truncated</code> signale un tampon de réponse insuffisant. Sans port NMEA, enabled vaut false. Sans cible récente, targets est vide.</p>
 
 <p>Les champs supplémentaires de chaque cible sont <code>distance</code> et <code>cpa</code> (milles marins), <code>tcpa</code> (secondes), <code>risk</code> et <code>collisionValid</code> (booléen). Les valeurs numériques indisponibles sont représentées par <code>null</code>. L’exemple ci-dessus correspond à une surveillance indisponible. Voir l’annexe 1 pour les seuils et le calcul.</p>
-<h4 id="trackAPI">Track type=20 (REQ_TRACK)</h4>
+
+<h3 id="trackAPI">20 REQ_TRACK Track</h3>
 <p>Le serveur enregistre le parcours réellement effectué par le bateau à partir des positions GPS NMEA valides. Une seule trace peut être active à la fois. L’enregistrement continue indépendamment du navigateur, même si celui-ci est fermé. Les fichiers CSV sont conservés sur le serveur.</p>
 <table>
    <caption>Actions de la requête 20</caption>
@@ -1319,7 +1321,7 @@ curl http://localhost:8080 -d "type=20&amp;action=delete&amp;file=voyage.csv"</p
 <p>Chaque point est écrit et synchronisé sur disque. Le fichier interne .active mémorise la trace et son état (enregistrement ou pause) pour permettre la récupération au redémarrage du serveur. Un nouveau segment est créé au prochain point après reprise, redémarrage, recul de l’heure GPS ou interruption supérieure à deux intervalles plus cinq secondes. Une trace arrêtée reste disponible sur disque.</p>
 <p>Les tests serveur avec simulateur GPS ont validé les actions, la lecture CSV, la segmentation et la récupération après redémarrage. Pas encore d’export GPX, de statistiques historiques dédiées ni d’indicateur de fraîcheur GPS dans status. L’API de modification et de suppression doit rester réservée à un réseau de confiance ou être protégée par un contrôle d’accès adapté.</p>
 
-<h4 id="gribSyncAPI">Grib Sync type=21 (REQ_SYNC_GRIB)</h4>
+<h3 id="gribSyncAPI">21 REQ_SYNC_GRIB Grib Sync</h3>
 <p>Récupération par le serveur RCube local des GRIB déjà acquis sur le serveur de référence. Accès administrateur et GRIB_SYNC: 1 obligatoires ; lorsque cette fonctionnalité est désactivée, une requête autorisée renvoie <code>{"_Error":"GRIB synchronization disabled"}</code>. GRIB_SYNC ne conditionne pas l’API 22. Dans l'implémentation C actuelle, <code>check</code> et <code>start</code> sont synchrones : le résultat est renvoyé en fin de requête.</p>
 <table><thead><tr><th>Action</th><th>Paramètres</th><th>Rôle</th></tr></thead><tbody>
 <tr><td>check</td><td>—</td><td>Compare l'inventaire distant et les fichiers locaux pour GFS, ARPEGE, ECMWF et RTOFS.</td></tr>
@@ -1346,7 +1348,7 @@ curl -s http://localhost:8080/ -d "type=21&amp;action=status"</pre>
 <p>Les états par modèle sont available, present, downloaded et error ; les tailles sont en octets. Vérifier les résultats et les erreurs, et non le seul champ <code>exitCode</code> (fixé à 0 dans cette implémentation). Les rejets de commande utilisent <code>_Error</code>. Certaines erreurs d'inventaire peuvent être renvoyées dans <code>result.Error</code>.</p>
 <p><code>gribSyncRequest()</code> utilise l'inventaire distant (API 6, premier fichier par modèle dans l'ordre de modification) et libcurl via HTTPS /files/. RTOFS utilise currentgrib/, les autres grib/. Le contrôle de présence locale repose sur le nom et un fichier non vide. Le téléchargement est écrit dans un répertoire temporaire caché puis publié par renommage atomique. Cette implémentation n'effectue pas tous les contrôles du script historique Python, qui reste utilisable indépendamment du serveur C : voir <a href="#gribSyncTool">son fonctionnement</a>. Le démarrage de type 21 est refusé lorsqu'une acquisition type 22 est active dans le même processus.</p>
 
-<h4 id="gribGetAPI">Grib Get type=22 (REQ_GRIB_GET)</h4>
+<h3 id="gribGetAPI">22 REQ_GRIB_GET Grib Get</h3>
 <p>Acquisition directe d'un GRIB vent auprès du fournisseur météo (GFS, ECMWF, ARPEGE ou AROME), sans lancer l'exécutable <code>r3gribget</code>. Accès administrateur. <code>common.c</code> valide la requête, <code>r3server.c</code> appelle <code>gribGet()</code> dans <code>gribsync.c</code>.</p>
 <table><thead><tr><th>Action</th><th>Paramètres</th><th>Rôle</th></tr></thead><tbody>
 <tr><td>check</td><td>— (model facultatif, tableau de tous les modèles)</td><td>Annonce les cycles estimés et les horizons maximaux théoriques.</td></tr>
@@ -1832,11 +1834,9 @@ Example: ./r3getgrib grib 502              # METEO CONSULT Request for Wind Cent
 
 <h2>Construction du code</h2>
 
-<p>r3gribget est écrit en langage C. Un seul fichier source&nbsp;: <code>r3gribget.c</code></p>
+<p>r3gribget est écrit en langage C. <code>r3gribget.c</code></p>
 
 <p>La bibliothèque curl est utilisée pour le téléchargement des fichiers Grib.</p>
-
-<code>gcc -o r3gribget r3gribget.c -lcurl </code>
 
 <p> La commande de compilation et d’édition des liens est dans le fichier shell exécutable&nbsp;:</p>
 <code>./ccg</code>
@@ -2243,6 +2243,18 @@ crontab -l
 <li>Ouvrir http://localhost:8080 dans le navigateur. Le fichier commun <code>r3param.js</code> sélectionne automatiquement l'origine de la page pour l'API ; <code>r3util.js</code> ne transmet pas les identifiants Basic Auth à l'API HTTP locale. Plus aucun réglage manuel des identifiants dans r3param.js.</li>
 <li>Si un menu ou une interrogation GPS/AIS/Track manque, vérifier la réponse à <code>type=0</code> et la configuration serveur, et recharger la page après redémarrage. Le fond de carte n'active pas ces fonctionnalités.</li>
 </ul>
+
+<h1 id="routingBibliography">Références bibliographiques</h1>
+
+<ol>
+   <li>James, R. W. (1957). <a href="https://trid.trb.org/View/388400"><em>Application of Wave Forecasts to Marine Navigation.</em></a> U.S. Navy Hydrographic Office. Méthode historique de recherche de routes à temps de parcours minimal à partir des prévisions.</li>
+   <li>Hagiwara, H. (1989). <a href="https://repository.tudelft.nl/file/File_6395e12e-fc79-40cc-a626-d0f2c8fb6405"><em>Weather Routing of (Sail-Assisted) Motor Vessels.</em></a> Thèse de doctorat, TU Delft. Méthode des isochrones modifiée et partition du domaine de recherche.</li>
+   <li>Guillou, G., Lemarchand, L. et Babau, J.-P. (2019). <a href="https://onepetro.org/SNAMECSYS/proceedings-abstract/CSYS19/CSYS19/D023S003R003/3501"><em>Sailboat Routing with Multiple Objectives for Sailing Races.</em></a> 23rd Chesapeake Sailing Yacht Symposium, SNAME-CSYS-2019-011. Application au voilier et limites de l’optimalité des isochrones.</li>
+   <li>Zis, T. P. V., Psaraftis, H. N. et Ding, L. (2020). <a href="https://doi.org/10.1016/j.oceaneng.2020.107697"><em>Ship Weather Routing: A Taxonomy and Survey.</em></a> Ocean Engineering, 213, 107697. Panorama des méthodes de routage et intérêt de benchmarks reproductibles.</li>
+   <li>Chen, Y., Tian, W. et Mao, W. (2024). <a href="https://doi.org/10.1080/17445302.2024.2329011"><em>Strategies to Improve the Isochrone Algorithm for Ship Voyage Optimisation.</em></a> Ships and Offshore Structures, 19(12), 2137–2149. Discussion des bandes parallèles de Hagiwara et de stratégies d’amélioration de la convergence.</li>
+</ol>
+
+<p>Les références apportent le contexte méthodologique ; les règles de sélection et les recommandations numériques de RCube proviennent de son implémentation et de ses propres tests.</p>
 
 <h1 id="Annexe1">Annexe 1, Acquisition GPS et AIS</h1>
 <h2>Architecture</h2>

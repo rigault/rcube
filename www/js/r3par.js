@@ -169,11 +169,36 @@ function displayJsonParams () {
 }
 
 /**
+ * Set DMS Degree Minute Second Display style
+ * update global DMSType variable
+ */
+function parDump() {
+  Swal.fire({
+    title: "Type of dump",
+    confirmButtonText: "Confirm",
+    showCancelButton: true,
+    focusConfirm: false,
+    input: 'select',
+    inputOptions: {
+      'raw': 'raw',
+      'yaml': 'yaml',
+      'json': 'json'
+    },
+    inputPlaceholder: 'Output Type'
+  }).then((result) => {
+    if (result.isConfirmed) {
+      console.log("Output Type set to:", result.value);
+      parDumpExec (result.value);
+    }
+  });
+}
+
+/**
  * display parameter file, after launching fetch request to server 
  *
  */
-function parDump() {
-   const formData = `type=${REQ.PAR_RAW}&model=yaml`;
+function parDumpExec(model = yaml) {
+   const formData = `type=${REQ.PAR_RAW}&model=${model}`;
    console.log("Request sent:", formData);
    const headers = { "Content-Type": "application/x-www-form-urlencoded" };
    fetch (apiUrl, {

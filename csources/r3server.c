@@ -923,7 +923,6 @@ static bool receiveHttpRequest (int fd, char *buffer, size_t maxLen) {
    return false;
 }
 
-
 /*! Handle client connection and launch actions */
 static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *client_addr) {
    char saveBuffer [MAX_SIZE_REQUEST];
@@ -971,8 +970,7 @@ static bool handleClient (int serverPort, int clientFd, struct sockaddr_in *clie
    
        // Default page
        const char *path = requested_path;
-       if (strcmp(path, "/") == 0)
-           path = "/index.html";
+       if (strcmp(path, "/") == 0) path = "/index.html";
    
        serveStaticFile(clientFd, path);
        return true;
