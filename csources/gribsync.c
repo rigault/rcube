@@ -54,7 +54,7 @@ const bool verbose = false;
 #define RESULT_SIZE   32768
 #define SERVER_FILES  "https://rcube.ddns.net/files"
 #define SERVER_API    "https://rcube.ddns.net/post-api/"
-#define N_MODELS       4
+#define N_MODELS       5
 
 #define JOB_PATH_SIZE (MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME + 128)
 #define JOB_RESULT_SIZE 4096
@@ -89,7 +89,7 @@ static int gribGetId = 0;
 static bool gribGetRunning = false;
 static char gribGetResult[JOB_RESULT_SIZE] = "{ \"state\": \"idle\"}\n";
 
-static const char *MODELS[] = {"GFS", "ARPEGE", "ECMWF", "RTOFS"};
+static const char *MODELS[] = {"GFS", "ARPEGE", "AROME", "ECMWF", "RTOFS"};
 static char result[RESULT_SIZE] = "null";
 
 /* Keep curl initialized for the process lifetime: a download may be active in another thread. */

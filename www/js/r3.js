@@ -1,10 +1,19 @@
 /* jshint esversion: 6 */
-const MAP_MODE = {WINDY:0, OSM:1, LOCAL:2};
+const MAP_MODE = {WINDY:0, OSM:1, LOCAL:2, WINDY_BARB:3};
 let mapMode = MAP_MODE.WINDY;
+
+function isWindyMode() {
+   return mapMode === MAP_MODE.WINDY || mapMode === MAP_MODE.WINDY_BARB;
+}
+
+function isBarbMode() {
+   return mapMode === MAP_MODE.LOCAL || mapMode === MAP_MODE.OSM || mapMode === MAP_MODE.WINDY_BARB;
+}
+
 let debugIsocIndex = -1; // -1 no debug
 
 let animation = false;
-let barbDisp = true;    // diplay barbs in OSM mode
+let barbDisp = true;    // display barbs in barb-enabled modes
 let clipBoard = false;  // to set request in clipBoard
 let windCanvas = {};
 let gribLimits = {
@@ -789,10 +798,10 @@ async function finalUpdate (boatName) {
    gribLimits.rightLon = route [boatName]?.rightLon || gribLimits.rightLon;
    gribLimits.name = route [boatName]?.grib || gribLimits.name;
 
-   if (mapMode != MAP_MODE.WINDY && barbDisp) {
+   if (isBarbMode() && barbDisp) {
       try {
          updateStatusBar (route, "Updating Grib");
-         await gribMetaAndLoad("grib", "", gribLimits.name, true); // load if not windy
+         await gribMetaAndLoad("grib", "", gribLimits.name, true); // load RCube wind for barbs
          // IMPORTANT : let browser breathe after Swal.close()
          await new Promise(r => setTimeout(r, 0));
          drawWind ();
@@ -1395,10 +1404,10 @@ function move (iComp, firstTrack, index) {
 
    // Center map on new boat position
    // map.setView(newLatLng, map.getZoom());
-   //  if (mapMode === MAP_MODE.WINDY) store.set ('timestamp', time.getTime());
+   //  if (isWindyMode()) store.set ('timestamp', time.getTime());
 
    // console.log ("move:", mapMode, MAP_MODE.WINDY, time);
-   if (mapMode === MAP_MODE.WINDY) store.set ('timestamp', time.getTime());
+   if (isWindyMode()) store.set ('timestamp', time.getTime());
    updateHeading (competitors [iComp], firstTrack);
    updateStatusBar (route); 
 }
@@ -1467,7 +1476,7 @@ function updateHeading (competitor, firstTrack) {
  */
 function updateAllBoats () {
    if (!route) return;
-   if (mapMode !== MAP_MODE.WINDY && barbDisp) drawWind ();
+   if (isBarbMode() && barbDisp) drawWind ();
    const boatNames = Object.keys(route);
    console.log ("boatNames:", boatNames);
    boatNames.forEach((name, i) => {

@@ -389,7 +389,7 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
       REQ_GRIB = 5, REQ_DIR = 6, REQ_PAR_RAW = 7, REQ_PAR_JSON = 8, 
       REQ_INIT = 9, REQ_FEEDBACK = 10, REQ_DUMP_FILE = 11, REQ_NEAREST_PORT = 12, 
       REQ_MARKS = 13, REQ_CHECK_GRIB = 14, REQ_GPX_ROUTE = 15, REQ_GRIB_DUMP = 16, REQ_ANGLE = 17, 
-      REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20, REQ_SYNC_GRIB = 21, REQ_GRIB_GET = 22
+      REQ_NMEA_GPS = 18, REQ_NMEA_AIS = 19, REQ_TRACK = 20, REQ_SYNC_GRIB = 21, REQ_GRIB_GET = 22, REQ_STAMINA = 23
   };
 </code></pre>
 
@@ -466,7 +466,7 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
          <tr><td>20 REQ_TRACK</td><td>Track</td><td>Enregistrement et gestion des traces GPS. Paramètre action obligatoire. Voir <a href="#trackAPI">description des actions</a>.</td></tr>
          <tr><td>21 REQ_GRIB_SYNC</td><td>Grib Sync</td><td>Synchronisation des GRIB. GRIB_SYNC: 1 et accès administrateur requis. Voir <a href="#gribSyncAPI">description des actions</a>.</td></tr>
          <tr><td>22 REQ_GRIB_GET</td><td>Grib Get</td><td>Acquisition directe d’un GRIB vent en arrière-plan. Accès administrateur. Voir <a href="#gribGetAPI">description des actions</a>.</td></tr>
-       </tbody>
+         <tr><td>23 REQ_STAMINA</td><td>Stamina Virtual Regatta</td><td>Renvoie les éléments Stamina de VR. Paramètres : Type de bateau, tws, Energy, fullPack</td></tr>       </tbody>
    </table>
 <h3>Paramètres de la requêtes</h3>
 
@@ -562,13 +562,13 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
             <td>penalty2</td><td>Entier (secondes)</td><td>Temps pour changement de voile (sail)</td><td>Pour requête 1</td><td>0</td>
          </tr>
           <tr>
-            <td>VR</td><td>Booléen: true | false</td><td>Virtual Regatta enabler</td><td>Pour requête 1, 2</td><td>false</td>
+            <td>VR</td><td>Booléen: true | false</td><td>Virtual Regatta enabler</td><td>Pour requête 1, 2, 23</td><td>false</td>
          </tr>
          <tr>
             <td>alphaVR</td><td>Decimal de 0  1</td><td>Coefficient de mélange de GFS pour Virtual Regatta</td><td>Pour requête 1, 2</td><td>0</td>
          </tr>
          <tr>
-            <td>staminaVR</td><td>Décimal 0 à 110</td><td>Stamina (énergie) pour Virtual Regatta</td><td>Pour requête 1</td><td>100</td>
+            <td>staminaVR</td><td>Décimal 0 à 110</td><td>Stamina (énergie) pour Virtual Regatta</td><td>Pour requête 1 et 23</td><td>100</td>
          </tr>
          <tr>
             <td>initialAmure</td><td>Entier 0 ou 1</td><td>Amure initiale : 0 tribord, 1 bâbord, utilisée pour le calcul des pénalités.</td><td>Pour requête 1</td><td>0</td>
@@ -592,7 +592,7 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
             <td>maxWind</td><td>Décimal</td><td>Vitesse maximale du vent</td><td>Pour requête 1</td><td>100</td>
          </tr>
          <tr>
-            <td>constWindTws</td><td>Décimal</td><td>Vitesse constante du vents en noeuds</td><td>Pour requête 1, 17</td><td>0</td>
+            <td>constWindTws</td><td>Décimal</td><td>Vitesse constante du vents en noeuds</td><td>Pour requête 1, 17, 23</td><td>0</td>
          </tr>
          <tr>
             <td>constWindTwd</td><td>Décimal</td><td>Direction constante du vents en degrés</td><td>Pour requête 1, 17</td><td>0</td>
@@ -619,7 +619,7 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
            <td>cmd</td><td>Liste de triplets angle duration fromTwa</td><td>Commande routage selon TWA ou HDG</td><td>Pour requête 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>      
          <tr>         
-           <td>n</td><td>Entier</td><td>Durée en heures max pour Météo (2) ; horizon demandé (22 start) ou identifiant de tâche (22 status).</td><td>Pour requêtes 2 et 22</td><td>2 : 0 = pas de limite ; 22 start : entier positif limité par le modèle ; 22 status : 0 ou absent = tâche actuelle/dernière.</td>
+           <td>n</td><td>Entier</td><td>Durée en heures max pour Météo (2) ; horizon demandé (22 start) ou identifiant de tâche (22 status).</td><td>Pour requêtes 2, 22 et 23</td><td>2 : 0 = pas de limite ; 22 start : entier positif limité par le modèle ; 22 status : 0 ou absent = tâche actuelle/dernière ; 23 : shipIndex</td>
          </tr>
       </tbody>
    </table>
@@ -1408,6 +1408,26 @@ curl -s http://localhost:8080/ -d "type=21&amp;action=status"</pre>
 <li>Les fichiers publiés dans grib/ conservent le nom canonique ; Most recent / Most complete continue de s'appliquer. Cette sélection ignore les limites géographiques : vérifier que le fichier couvre le trajet. Un arrêt brutal peut laisser un répertoire temporaire caché, non sélectionnable par le moteur.</li>
 </ul>
 <p>Les tests ciblés C et JS ont couvert le décodeur, les paramètres, le suivi et les résultats partiels avec transport simulé. Le contrôle structurel n'est pas une validation complète ecCodes des champs météorologiques ; les essais réels des quatre fournisseurs restent à approfondir. Le client est décrit dans la <a href="r3ClientTechDoc.html#gribGet">documentation Web</a>.</p>
+
+<h3>23 REQ_STAMINA Stamina (Virtual Regatta)</h3>
+<p>Recherche des coefficients Stamina de Virtual Regatta.</p>
+<ul>
+  <li>n&nbsp;:  type de bateau</li>
+  <li>constWindTws&nbsp;: Tws</li>
+  <li>VR&nbsp;: true si fullPack false sinon</li>
+  <li>staminaVR&nbsp;: energie</li>
+</ul>
+<pre>
+<pre>curl "type=23&amp;n=0&amp;constWindTws=15&amp;VR=true&amp;staminaVR=100" https://rcube.ddns.net/post-api/</pre>
+{
+  "type": "Ultim",
+  "timeToRecoverOnePoint": 600.00,
+  "cStamina": 1.25,
+  "EnergyPointLossed": [0.2025, 0.2025, 0.4050],
+  "timeToDo": [352.7208, 352.7208, 446.3604]
+}
+</pre>
+<p>Les temps (timeToRecoverOnePoint, timeToDo) sont en secondes.</p>
 
 <h1 id="chap6">6. Fichier de configuration du serveur</h1>
 

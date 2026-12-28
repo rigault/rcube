@@ -88,7 +88,7 @@ function additionalInit() {
 
    getServerInit();
    updateStatusBar();
-   showWayPoint(myWayPoints, !mapMode); // !mapMode true if WINDY
+   showWayPoint(myWayPoints, isWindyMode());
    showPOI(POIs);
 
    const polygonsLayer = L.layerGroup().addTo(map);
@@ -210,6 +210,19 @@ function addPorts(map, geoFile = GEO_FILE) {
       });
 }
 
+/** Initialize the RCube wind barb overlay on the current Leaflet map. */
+function initWindCanvas() {
+   const windPane = map.createPane('windPane');
+   windPane.style.zIndex = 350;
+   windPane.style.pointerEvents = 'none';
+   windCanvas = document.createElement('canvas');
+   windCanvas.id = 'wind-layer';
+   windCanvas.style.position = 'absolute';
+   windCanvas.style.pointerEvents = 'none';
+   windPane.appendChild(windCanvas);
+   map.on('move zoom resize', drawWind);
+}
+
 /**
  * Initialize a Leaflet map using OpenStreetMap as base layer and
  * OpenSeaMap seamarks as overlay.
@@ -253,17 +266,7 @@ function initMapOSM(containerId) {
       imperial: false
    }).addTo(map);
 
-   const windPane = map.createPane('windPane');
-   windPane.style.zIndex = 350;
-   windPane.style.pointerEvents = 'none';
-
-   windCanvas = document.createElement('canvas');
-   windCanvas.id = 'wind-layer';
-   windCanvas.style.position = 'absolute';
-   windCanvas.style.pointerEvents = 'none';
-
-   windPane.appendChild(windCanvas);
-   map.on('move zoom resize', drawWind); // or 'moveend', 'zoomend', 'resize'
+   initWindCanvas();
 
    // Tip: If you prefer to fit to the route instead of the bbox, use:
    // map.fitBounds(routeLine.getBounds());
@@ -321,17 +324,7 @@ function initMapGeoJson(containerId) {
    }).addTo(map);
 
    // --- Wind canvas pane ---
-   const windPane = map.createPane("windPane");
-   windPane.style.zIndex = 350;
-   windPane.style.pointerEvents = "none";
-
-   windCanvas = document.createElement("canvas");
-   windCanvas.id = "wind-layer";
-   windCanvas.style.position = "absolute";
-   windCanvas.style.pointerEvents = "none";
-
-   windPane.appendChild(windCanvas);
-   map.on("move zoom resize", drawWind);
+   initWindCanvas();
 
    // --- Load local GeoJSON and add it to the land layer ---
    fetch(geoFile)
@@ -382,6 +375,7 @@ function loadWindyAndInit() {
          windy = windyAPI;
          map = windy.map;
          store = windy.store;
+         if (isBarbMode()) initWindCanvas();
          additionalInit();
       });
    };
@@ -409,6 +403,7 @@ function loadWindyAndInit() {
 function initMapAccordingToMode() {
    switch (mapMode) {
    case MAP_MODE.WINDY:
+   case MAP_MODE.WINDY_BARB:
       loadWindyAndInit();
       break;
    case MAP_MODE.OSM:
@@ -431,17 +426,18 @@ function initMapAccordingToMode() {
  *   0 → MAP_MODE.WINDY
  *   1 → MAP_MODE.OSM
  *   2 → MAP_MODE.LOCAL
+ *   3 → MAP_MODE.WINDY_BARB
  *
  * If `formerVal` is not valid, the default selection will be 0 (Windy).
  *
  * @async
- * @param {number|string} formerVal - Previous selection value (0, 1, or 2), number or string.
+ * @param {number|string} formerVal - Previous selection value (0, 1, 2, or 3), number or string.
  * @returns {Promise<number>} A promise resolving to the selected map mode.
  */
 async function chooseMapMode(formerVal) {
    // Normalize into string to compare
    const formerStr = String(formerVal);
-   const allowed = ['0', '1', '2'];
+   const allowed = ['0', '1', '2', '3'];
    const defaultValStr = allowed.includes(formerStr) ? formerStr : '0';
 
    const { value: mode } = await Swal.fire({
@@ -450,7 +446,8 @@ async function chooseMapMode(formerVal) {
       inputOptions: {
          '0': '🌬️  Windy (online)',
          '1': '🗺️  OpenStreetMap (online)',
-         '2': '📁 Local GeoJSON (offline)'
+         '2': '📁 Local GeoJSON (offline)',
+         '3': '🌬️ Windy + RCube barbs (online)'
       },
       inputPlaceholder: 'Choose a mode',
       inputValue: defaultValStr,   // ← string
@@ -459,7 +456,7 @@ async function chooseMapMode(formerVal) {
       allowEscapeKey: false
    });
 
-   // mode is string '0' | '1' | '2' or undefined if weird
+   // mode is a string or undefined
    const finalStr = mode !== undefined ? mode : defaultValStr;
    return parseInt(finalStr);
 }

@@ -75,7 +75,8 @@ const int typeLevel [MAX_TYPE] = {
    [REQ_NMEA_AIS]     = 0,
    [REQ_TRACK]        = 0,
    [REQ_SYNC_GRIB]    = ADMIN_LEVEL,
-   [REQ_GRIB_GET]     = ADMIN_LEVEL
+   [REQ_GRIB_GET]     = ADMIN_LEVEL,
+   [REQ_STAMINA]      = 0
 };
 
 char parameterFileName [MAX_SIZE_FILE_NAME];
@@ -805,7 +806,11 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       break;
    case REQ_NMEA_AIS:
       aisToJson(outBuffer, maxLen);
-      break; 
+      break;  
+   case REQ_STAMINA:
+      // shipIndex, tws, energy, fullPack
+      staminaRequest (clientReq->n, clientReq->constWindTws, clientReq->staminaVR, clientReq->VR, outBuffer, maxLen);
+      break;
    default:
       fprintf (stderr, "In launchAction, unknown type: %d\n", clientReq->type);
       snprintf (outBuffer, maxLen, "{ \"_Error\": unknown type: %d\" }\n", clientReq->type);

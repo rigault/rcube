@@ -1,6 +1,6 @@
 /* jshint esversion: 6 */
 
-const models = ["GFS", "ECMWF", "ARPEGE", "AROME", "UCMC", "SYN"];
+const models = ["GFS", "ECMWF", "ARPEGE", "AROME", "SYN"];
 let dataGrib = {};
 
 /**

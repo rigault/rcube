@@ -16,8 +16,7 @@
 #include "grib.h"
 #include "inline.h"
 
-#define MAX_N_SHIP_TYPE 2       // for Virtual Regatta Stamina calculation
-
+#define MAX_N_SHIP_TYPE 4       // for Virtual Regatta Stamina calculation
 /* For virtual regatta Stamina calculation */
 struct {
    char name [MAX_SIZE_NAME];
@@ -25,8 +24,10 @@ struct {
    double tMin [3];
    double tMax [3];
 } shipParam [MAX_N_SHIP_TYPE] = {
-   {"Imoca", 1.2, {300, 300, 420}, {660, 660, 600}}, 
-   {"Normal", 1.0, {300, 300, 336}, {660, 660, 480}}
+   {"Normal", 1.0, {300, 300, 336}, {660, 660, 480}},    
+   {"Imoca", 1.2, {300, 300, 420}, {660, 660, 600}},  
+   {"Ultim", 1.5, {300, 300, 420}, {660, 660, 600}}, 
+   {"Unknown", 2.0, {300, 300, 420}, {660, 660, 600}}
 };
 
 /*! forbid ones is a set of polygons */
@@ -1048,6 +1049,32 @@ double fTimeToRecupOnePoint (double tws) {
    const double timeToRecupHigh = 15.0 * 60.0; // 15 minutes in seconds
    const double windFactor = 1.0 - cos (M_PI * (fmin (tws, 30.0)/30.0));
    return timeToRecupLow + windFactor * (timeToRecupHigh - timeToRecupLow) / 2.0;
+}
+
+/*! return Virtual Regatta values */
+void  staminaRequest (int shipIndex, double tws, double energy, bool fullPack, char *out, size_t maxLen) {
+   char pointLossTable [MAX_SIZE_TEXT];
+   char penaltyTable   [MAX_SIZE_TEXT];
+   double cStamina;
+   printf ("staminaRequest shipIndex :%d, tws: %.2lf, energy: %.2lf, fullPack: %s\n",
+      shipIndex, tws, energy, fullPack ? "true" : "false");
+
+   if (shipIndex < 0 || shipIndex >= MAX_N_SHIP_TYPE || tws < 0.0 || energy < 0.0) {
+     strlcpy (out, "{ \"Error\": \"Incorrect parameters\" }\n", maxLen);
+     return;
+   }
+   snprintf (pointLossTable, sizeof pointLossTable, "[%.4lf, %.4lf, %.4lf]",
+      fPointLoss (shipIndex, 0, tws), fPointLoss (shipIndex, 1, tws), fPointLoss (shipIndex, 2, tws)); 
+
+   snprintf (penaltyTable, sizeof penaltyTable, "[%.4lf, %.4f, %.4f]",
+      fPenalty (shipIndex, 0, tws, energy, &cStamina, fullPack), 
+      fPenalty (shipIndex, 1, tws, energy, &cStamina, fullPack), 
+      fPenalty (shipIndex, 2, tws, energy, &cStamina, fullPack)
+   );
+   
+   snprintf (out, maxLen,
+      "{\n  \"type\": \"%s\",\n  \"timeToRecoverOnePoint\": %.2lf,\n  \"cStamina\": %.2lf,\n  \"EnergyPointLossed\": %s,\n  \"timeToDo\": %s\n}\n",
+      shipParam [shipIndex].name, fTimeToRecupOnePoint (tws), cStamina, pointLossTable, penaltyTable);
 }
 
 /*! Return JSON formatted subset of parameters into 'out'.

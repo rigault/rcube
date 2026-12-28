@@ -1,6 +1,6 @@
 /** GRIB synchronization menu and asynchronous API requests. */
 let gribSyncBusy = false;
-const gribSyncModels = ['GFS', 'ARPEGE', 'ECMWF', 'RTOFS'];
+const gribSyncModels = ['GFS', 'ARPEGE', 'AROME', 'ECMWF', 'RTOFS'];
 
 let gribGetBusy = false;
 let gribGetPendingJobId = null;

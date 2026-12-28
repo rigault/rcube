@@ -70,5 +70,5 @@ extern double monotonic (void);
 extern char   *readTextFile (const char *fileName, char *errMessage, size_t maxLen);
 extern bool   readMarkCSVToJson (const char *fileName, char *out, size_t maxLen);
 extern bool   readGeoJson(const char *fileName, MyPolygon forbidZones[], int maxZones, int *n);
-
+extern void   staminaRequest (int shipIndex, double tws, double energy, bool fullPack, char *out, size_t maxLen);
 

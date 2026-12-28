@@ -526,6 +526,44 @@ function boolToYesNo(b) {
    return b ? 'yes' : 'no';
 }
 
+// Read Windy wind at the same point and time as the RCube meteogram.
+async function meteogramWindyStatus(lat, lon, timestamp) {
+   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+   if (typeof windy === 'undefined' || !windy?.picker || !store) return 'Windy: N/A';
+   const picker = windy.picker;
+   const originalTimestamp = store.get('timestamp');
+   const originalOverlay = store.get('overlay');
+   const model = String(store.get('product') || '').toUpperCase();
+   const label = `Windy (${model.replace(/[^A-Z0-9_-]/g, '')}): `;
+   try {
+      picker.close();
+      store.set('overlay', 'wind');
+      store.set('timestamp', timestamp);
+      await wait(3000);
+      picker.open({lat, lon});
+      for (let i = 0; i < 40; i++) {
+         await wait(200);
+         const p = picker.getParams();
+         if (store.get('overlay') === 'wind' &&
+             Math.abs(store.get('timestamp') - timestamp) < 60000 &&
+             p?.values?.length >= 2 &&
+             Math.abs(p.lat - lat) < 0.001 && Math.abs(p.lon - lon) < 0.001 &&
+             Number.isFinite(p.values[0]) && Number.isFinite(p.values[1])) {
+            const [u, v] = p.values;
+            const twd = (Math.round(fTwd(u, v)) + 360) % 360;
+            return `${label}${twd}° ${Math.round(fTws(u, v))}kn`;
+         }
+      }
+   } catch (error) {
+      console.warn('Meteogram Windy:', error);
+   } finally {
+      try { picker.close(); } catch (error) { console.warn(error); }
+      try { store.set('timestamp', originalTimestamp); } catch (error) { console.warn(error); }
+      try { store.set('overlay', originalOverlay); } catch (error) { console.warn(error); }
+   }
+   return label + 'N/A';
+}
+
 /**
  * Display a meteogram with wind, gust and waves using SweetAlert2 and Plotly.
  *
@@ -539,7 +577,7 @@ function boolToYesNo(b) {
  * @param {number} data.epochGribStart - Epoch time (seconds) of first row.
  * @param {Array<Array<number>>} data.meteoArray - Rows of [u, v, g, w].
  */
-function meteoGram(lat, lon, data) {
+async function meteoGram(lat, lon, data) {
    if (!data || !Array.isArray(data.meteoArray) || data.meteoArray.length === 0) {
       Swal.fire('No meteo data', 'meteoArray is empty or missing.', 'error');
       return;
@@ -577,14 +615,14 @@ function meteoGram(lat, lon, data) {
       twd360 = Math.round(twd360);   // integer degrees 0-360
 
       const tws = fTws(u, v);        // kt
-      const gust = Math.max(tws, MS_TO_KN * g); // gust in kt
+      const gust = Number.isFinite(g) && g > 0 ? Math.max(tws, MS_TO_KN * g) : null; // gust in kt
 
       twsArray.push(tws);
       gustArray.push(gust);
       waveArray.push(w);
       twdDirArray.push(twd360);
 
-      maxValue = Math.max(maxValue, tws, gust, w);
+      maxValue = Math.max(maxValue, tws, gust ?? 0, Number.isFinite(w) ? w : 0);
 
       arrowText.push(directionToArrow(twd));
    }
@@ -592,45 +630,34 @@ function meteoGram(lat, lon, data) {
    // y-position for direction arrows: a bit above max value
    const arrowY = new Array(meteo.length).fill((maxValue || 1) * 1.1);
 
-   // "Now" vertical line and label (only if inside time range)
+   // Use the same route date as updateStatusBar; fall back to real time without a route.
+   const boatName = route ? Object.keys(route)[0] : undefined;
+   const hasTimeline = Boolean(boatName && route[boatName]?.track?.[index]);
+   const routeDate = hasTimeline ? getDateFromIndex(index, boatName) : null;
+   const useTimeline = routeDate instanceof Date && Number.isFinite(routeDate.getTime());
    const now = new Date();
+   const selectedDate = useTimeline ? routeDate : now;
+   const timeLabel = useTimeline ? 'TimeLine' : 'Now';
+   // Real time and selected timeline date, only within the GRIB range.
    const shapes = [];
    const annotations = [];
-
+   function addTimeMarker(date, label, color, dash, yshift = 0) {
+      if (date < xDates[0] || date > xDates[xDates.length - 1]) return;
+      shapes.push({
+         type: 'line', xref: 'x', yref: 'y',
+         x0: date, x1: date, y0: 0, y1: (maxValue || 1) * 1.2,
+         line: { color, width: 2, dash }
+      });
+      annotations.push({
+         x: date, y: (maxValue || 1) * 1.2,
+         xref: 'x', yref: 'y', text: label, showarrow: false,
+         font: { size: 10, color }, yanchor: 'bottom', yshift
+      });
+   }
    if (xDates.length > 0) {
-      const minDate = xDates[0];
-      const maxDate = xDates[xDates.length - 1];
-
-      if (now >= minDate && now <= maxDate) {
-         shapes.push({
-            type: 'line',
-            xref: 'x',
-            yref: 'y',
-            x0: now,
-            x1: now,
-            y0: 0,
-            y1: (maxValue || 1) * 1.2,
-            line: {
-               color: 'black',
-               width: 2,
-               dash: 'dot'
-            }
-         });
-
-         annotations.push({
-            x: now,
-            y: (maxValue || 1) * 1.2,
-            xref: 'x',
-            yref: 'y',
-            text: 'now',
-            showarrow: false,
-            font: {
-               size: 10,
-               color: 'black'
-            },
-            yanchor: 'bottom'
-         });
-      }
+      addTimeMarker(now, 'now', 'black', 'dot');
+      if (useTimeline)
+         addTimeMarker(selectedDate, 'TimeLine', '#d97706', 'dash', 12);
    }
 
    // Plotly traces with custom hover templates and wind direction info
@@ -717,11 +744,51 @@ function meteoGram(lat, lon, data) {
       `Current: ${boolToYesNo(data.inCurrent)},&nbsp;&nbsp;` +
       `grib: ${data.grib}`;
 
+   // Selected RCube wind, interpolated in time from U/V components.
+   const pad2 = n => String(n).padStart(2, '0');
+   const localDate = `${selectedDate.getFullYear()}-${pad2(selectedDate.getMonth() + 1)}-${pad2(selectedDate.getDate())} ` +
+      `${pad2(selectedDate.getHours())}:${pad2(selectedDate.getMinutes())} Local`;
+
+   let timeStatus = `${timeLabel}: ${localDate} : RCube: N/A`;
+   const h = (selectedDate.getTime() / 1000 - epochStart) / 3600;
+
+   if (h >= 0 && h <= meteo.length - 1) {
+      const i = Math.floor(h);
+      const j = Math.min(i + 1, meteo.length - 1);
+      const a = h - i;
+      const [u0, v0, g0] = meteo[i];
+      const [u1, v1, g1] = meteo[j];
+      const lerp = (x, y) => x + a * (y - x);
+
+      if ([u0, v0, u1, v1].every(Number.isFinite)) {
+         const u = lerp(u0, u1);
+         const v = lerp(v0, v1);
+         const twd = (Math.round(fTwd(u, v)) + 360) % 360;
+         const tws = fTws(u, v);
+         timeStatus = `${timeLabel}: ${localDate} : RCube: ${twd}° ${Math.round(tws)}kn`;
+
+         if ([g0, g1].every(g => Number.isFinite(g) && g > 0)) {
+            const gust = Math.max(tws, MS_TO_KN * lerp(g0, g1));
+            timeStatus += ` (gust: ${Math.round(gust)}kn)`;
+         }
+      }
+   }
+
+   if (isWindyMode()) {
+      try {
+         timeStatus += ` — ${await meteogramWindyStatus(lat, lon, selectedDate.getTime())}`;
+      } catch (error) {
+         console.warn("Meteogram Windy:", error);
+         timeStatus += " — Windy: N/A";
+      }
+   }
+
    // SweetAlert2 dialog
    Swal.fire({
-      title: 'Meteogram',
+      title: "Meteogram",
       width: '90%',
-      html: '<div id="meteogram-plot" style="width: 100%; height: 60vh;"></div>',
+      html: `<div style="font-weight:600; margin-bottom:8px;">${timeStatus}</div>` +
+         '<div id="meteogram-plot" style="width: 100%; height: 60vh;"></div>',
       footer: footerHtml,
       didOpen: () => {
          const div = document.getElementById('meteogram-plot');
@@ -949,6 +1016,7 @@ function getTIndex (index, boatName) {
  * @returns {void}
  */
 function drawWind() {
+  if (!isBarbMode() || !barbDisp || !windCanvas?.getContext) return;
   if (!route || !dataGrib || !dataGrib.getUVGW) return;
   const boatName = Object.keys(route)[0]; // Extract first key from response
   if (!route[boatName].track || route[boatName].track.length == 0
