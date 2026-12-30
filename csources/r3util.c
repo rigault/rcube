@@ -17,11 +17,12 @@
 #include "inline.h"
 
 #define MAX_N_SHIP_TYPE 4       // for Virtual Regatta Stamina calculation
-/* For virtual regatta Stamina calculation */
+/*i! For virtual regatta Stamina calculation */
+/* DO NOT diffeentiate tack or gybe. Same treatment */
 struct {
    char name [MAX_SIZE_NAME];
    double cShip;  
-   double tMin [3];
+   double tMin [3]; // tack, gybe, sail change
    double tMax [3];
 } shipParam [MAX_N_SHIP_TYPE] = {
    {"Normal", 1.0, {300, 300, 336}, {660, 660, 480}},    

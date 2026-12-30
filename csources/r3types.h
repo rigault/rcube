@@ -12,7 +12,6 @@
 #define MAX_SIZE_RESOURCE_NAME 256              // Max size polar or grib name
 #define MAX_SIZE_FEED_BACK    1024              // Max sieze of client feedback
 #define MAX_SIZE_MESS         100000
-#define STAMINA_SHIP          0                 // Virtual Regatta shop index
 #define STAMINA_SAIL          2                 // Virtual Regatta index for sail change
 #define STAMINA_TACK          0                 // Virtual Regatta intex for tack or Gybe
 #define STAMINA_FULL_PACK     1                 // Virtual regatta full pack 
@@ -169,7 +168,7 @@ typedef struct {
       double lat;                            // latitude
       double lon;                            // longitude
    } wp [MAX_N_WAY_POINT];                   // way points
-   int n;                                    // number of value in Meteo Array for REQ_POS
+   int n;                                    // shipIndex for VR ; number of value in Meteo Array for REQ_POS
    int nCmd;                                 // Number of commands for TWA or GDG route
    struct {                                  // for Twa and Hdg based routing
       double angle;                          // angle (twa or hdg depeding on from Twa)
@@ -373,8 +372,9 @@ typedef struct {
    char marksFileName [MAX_SIZE_FILE_NAME];  // Virtual Regatta marks   
    char forbidFileName [MAX_SIZE_FILE_NAME]; // Virtual Regatta restricted areas
    bool VR;                                  // Virtual Regatta mode
-   double alphaVR;                           // Weight of the most recent GFS cycle, 0.0 to 1.0
-   double staminaVR;                         // Init stamina
+   double alphaVR;                           // Weight of the most recent GFS cycle, 0.0 to 1.0, for VR
+   double staminaVR;                         // Init stamina fot VR
+   int shipIndexVR;                          // fot VR
    double startTimeInHours;                  // time of beginning of routing after time0Grib
    char boatName [MAX_SIZE_NAME];             // name of the boat for current route
    Pp pOr;                                   // point of origine

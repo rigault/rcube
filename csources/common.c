@@ -19,6 +19,7 @@
 #include "grib.h"
 #include "polar.h"
 #include "readgriball.h"
+#include "common.h"
 
 ClientRequest clientReq;
 // global filter for REQ_DIR request
@@ -199,6 +200,10 @@ static bool twoMostRecentGfs(const char *directory, char *recentFile, size_t rec
 /*! Ensure that both GFS cycles required by VR are loaded.
     Reload only if the selected GRIB file has changed. */
 static bool ensureVrGribsLoaded(char *checkMessage, size_t maxLen) {
+    if (strstr(gribReaderVersion(), "ECCODES") == NULL) {
+        snprintf(checkMessage, maxLen, "VR: ECCODES required");
+        return false;
+    }
     char directory[MAX_SIZE_DIR_NAME];
     char recentFile[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME];
     char oldFile[MAX_SIZE_DIR_NAME + MAX_SIZE_FILE_NAME];
@@ -236,13 +241,49 @@ static bool ensureVrGribsLoaded(char *checkMessage, size_t maxLen) {
     return true;
 }
 
+static void releaseForbiddenZones(void) {
+   for (size_t i = 0; i < MAX_N_FORBID_ZONE; ++i) {
+      free(forbidZones[i].points);
+      forbidZones[i].points = NULL;
+      forbidZones[i].n = 0;
+   }
+   par.nForbidZone = 0;
+}
+
+/*! Embedded shutdown of the engine-owned dynamic allocations and exposed state;
+   no active routing or other engine operation is allowed. */
+void closeContext(void) {
+   releaseIsochrones();
+   free(route.t);
+   memset(&route, 0, sizeof route);
+   route.ret = ROUTING_ERROR;
+   memset(&lastClosest, 0, sizeof lastClosest);
+   for (size_t i = 0; i < N_GRIB_DATA; ++i) {
+      free(tGribData[i]);
+      tGribData[i] = NULL;
+   }
+   memset(&zone, 0, sizeof zone);
+   memset(&currentZone, 0, sizeof currentZone);
+   memset(&zoneVRold, 0, sizeof zoneVRold);
+   gribVRoldFileName[0] = '\0';
+   free(tIsSea);
+   tIsSea = NULL;
+   releaseForbiddenZones();
+   memset(&polMat, 0, sizeof polMat);
+   memset(&sailPolMat, 0, sizeof sailPolMat);
+   memset(&wavePolMat, 0, sizeof wavePolMat);
+   memset(&wayPoints, 0, sizeof wayPoints);
+   memset(&clientReq, 0, sizeof clientReq);
+   memset(&par, 0, sizeof par);
+}
+
 /*! Make initialization  
    return false if readParam or readGribAll fail */
-bool initContext (const char *parameterFileName, const char *pattern) {
+static bool initContextImpl(const char *parameterFileName, const char *pattern, bool embedded) {
    char directory [MAX_SIZE_DIR_NAME];
    char str [MAX_SIZE_LINE];
    char errMessage [MAX_SIZE_TEXT] = "";
-   if (setlocale (LC_ALL, "C") == NULL) {                // very important for printf decimal numbers
+   if (!embedded && setlocale (LC_ALL, "C") == NULL) {                // very important for printf decimal numbers
       fprintf (stderr, "In main, Error: setlocale failed");
       return false;
    }
@@ -253,6 +294,10 @@ bool initContext (const char *parameterFileName, const char *pattern) {
    printf ("Parameters File: %s\n", parameterFileName);
    printf ("StaticFile Path: %s\n", par.web);
 
+   if (embedded && par.VR) {
+      fprintf(stderr, "VR not supported by C API\n");
+      return false;
+   }
    if (par.VR) {
        if (!ensureVrGribsLoaded(errMessage, sizeof errMessage)) {
            fprintf(stderr, "In initContext: %s\n", errMessage);
@@ -290,6 +335,7 @@ bool initContext (const char *parameterFileName, const char *pattern) {
    }
    else {
       fprintf (stderr, "In initContext, Error readPolar: %s\n", errMessage);
+      if (embedded && par.polarFileName[0]) return false;
    }
    if (readPolar (par.wavePolFileName, &wavePolMat, NULL, errMessage, sizeof errMessage)) {
       printf ("Polar loaded   : %s\n", par.wavePolFileName);
@@ -299,11 +345,14 @@ bool initContext (const char *parameterFileName, const char *pattern) {
    }
 
    if (par.forbidFileName [0] != '\0') {
+      // readGeoJson replaces (does not append to) the list of polygons.
+      if (embedded) releaseForbiddenZones();
       if (readGeoJson(par.forbidFileName, forbidZones, MAX_N_FORBID_ZONE, &par.nForbidZone)) {
          printf ("Loaded         : %d forbid zones from: %s\n", par.nForbidZone, par.forbidFileName);
       }
       else {
          fprintf(stderr, "In initContext, Error reading geojson %s\n", par.forbidFileName);
+         if (embedded) return false;
       }
    }
    nIsoc = 0;
@@ -322,6 +371,15 @@ bool initContext (const char *parameterFileName, const char *pattern) {
    return true;
 }
 
+/*! HTTP/CLI retain the historical process locale; CAPI sets only its thread locale. */
+bool initContext(const char *parameterFileName, const char *pattern) {
+   return initContextImpl(parameterFileName, pattern, false);
+}
+
+bool initEmbeddedContext(const char *parameterFileName) {
+   return initContextImpl(parameterFileName, "", true);
+}
+
 /*! store feedback information */
 void handleFeedbackRequest (const char *fileName, const char *date, const char *clientIPAddress, const char *string) {
    FILE *file = fopen (fileName, "a");
@@ -334,10 +392,11 @@ void handleFeedbackRequest (const char *fileName, const char *date, const char *
 }
 
 /*! Escape JSON string ; malloc(), to free() */
-static char *jsonEscapeStrdup(const char *s) {
+char *jsonEscapeStrdup(const char *s) {
    if (!s) return strdup("");
    const size_t len = strlen(s);
    // worst case: every byte become \u00XX (6 chars) */
+   if (len > (SIZE_MAX - 1) / 6) return NULL;
    const size_t cap = len * 6 + 1;
    char *out = (char*)malloc(cap);
    if (!out) return NULL;
@@ -365,6 +424,19 @@ static char *jsonEscapeStrdup(const char *s) {
    }
    *p = '\0';
    return out;
+}
+
+/*! Return a JSON error; false means there was not enough space for a reply. */
+bool errorToJson (char *out, size_t maxLen, const char *message) {
+   if (!out || maxLen == 0) return false;
+   char *escaped = jsonEscapeStrdup (message);
+   int n = snprintf (out, maxLen, "{\"_Error\":\"%s\"}\n", escaped ? escaped : "Internal error");
+   free (escaped);
+   if (n < 0 || (size_t)n >= maxLen) {
+      out[0] = '\0';
+      return false;
+   }
+   return true;
 }
 
 /*! Comparator to sort by name (ascending order) */
@@ -500,7 +572,17 @@ static bool validCoordinates (double lat, double lon) {
 }
 
 /*! Check client request parameters */
-static bool validateClientRequest (const ClientRequest *req) {
+bool validateClientRequest (const ClientRequest *req) {
+   if (!req || req->nWp < 0 || req->nWp > MAX_N_WAY_POINT ||
+       req->nCmd < 0 || req->nCmd > MAX_N_CMD) return false;
+   #define TERMINATED(field) memchr(req->field, '\0', sizeof req->field)
+   if (!TERMINATED(boat.name) || !TERMINATED(model) || !TERMINATED(gribName) ||
+       !TERMINATED(currentGribName) || !TERMINATED(polarName) || !TERMINATED(wavePolName) ||
+       !TERMINATED(fileName) || !TERMINATED(dirName) || !TERMINATED(action) ||
+       !TERMINATED(newFileName) || !TERMINATED(feedback)) return false;
+   #undef TERMINATED
+   for (int i = 0; i < req->nCmd; i++)
+      if (!isfinite(req->cmd[i].angle)) return false;
    if (req->type != REQ_KILL && (req->type < 0 || req->type >= MAX_TYPE)) return false;
 
    // Routing parameters
@@ -822,7 +904,7 @@ bool updateWindGrib (ClientRequest *clientReq, char *checkMessage, size_t maxLen
       return false;
    }
    printf ("Grib Found: %s\n", strGrib);
-   if (strcmp (par.gribFileName, strGrib) != 0) {
+   if (strcmp (par.gribFileName, strGrib) != 0 || !zone.wellDefined || !tGribData[WIND]) {
       if (readGribAll (strGrib, &zone, WIND)) {
          strlcpy (par.gribFileName, strGrib, sizeof par.gribFileName);
          printf ("Grib loaded   : %s\n", strGrib);
@@ -856,7 +938,7 @@ bool updateCurrentGrib (ClientRequest *clientReq, char *checkMessage, size_t max
       return false;
    }
    printf ("Current Grib Found: %s\n", strGrib);
-   if (strcmp (par.currentGribFileName, strGrib) != 0) {
+   if (strcmp (par.currentGribFileName, strGrib) != 0 || !currentZone.wellDefined || !tGribData[CURRENT]) {
       printf ("current readGrib: %s\n", strGrib);
       if (readGribAll (strGrib, &currentZone, CURRENT)) {
          strlcpy (par.currentGribFileName, strGrib, sizeof par.currentGribFileName);
@@ -921,6 +1003,10 @@ void infoCoordToJson (double lat, double lon, ClientRequest *clientReq, char *re
          snprintf (res, maxLen, "{\"_Error\": \"%s\"}\n", str);                  
          return;
        };
+   }
+   if (zone.nTimeStamp == 0) {
+      errorToJson(res, maxLen, "No wind GRIB loaded");
+      return;
    }
    const bool wind = isInZone (lat, lon, &zone);
    const bool current = isInZone (lat, lon, &currentZone);
@@ -1034,6 +1120,7 @@ bool checkParamAndUpdate (ClientRequest *clientReq, char *checkMessage, size_t m
    par.staminaVR = clientReq->staminaVR;   
    par.VR = clientReq->VR;
    par.alphaVR = clientReq->alphaVR;
+   par.shipIndexVR = clientReq->n;
 
    if (par.VR && (par.withCurrent || par.withWaves)) { 
        snprintf (checkMessage, maxLen, "VR: Error incompatibe parameter with VR mode");
@@ -1302,7 +1389,8 @@ static char *isochronesToStrCatJson(char *res, size_t maxLen, bool forwardOnly) 
         const int max = isocSize[i];
         if (max < 0 || max > MAX_SIZE_ISOC_OPT) goto too_big;
 
-        const Pp *src = &isocArray[(size_t)i * MAX_SIZE_ISOC_OPT];
+        const Pp *src = isochroneAt(i);
+        if (!src) goto too_big;
         int nDisplay = max;
         int first = 0;
         const Pp *display = src;
@@ -1382,7 +1470,8 @@ too_big:
     // avoid Isochone add
     res[initialLen] = '\0';
     free(newIsoc);
-    snprintf(res + initialLen, maxLen - initialLen, ",\n\"_Warning_1\": \"No isochrone sent because too big!\"\n");
+    int n = snprintf(res + initialLen, maxLen - initialLen, ",\n\"_Warning_1\": \"No isochrone sent because too big!\"\n");
+    if (n < 0 || (size_t)n >= maxLen - initialLen) return NULL;
     #undef APPEND_JSON
     return res;
 }
@@ -1395,7 +1484,7 @@ char  *routeToJson (SailRoute *route, bool isoc, char *res, size_t maxLen) {
    char boatKey [MAX_SIZE_LINE] = "";
    double twa, cog, twd;
    int nSeg = -1; // for checkRoute
-   if (route->n <= 0) return NULL;
+   if (!res || maxLen < 4 || route->n <= 0 || !route->t) return NULL;
 
    char *gribBaseName = g_path_get_basename (par.gribFileName);
    char *gribVRoldBaseName = par.VR ? g_path_get_basename(gribVRoldFileName) : g_strdup("");
@@ -1467,6 +1556,7 @@ char  *routeToJson (SailRoute *route, bool isoc, char *res, size_t maxLen) {
    free(wavePolarBaseName);
    free(gribBaseName);
    free(gribCurrentBaseName);
+   free(gribVRoldBaseName);
 
    for (int i = 0; i < route->n; i++) {
       if (route->t[i].sog > LIMIT_SOG)
@@ -1512,9 +1602,322 @@ char  *routeToJson (SailRoute *route, bool isoc, char *res, size_t maxLen) {
       strlcat (res, str, maxLen);
    }
    if (isoc) {
-      isochronesToStrCatJson (res, maxLen - 2, route->nWayPoints == 0); // concat in res the isochrones
+      if (!isochronesToStrCatJson (res, maxLen - 2, route->nWayPoints == 0)) return NULL; // concat in res the isochrones
    }
-   strlcat (res, "\n}\n", maxLen);
+   if (strlcat (res, "\n}\n", maxLen) >= maxLen) return NULL;
    return res;
 }
 
+
+/*! Current RSS in bytes on Linux; -1 when unavailable (including iOS). */
+static int64_t memoryUsage (void) {
+#ifdef __linux__
+   FILE *fp = fopen ("/proc/self/status", "r");
+   if (!fp) return -1;
+   char line[256];
+   int64_t mem = -1;
+   while (fgets (line, sizeof line, fp)) {
+      if (strncmp (line, "VmRSS:", 6) == 0) {
+         if (sscanf (line + 6, "%" SCNd64, &mem) != 1) mem = -1;
+         break;
+      }
+   }
+   fclose (fp);
+   if (mem < 0 || mem > INT64_MAX / 1024) return -1;
+   return mem * 1024;
+#else
+   return -1;
+#endif
+}
+
+
+/*! Size of allocated FlowP data with the current readers (no allocator overhead). */
+static size_t gribMemoryBytes(const Zone *z, int flow) {
+   if (!tGribData[flow] || z->nTimeStamp == 0 || z->nbLat <= 0 || z->nbLon <= 0) return 0;
+   const size_t nTime = (size_t)z->nTimeStamp + (strstr(gribReaderVersion(), "ECCODES") != NULL);
+   return sizeof(FlowP) * nTime * (size_t)z->nbLat * (size_t)z->nbLon;
+}
+
+/*! Shared diagnostics. port == 0 denotes the embedded C API. */
+bool systemInfoToJson(const char *config, int port, const char *ip, const char *agent,
+                      int level, bool trackActive, char *out, size_t maxLen) {
+   if (!out || !maxLen) return false;
+   const size_t windMem = gribMemoryBytes(&zone, WIND);
+   const size_t oldWindMem = gribMemoryBytes(&zoneVRold, WIND_VR_OLD);
+   const size_t currentMem = gribMemoryBytes(&currentZone, CURRENT);
+   char *conf = jsonEscapeStrdup(config);
+   char *client = jsonEscapeStrdup(ip);
+   char *ua = jsonEscapeStrdup(agent);
+   if (!conf || !client || !ua) {
+      free(conf); free(client); free(ua);
+      return errorToJson(out, maxLen, "Cannot encode system information");
+   }
+   int n = snprintf(out, maxLen,
+      "{\n  \"Prog-version\": \"%s, %s, %s\",\n"
+      "  \"Conf File\": \"%s: %s\",\n"
+      "  \"API server port\": %d,\n"
+      "  \"Grib Reader\": \"%s\",\n"
+      "  \"Memory for Grib Wind\": %zu,\n"
+      "  \"Memory for GribVrOld\": %zu,\n"
+      "  \"Memory for Grib Current\": %zu,\n"
+      "  \"Sea mask resolution (arcmin)\": %.1f,\n"
+      "  \"Sea mask bitmap bytes\": %zu,\n"
+      "  \"Compilation-date\": \"%s\",\n"
+      "  \"Memory usage in bytes\": %" PRId64 ",\n"
+      "  \"Client IP Address\": \"%s\",\n"
+      "  \"User Agent\": \"%s\",\n"
+      "  \"Authorization-Level\": %d",
+      PROG_NAME, PROG_VERSION, PROG_AUTHOR, fileExists(config) ? "Exist" : "Unfound", conf,
+      port, gribReaderVersion(), windMem, oldWindMem, currentMem,
+      tIsSea ? 60.0 / tIsSea->resolution : 0.0, tIsSea ? tIsSea->nBytes : (size_t)0,
+      __DATE__, memoryUsage(), client, ua, level);
+   free(conf); free(client); free(ua);
+   if (n < 0 || (size_t)n >= maxLen)
+      return errorToJson(out, maxLen, "Output buffer too small for system information");
+   if (port != 0) {
+      size_t pos = (size_t)n;
+      n = snprintf(out + pos, maxLen - pos,
+         ",\n  \"PID\": %d,\n"
+         "  \"authent\": %s,\n"
+         "  \"gpsActivated\": %s,\n"
+         "  \"aisActivated\": %s,\n"
+         "  \"trackActivated\": %s,\n"
+         "  \"gribSyncActivated\": %s", (int)getpid(),
+         par.authent ? "true" : "false", par.nNmea > 0 ? "true" : "false",
+         par.nNmea > 0 ? "true" : "false", trackActive ? "true" : "false",
+         par.gribSync ? "true" : "false");
+      if (n < 0 || (size_t)n >= maxLen - pos)
+         return errorToJson(out, maxLen, "Output buffer too small for system information");
+   }
+   if (strlcat(out, "\n}\n", maxLen) >= maxLen)
+      return errorToJson(out, maxLen, "Output buffer too small for system information");
+   return true;
+}
+
+/*! Resolve an optional model selection, keeping an explicit filename first. */
+static bool selectRequestedGrib (ClientRequest *req, char *outBuffer, size_t maxLen) {
+   if (req->gribName[0]) return true;
+   if (!req->model[0]) {
+      errorToJson (outBuffer, maxLen, "No Grib");
+      return false;
+   }
+   char directory[MAX_SIZE_DIR_NAME];
+   if (!buildRootName ("grib", directory, sizeof directory) ||
+       !selectModelGrib (directory, req->model, req->mostComplete,
+                         req->gribName, sizeof req->gribName)) {
+      errorToJson (outBuffer, maxLen, req->mostComplete ?
+          "No dated forecast grib with requested model" : "No Grib with requested model");
+      return false;
+   }
+   return true;
+}
+
+
+/*! Load the actual forecast even after a constant-wind simulation.
+   A synthetic Zone must never be used to index a previous FlowP allocation.
+   Error output is JSON; success leaves out empty. */
+bool loadRequestedWindGrib(ClientRequest *req, char *out, size_t maxLen) {
+   char message[MAX_SIZE_TEXT] = "";
+   if (!req || !out || !maxLen) return false;
+   out[0] = '\0';
+   if (!selectRequestedGrib(req, out, maxLen)) return false;
+   const double savedConstant = par.constWindTws;
+   if (savedConstant != 0.0) par.gribFileName[0] = '\0'; // force real reload
+   par.constWindTws = 0.0;
+   const bool loaded = updateWindGrib(req, message, sizeof message);
+   par.constWindTws = savedConstant;
+   if (!loaded || !zone.wellDefined || !tGribData[WIND] ||
+       zone.nbLat <= 0 || zone.nbLon <= 0 || !zone.nTimeStamp || !uvPresentGrib(&zone)) {
+      errorToJson(out, maxLen, message[0] ? message : "Cannot load requested wind GRIB");
+      return false;
+   }
+   return true;
+}
+
+/*! Returned array belongs to the caller. dataLen counts floats, not bytes. */
+float *buildRequestedGribDump(ClientRequest *req, char *names, size_t namesLen,
+                              size_t *dataLen, char *out, size_t maxLen) {
+   *dataLen = 0;
+   if (!loadRequestedWindGrib(req, out, maxLen)) return NULL;
+   if (namesLen < 5) {
+      errorToJson(out, maxLen, "Shortnames buffer too small");
+      return NULL;
+   }
+   if (req->onlyUV) strlcpy(names, "uv", namesLen);
+   else buildInitialOfShortNameList(&zone, names, namesLen);
+   float *buf = buildUVGWarray(&zone, names, tGribData[WIND], dataLen);
+   if (!buf || !*dataLen || *dataLen > SIZE_MAX / sizeof(float)) {
+      free(buf);
+      *dataLen = 0;
+      errorToJson(out, maxLen, "Cannot build Grib array");
+      return NULL;
+   }
+   return buf;
+}
+
+/*! Return GPX text using a private temporary file in the working directory. */
+static bool exportGpx (char *outBuffer, size_t maxLen) {
+   char fileName[MAX_SIZE_FILE_NAME], errMessage[MAX_SIZE_TEXT] = "";
+   if (route.n <= 0 || !route.t)
+      return errorToJson (outBuffer, maxLen, "No route");
+   if (!buildRootName ("gpxroute-XXXXXX", fileName, sizeof fileName))
+      return errorToJson (outBuffer, maxLen, "Invalid GPX path");
+   int fd = mkstemp (fileName);
+   if (fd < 0) return errorToJson (outBuffer, maxLen, "Cannot create GPX file in working directory");
+   if (close (fd) != 0 || !exportRouteToGpx (&route, fileName)) {
+      unlink (fileName);
+      return errorToJson (outBuffer, maxLen, "Cannot export GPX route");
+   }
+   char *text = readTextFile (fileName, errMessage, sizeof errMessage);
+   unlink (fileName);
+   if (!text || !strstr (text, "</gpx>")) {
+      free (text);
+      return errorToJson (outBuffer, maxLen, errMessage[0] ? errMessage : "Empty or incomplete GPX route");
+   }
+   if (strlen (text) >= maxLen) {
+      free (text);
+      return errorToJson (outBuffer, maxLen, "Output buffer too small for GPX route");
+   }
+   strlcpy (outBuffer, text, maxLen);
+   free (text);
+   return true;
+}
+
+
+/*! Read text without silently truncating the response. */
+static bool fileToBuffer(const char *path, char *out, size_t maxLen) {
+   char message[MAX_SIZE_TEXT] = "";
+   char *body = readTextFile(path, message, sizeof message);
+   if (!body) return errorToJson(out, maxLen, message[0] ? message : "Cannot read file");
+   if (strlen(body) >= maxLen) {
+      free(body);
+      return errorToJson(out, maxLen, "Output buffer too small for file contents");
+   }
+   strlcpy(out, body, maxLen);
+   free(body);
+   return true;
+}
+
+/*! Parameter export without an external program, used by either front end. */
+static bool parametersRawToBuffer(bool yaml, char *out, size_t maxLen) {
+   char path[MAX_SIZE_FILE_NAME];
+   if (!buildRootName("routing-XXXXXX", path, sizeof path))
+      return errorToJson(out, maxLen, "Invalid parameter file path");
+   int fd = mkstemp(path);
+   if (fd < 0) return errorToJson(out, maxLen, "Cannot create parameter file");
+   if (close(fd) != 0 || !writeParam(path, false, false, yaml)) {
+      unlink(path);
+      return errorToJson(out, maxLen, "Cannot write parameter file");
+   }
+   bool ok = fileToBuffer(path, out, maxLen);
+   unlink(path);
+   if (ok && yaml && strncmp(out, "{\"_Error\"", 9) != 0) normalizeSpaces(out);
+   return ok;
+}
+
+/*! Common application actions. No HTTP, authorization, mail or GPS/AIS here.
+ * Caller must validate authorization (HTTP) and serialize access to globals.
+ */
+CommonRequestResult commonRequest(ClientRequest *req, char *out, size_t maxLen) {
+   if (!req || !out || !maxLen) return COMMON_NO_REPLY;
+   out[0] = '\0';
+   bool ok = true;
+   char path[MAX_SIZE_FILE_NAME];
+   char message[MAX_SIZE_TEXT] = "";
+   switch (req->type) {
+   case REQ_ROUTING:
+      if (!checkParamAndUpdate(req, message, sizeof message)) {
+         ok = errorToJson(out, maxLen, message);
+         break;
+      }
+      clientReq = *req;
+      routingLaunch();
+      if (route.ret == ROUTING_ERROR)
+         ok = errorToJson(out, maxLen, "Routing failed");
+      else if (!routeToJson(&route, clientReq.isoc, out, maxLen))
+         ok = errorToJson(out, maxLen, "No route or output buffer too small");
+      break;
+   case REQ_ANGLE:
+      if (!checkParamAndUpdate(req, message, sizeof message))
+         ok = errorToJson(out, maxLen, message);
+      else {
+         clientReq = *req;
+         routeAtAngle(&clientReq, out, maxLen);
+      }
+      break;
+   case REQ_COORD:
+      if (req->hasBoat) infoCoordToJson(req->boat.lat, req->boat.lon, req, out, maxLen);
+      else ok = errorToJson(out, maxLen, "No Boat");
+      break;
+   case REQ_FORBID:
+      forbidToJson(out, maxLen);
+      break;
+   case REQ_POLAR:
+      if (!req->polarName[0]) polToStrJson(true, par.polarFileName, "polarName", out, maxLen);
+      else if (buildSafeRootName("pol", req->polarName, path, sizeof path))
+         polToStrJson(true, path, "polarName", out, maxLen);
+      else if (buildSafeRootName("wavepol", req->polarName, path, sizeof path))
+         polToStrJson(false, path, "wavePolarName", out, maxLen);
+      else ok = errorToJson(out, maxLen, "Invalid Polar file");
+      break;
+   case REQ_GRIB:
+      if (!selectRequestedGrib(req, out, maxLen)) {
+         ok = out[0] != '\0';
+         break;
+      }
+      if (buildSafeRootName("grib", req->gribName, path, sizeof path) ||
+          buildSafeRootName("currentgrib", req->gribName, path, sizeof path))
+         gribToStrJson(path, out, maxLen);
+      else ok = errorToJson(out, maxLen, "Invalid Grib file");
+      break;
+   case REQ_PAR_RAW:
+      if (req->model[0] == 'j') return COMMON_UNHANDLED; // server-specific yq conversion
+      return parametersRawToBuffer(req->model[0] == 'y', out, maxLen) ? COMMON_REPLY : COMMON_NO_REPLY;
+   case REQ_PAR_JSON:
+      paramToStrJson(&par, out, maxLen);
+      break;
+   case REQ_DUMP_FILE:
+      if (!req->fileName[0] || !buildRootName(req->fileName, path, sizeof path))
+         ok = errorToJson(out, maxLen, "Invalid file name");
+      else return fileToBuffer(path, out, maxLen) ? COMMON_REPLY : COMMON_NO_REPLY;
+      break;
+   case REQ_MARKS:
+      if (!readMarkCSVToJson(par.marksFileName, out, maxLen)) {
+         snprintf(message, sizeof message, "Reading Mark File %s", par.marksFileName);
+         ok = errorToJson(out, maxLen, message);
+      }
+      break;
+   case REQ_NEAREST_PORT:
+      if (req->nWp > 0) nearestPortToStrJson(req->wp[0].lat, req->wp[0].lon, out, maxLen);
+      else ok = errorToJson(out, maxLen, "No coordinates found");
+      break;
+   case REQ_CHECK_GRIB: {
+      size_t len = strlen(req->gribName);
+      bool hasGrib = len > 0 && req->gribName[len - 1] != '/';
+      len = strlen(req->currentGribName);
+      bool hasCurrent = len > 0 && req->currentGribName[len - 1] != '/';
+      if (!hasGrib && !hasCurrent) {
+         ok = errorToJson(out, maxLen, "Either wind grib or current grib required");
+         break;
+      }
+      if (hasGrib && !updateWindGrib(req, out, maxLen)) break;
+      req->withCurrent = hasCurrent;
+      if (hasCurrent && !updateCurrentGrib(req, out, maxLen)) {
+         if (!out[0]) ok = errorToJson(out, maxLen, "Cannot check current GRIB in current mode");
+         break;
+      }
+      checkGribToStr(hasCurrent, out, maxLen);
+      if (!out[0]) snprintf(out, maxLen, "All is OK for: %s %s\n", req->gribName, req->currentGribName);
+      break;
+   }
+   case REQ_GPX_ROUTE:
+      return exportGpx(out, maxLen) ? COMMON_REPLY : COMMON_NO_REPLY;
+   default:
+      return COMMON_UNHANDLED;
+   }
+   // Legacy serializers may fill the buffer without reporting a short write.
+   // Reject such replies instead of returning potentially truncated JSON.
+   if (ok && strlen(out) == maxLen - 1)
+      ok = errorToJson(out, maxLen, "Output buffer too small");
+   return ok ? COMMON_REPLY : COMMON_NO_REPLY;
+}

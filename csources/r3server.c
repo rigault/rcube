@@ -47,7 +47,6 @@
 #define ADMIN_LEVEL            10          // level of authorization for administrator
 #define BIG_BUFFER_SIZE        (300*MILLION)
 #define MAX_SIZE_MESS          100000
-#define GPX_ROUTE_FILE_NAME    "gpxroute.tmp"
 
 char *bigBuffer = NULL;
 
@@ -446,70 +445,7 @@ static void serveStaticFile (int client_socket, const char *requested_path) {
    printf ("✅ serveStaticFile OK\n");
 }
 
-/*!
- * @brief Return the current memory usage (resident set size) in bytes.
- * @return int64_t Memory usage in bytes, or -1 on error.
- */
-static int64_t memoryUsage (void) {
-   FILE *fp = fopen("/proc/self/status", "r");
-   if (!fp) return -1;
-   char line[256];
-   int64_t mem = -1;
-
-   while (fgets (line, sizeof line, fp)) {
-      if (strncmp (line, "VmRSS:", 6) == 0) {
-         // Example line: "VmRSS:      12345 kB"
-         printf ("Status: %s\n", line);
-         if (sscanf (line + 6, "%" SCNd64, &mem) != 1) mem = -1;  // skip "VmRSS:"
-         break;
-      }
-   }
-   fclose(fp);
-   if (mem < 0 || mem > INT64_MAX / 1024) return -1;
-   return mem * 1024; // in bytes
-}
-
-/*! Provide system information */
-static char *testToJson (int serverPort, const char *clientIP, const char *userAgent, int level, char *out, size_t maxLen) {
-   const long windMem = sizeof(FlowP) * (zone.nTimeStamp + 1) * zone.nbLat * zone.nbLon;
-   const long oldWindMem = sizeof(FlowP) * (zoneVRold.nTimeStamp + 1) * zoneVRold.nbLat * zoneVRold.nbLon;
-   const long currentMem = sizeof(FlowP) * (currentZone.nTimeStamp + 1) * currentZone.nbLat * currentZone.nbLon;
-   const char *strConf = fileExists (parameterFileName) ? "Exist" : "Unfound";
-
-   snprintf (out, maxLen,
-      "{\n  \"Prog-version\": \"%s, %s, %s\",\n"
-      "  \"Conf File\": \"%s: %s\",\n"
-      "  \"API server port\": %d,\n"
-      "  \"Grib Reader\": \"%s\",\n"
-      "  \"Memory for Grib Wind\": %ld,\n"
-      "  \"Memory for GribVrOld\": %ld,\n"
-      "  \"Memory for Grib Current\": %ld,\n"
-      "  \"Sea mask resolution (arcmin)\": %.1f,\n"
-      "  \"Sea mask bitmap bytes\": %zu,\n"
-      "  \"Compilation-date\": \"%s\",\n"
-      "  \"PID\": %d,\n"
-      "  \"Memory usage in bytes\": %" PRId64 ",\n"
-      "  \"Client IP Address\": \"%s\",\n"
-      "  \"User Agent\": \"%s\",\n"
-      "  \"Authorization-Level\": %d,\n"
-      "  \"authent\": %s,\n"
-      "  \"gpsActivated\": %s,\n"
-      "  \"aisActivated\": %s,\n"
-      "  \"trackActivated\": %s,\n"
-      "  \"gribSyncActivated\": %s\n}\n",
-      PROG_NAME, PROG_VERSION, PROG_AUTHOR, strConf, parameterFileName, serverPort, 
-      gribReaderVersion (), 
-      windMem, oldWindMem, currentMem,
-      tIsSea ? 60.0 / tIsSea->resolution : 0.0, tIsSea ? tIsSea->nBytes : (size_t) 0, __DATE__, getpid (), 
-      memoryUsage(), clientIP, userAgent, level,
-      par.authent ? "true" : "false",
-      par.nNmea > 0 ? "true" : "false",
-      par.nNmea > 0 ? "true" : "false",
-      trackActivated ? "true" : "false",
-      par.gribSync ? "true" : "false"
-   );
-   return out;
-}
+static int sendAll(int fd, const void *buf, size_t len);
 
 /*! send over network binary data */
 static void sendBinaryResponse(int sock, const void *data, size_t len, const char *shortnames) {
@@ -534,27 +470,30 @@ static void sendBinaryResponse(int sock, const void *data, size_t len, const cha
       fprintf (stderr, "In sendBinaryResponse, Error n:%d\n", n);
       return;
    }
-   send(sock, header, (size_t)n, 0);
-   send(sock, data, len, 0);
+   if (sendAll(sock, header, (size_t)n) < 0 || sendAll(sock, data, len) < 0)
+      perror("sendBinaryResponse");
+   else
+      printf("Send Binary float array: Bytes=%zu, Shortnames=%s\n", len, shortnames);
 }
 
 /*! launch action and returns outBuffer after execution */
 static bool launchAction (int serverPort, int sock, ClientRequest *clientReq, 
             const char *date, const char *clientIPAddress, const char *userAgent, char *outBuffer, size_t maxLen) {
-   char polarPath [MAX_SIZE_FILE_NAME];
-   char gribPath [MAX_SIZE_FILE_NAME];
    char tempFileName [MAX_SIZE_FILE_NAME], tempFileName1 [MAX_SIZE_FILE_NAME]; 
    double topLat = 0.0, leftLon = 0.0, bottomLat = 0.0, rightLon = 0.0; // used only for GRIB GET start
-   char checkMessage [MAX_SIZE_TEXT];
    char errMessage [MAX_SIZE_TEXT] = "";
-   char directory [MAX_SIZE_DIR_NAME];
    char str [MAX_SIZE_NAME];
    char cmd [MAX_SIZE_TEXT];
    char *strTemp = NULL;
-   int  len;
    double now;
    bool resp = true;
-   bigBuffer [0] = '\0';
+   outBuffer[0] = '\0';
+   CommonRequestResult result = commonRequest(clientReq, outBuffer, maxLen);
+   if (result == COMMON_REPLY) return true;
+   if (result == COMMON_NO_REPLY) {
+      errorToJson(outBuffer, maxLen, "Cannot build response");
+      return true;  // false is reserved for an already-handled binary transfer
+   }
    // printf ("client.req = %d\n", clientReq->type);
    switch (clientReq->type) {
    case REQ_KILL:
@@ -563,66 +502,7 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       stopServer = true;
       break;
    case REQ_TEST:
-      testToJson (serverPort, clientIPAddress, userAgent, clientReq->level, outBuffer, maxLen);
-      break;
-   case REQ_ROUTING:
-      if (checkParamAndUpdate (clientReq, checkMessage, sizeof checkMessage)) {
-         routingLaunch ();
-         if (route.ret == ROUTING_ERROR) {
-            snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "Routing failed");
-         }
-         else {
-            routeToJson (&route, clientReq->isoc, outBuffer, maxLen);
-         }
-      }
-      else {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", checkMessage);
-      }
-      break;
-   case REQ_COORD:
-      if (clientReq->hasBoat) {
-         infoCoordToJson (clientReq->boat.lat, clientReq->boat.lon, clientReq, outBuffer, maxLen);
-      }
-      else {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"No Boat\"\n}\n");
-      }
-      break;
-   case REQ_FORBID:
-      forbidToJson (outBuffer, maxLen);
-      break;
-   case REQ_POLAR:
-      if (clientReq->polarName [0] == '\0') polToStrJson (true, par.polarFileName, "polarName", outBuffer, maxLen);
-      else if (buildSafeRootName ("pol", clientReq->polarName, polarPath, sizeof polarPath)) {
-         polToStrJson (true, polarPath, "polarName", outBuffer, maxLen);
-      }
-      else if (buildSafeRootName ("wavepol", clientReq->polarName, polarPath, sizeof polarPath)) {
-         polToStrJson (false, polarPath, "wavePolarName", outBuffer, maxLen);
-      }
-      else {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"Invalid Polar file\"}\n");
-      }
-      break;
-   case REQ_GRIB:
-      if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') {
-         printf ("model: %s\n", clientReq->model);
-         snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/");
-
-         if (!selectModelGrib (directory, clientReq->model, clientReq->mostComplete, clientReq->gribName, sizeof clientReq->gribName)) {
-            snprintf (outBuffer, maxLen, "{\"_Error\": \"No %sgrib with requested model\"}\n",
-                      clientReq->mostComplete ? "dated forecast " : "");
-            break;
-         }
-      }
-      if (clientReq->gribName [0] == '\0') { 
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"No Grib\"}\n");
-      }
-      else if (buildSafeRootName ("grib", clientReq->gribName, gribPath, sizeof gribPath) 
-           || buildSafeRootName ("currentgrib", clientReq->gribName, gribPath, sizeof gribPath)) {
-         gribToStrJson (gribPath, outBuffer, maxLen);
-      }
-      else {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"Invalid Grib file\"}\n");
-      }
+      systemInfoToJson(parameterFileName, serverPort, clientIPAddress, userAgent, clientReq->level, trackActivated, outBuffer, maxLen);
       break;
    case REQ_DIR:
       if (!allowedDir (clientReq->dirName, clientReq->level)) {
@@ -634,8 +514,11 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
    case REQ_PAR_RAW:
       // yaml style if model = 1
       bool yaml = clientReq->model [0] == 'y' || clientReq->model[0] == 'j';
-      buildRootName (TEMP_FILE_NAME, tempFileName, sizeof tempFileName);
-      writeParam (tempFileName, false, false, yaml);
+      if (!buildRootName(TEMP_FILE_NAME, tempFileName, sizeof tempFileName) ||
+          !writeParam(tempFileName, false, false, yaml)) {
+         errorToJson(outBuffer, maxLen, "Cannot write parameter file");
+         break;
+      }
       if (clientReq->model[0] == 'j') {
           printf ("yaml file: %s\n", tempFileName); 
           buildRootName (TEMP_FILE_NAME1, tempFileName1, sizeof tempFileName1);      
@@ -656,9 +539,6 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
       strlcat (outBuffer, strTemp, maxLen);
       free (strTemp);
       if (clientReq->model[0] == 'y') normalizeSpaces (outBuffer);
-      break;
-   case REQ_PAR_JSON:
-      paramToStrJson (&par, outBuffer, maxLen);
       break;
    case REQ_INIT:
       if (! initContext (parameterFileName, PATTERN))
@@ -682,102 +562,15 @@ static bool launchAction (int serverPort, int sock, ClientRequest *clientReq,
          fprintf (stderr, "Feedback: SMTP notification failed\n");
       snprintf (outBuffer, maxLen, "{\"_Feedback\": \"%s\"}\n", "OK");
    break;
-   case REQ_DUMP_FILE:  // raw dump
-      buildRootName (clientReq->fileName, tempFileName, sizeof tempFileName);
-      strTemp = readTextFile (tempFileName, errMessage, sizeof errMessage);
-      if (strTemp == NULL) {
-         snprintf (outBuffer, maxLen, "{\n  \"_Error\": \"%s\"\n}\n", errMessage);
-         break;
-      }
-      strlcat (outBuffer, strTemp, maxLen);
-      free (strTemp);
-      break;
-   case REQ_MARKS: 
-      if (! readMarkCSVToJson (par.marksFileName, outBuffer, maxLen)) {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"Reading Mark File %s\"}\n", par.marksFileName);
-      }
-      break;
-   case REQ_NEAREST_PORT:
-      if (clientReq->nWp > 0)
-         nearestPortToStrJson (clientReq->wp[0].lat, clientReq->wp[0].lon, outBuffer, maxLen);
-      else snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No coordinates found");
-      break;
-   case REQ_CHECK_GRIB: 
-      len = strlen (clientReq->gribName);
-      bool hasGrib = len > 0 && clientReq->gribName [len - 1] != '/';
-      len = strlen (clientReq->currentGribName);
-      bool hasCurrentGrib = len > 0 && clientReq->currentGribName [len - 1] != '/';
-      if (!hasGrib  && !hasCurrentGrib) {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "Either wind grib or current grib required");
-         break;
-      }
-      if (hasGrib && !(updateWindGrib (clientReq, outBuffer, maxLen))) break;
-      clientReq->withCurrent = hasCurrentGrib; // necessary for updateCurrentGrib 
-      if (hasCurrentGrib && !(updateCurrentGrib (clientReq, outBuffer, maxLen))) break;
-      checkGribToStr (hasCurrentGrib, outBuffer, maxLen);
-      if (outBuffer [0] == '\0') {
-        snprintf (outBuffer, maxLen, "All is OK for: %s %s\n", clientReq->gribName, clientReq->currentGribName);
-      }
-      break;
-   case REQ_GPX_ROUTE:
-      buildRootName(GPX_ROUTE_FILE_NAME, tempFileName, sizeof tempFileName);
-      if (route.n == 0 || !exportRouteToGpx (&route, tempFileName)) {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No route");
-         break;
-      }
-      strTemp = readTextFile (tempFileName, errMessage, sizeof errMessage);
-      if (strTemp == NULL) {
-         snprintf (outBuffer, maxLen, "{\n  \"_Error\": \"%s\"\n}\n", errMessage);
-         break;
-      }
-      strlcat (outBuffer, strTemp, maxLen);
-      free (strTemp);
-      break;
-   case REQ_GRIB_DUMP:
-      if (clientReq->model [0] != '\0' && clientReq->gribName [0] == '\0') { // there is a model specified but no grib file
-         printf ("model: %s\n", clientReq->model);
-         snprintf (directory, sizeof directory, "%s%sgrib", par.workingDir, hasSlash (par.workingDir) ? "" : "/"); 
-         if (!selectModelGrib (directory, clientReq->model, clientReq->mostComplete,
-                               clientReq->gribName, sizeof clientReq->gribName)) {
-            snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n",
-                      clientReq->mostComplete ? "No dated forecast grib with requested model" : "No Grib");
-            break;
-         }
-      }
-      if (clientReq->gribName [0] == '\0') {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", "No Grib");
-         break;
-      }
-      if (!updateWindGrib (clientReq, checkMessage, sizeof checkMessage)) {
-           snprintf (outBuffer, maxLen, "{\"_Error\": \"Cannot load requested Grib\"}\n");
-           break;
-      }
+   case REQ_GRIB_DUMP: {
       size_t dataLen = 0;
-
-      if (clientReq->onlyUV) strlcpy (str, "uv", 3);
-      else buildInitialOfShortNameList(&zone, str, sizeof str);
-
-      float *buf = buildUVGWarray (&zone, str, tGribData[WIND], &dataLen);
-      if (buf == NULL || dataLen == 0) {
-         free (buf);
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"Cannot build Grib array\"}\n");
-         break;
-      }
+      float *buf = buildRequestedGribDump(clientReq, str, sizeof str, &dataLen, outBuffer, maxLen);
+      if (!buf) break;
       sendBinaryResponse(sock, buf, dataLen * sizeof(float), str);
-      printf("✅ Send Binary float array with: Len=%zu, Bytes=%zu, Shortnames=%s\n\n",
-         dataLen, dataLen * sizeof(float), str);
-
       free(buf);
       resp = false;
       break;
-   case REQ_ANGLE:
-      if (checkParamAndUpdate (clientReq, checkMessage, sizeof checkMessage)) {       
-          routeAtAngle (clientReq, outBuffer, maxLen);
-      }
-      else {
-         snprintf (outBuffer, maxLen, "{\"_Error\": \"%s\"}\n", checkMessage);
-      }
-      break;
+   }
    case REQ_SYNC_GRIB:
       if (!par.gribSync) {
          snprintf (outBuffer, maxLen, "{\"_Error\":\"GRIB synchronization disabled\"}\n");

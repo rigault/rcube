@@ -619,7 +619,7 @@ nohup ./r3server 8080 /home/rr/rcube/par/routing.yaml &gt; /home/rr/rcube/r3serv
            <td>cmd</td><td>Liste de triplets angle duration fromTwa</td><td>Commande routage selon TWA ou HDG</td><td>Pour requête 17</td><td>Pas de défaut. Champ obligatoire.</td>
          </tr>      
          <tr>         
-           <td>n</td><td>Entier</td><td>Durée en heures max pour Météo (2) ; horizon demandé (22 start) ou identifiant de tâche (22 status).</td><td>Pour requêtes 2, 22 et 23</td><td>2 : 0 = pas de limite ; 22 start : entier positif limité par le modèle ; 22 status : 0 ou absent = tâche actuelle/dernière ; 23 : shipIndex</td>
+           <td>n</td><td>Entier</td><td>Durée en heures max pour Météo (2) ; horizon demandé (22 start) ou identifiant de tâche (22 status).</td><td>Pour requêtes 2, 22 et 23</td><td>Req 2 : 0 = pas de limite ; Req 22 start : entier positif limité par le modèle ; Req 22 status : 0 ou absent = tâche actuelle/dernière ; Req 1, 23 : shipIndex, défaut 0</td>
          </tr>
       </tbody>
    </table>

@@ -26,11 +26,74 @@
 #define MAX_DURATION_HOURS  (16 * 24)           // 16 days in hours for routeAtAngle: twa and hdg)
 
 /*! global variables */
-Pp      *isocArray = NULL;                      // list of isochrones Two dimensions array : maxNIsoc  * MAX_SIZE_ISOC_OPT
+Pp      *isocArray = NULL;                      // compact history; access rows through isochroneAt()
 int     *isocSize = NULL;                       // Number of points in each isochrone.
 int     maxNIsoc = 0;                           // Max number of isochrones based on based on Grib zone time stamp and isochrone time step
 int     nIsoc = 0;                              // total number of isochrones 
 Pp      lastClosest;                            // closest point to destination in last isochrone computed
+
+/* Compact history: only committed points, followed by space for the next row.
+   Row pointers may move on reserve; retain indices, not pointers, across calls. */
+static size_t isocOffset[MAX_N_ISOC];
+static size_t isocUsed = 0;
+static size_t isocCapacity = 0;
+
+static Pp *isocRow(int index) {
+   return isocArray + isocOffset[index];
+}
+
+/*! Read-only access to a committed isochrone.
+    Pointer valid until next routing operation or releaseIsochrones(). */
+const Pp *isochroneAt(int index) {
+   if (!isocArray || index < 0 || index >= nIsoc) return NULL;
+   return isocRow(index);
+}
+
+/*! Bytes allocated for dynamic isochrone history (points and row sizes). */
+size_t isochroneStorageBytes(void) {
+   return isocCapacity * sizeof(Pp) + (isocSize ? (size_t)maxNIsoc * sizeof(int) : 0);
+}
+
+/*! Drop the search history but keep the final track for GPX. */
+void releaseIsochrones(void) {
+   free(isocArray);
+   free(isocSize);
+   isocArray = NULL;
+   isocSize = NULL;
+   isocUsed = isocCapacity = 0;
+   nIsoc = maxNIsoc = 0;
+}
+
+/*! Reserve the uncommitted next row, with room for its worst case.
+    Only committed points count toward the start of the next row. */
+static bool reserveIsochrone(int rowLimit) {
+   if (!isocSize || nIsoc < 0 || nIsoc >= maxNIsoc ||
+       rowLimit < 1 || rowLimit > MAX_SIZE_ISOC_OPT) return false;
+
+   const size_t limit = (size_t)maxNIsoc * MAX_SIZE_ISOC_OPT;
+   if (isocUsed > limit || (size_t)rowLimit > limit - isocUsed) return false;
+   const size_t needed = isocUsed + (size_t)rowLimit;
+   if (needed > isocCapacity) {
+      size_t capacity = isocCapacity + isocCapacity / 2;
+      if (capacity < needed) capacity = needed;
+      if (capacity > limit) capacity = limit;
+      if (capacity > SIZE_MAX / sizeof(Pp)) return false;
+      Pp *grown = realloc(isocArray, capacity * sizeof(Pp));
+      if (!grown) {
+         fprintf(stderr, "In reserveIsochrone: allocation failed (%zu points)\n", capacity);
+         return false;
+      }
+      isocArray = grown;
+      isocCapacity = capacity;
+   }
+   isocOffset[nIsoc] = isocUsed;
+   return true;
+}
+
+static void commitIsochrone(void) {
+   isocUsed += (size_t)isocSize[nIsoc];
+   ++nIsoc;
+}
 
 /*! store sail route calculated in engine.c by routing */  
 SailRoute route;
@@ -131,39 +194,6 @@ static inline double maneuverPenalty (const Pp *pA, int amure, int sail, double 
    return penalty / 3600.0;
 }
 
-/*! Keep the best candidate per sector and per tack, plus the closest candidate. */
-static inline int forwardSectorOptimize (const Pp *isoList, int isoLen, Pp *optIsoc) {
-   const int nSlots = 2 * par.nSectors;
-   static bool used[2 * MAX_N_SECTORS];
-   const Pp *closest = NULL;
-
-   memset (used, 0, nSlots * sizeof used[0]);
-
-   for (int i = 0; i < isoLen; i++) {
-      const Pp *pt = &isoList[i];
-      if (closest == NULL || pt->dd < closest->dd) closest = pt;
-
-      const int slot = 2 * pt->sector + (pt->amure == TRIBORD ? 0 : 1);
-      if (!used[slot] || pt->score > optIsoc[slot].score) {
-         optIsoc[slot] = *pt;
-         used[slot] = true;
-      }
-   }
-
-   // Compact in sector order: starboard, then port.
-   int k = 0;
-   bool closestSelected = false;
-   for (int slot = 0; slot < nSlots; slot++) {
-      if (!used[slot]) continue;
-      if (closest != NULL && optIsoc[slot].id == closest->id)
-         closestSelected = true;
-      optIsoc[k++] = optIsoc[slot];
-   }
-
-   if (closest != NULL && !closestSelected) optIsoc[k++] = *closest;
-   return k;
-}
-
 /*! Build the next isochrone from isoList.
     par.algo:
        1, 2: standard heading sweep, angular sectors
@@ -174,11 +204,12 @@ static inline int forwardSectorOptimize (const Pp *isoList, int isoLen, Pp *optI
     Returns the length of the new list, or -1 on error.
 */
 static int buildNextIsochrone(const Pp *pOr, const Pp *pDest, const Pp *isoList, int isoLen, double t, double dt,
-    Pp *newList) {
+    Pp *newList, bool optimize) {
 
     static const double epsilon = 0.01;
 
     const int nSectors = par.nSectors;
+    if (nSectors < 1 || nSectors > MAX_N_SECTORS) return -1;
     const double invThetaStep = nSectors / 360.0;
     const bool radial = (par.algo % 2 != 0);
     const bool parallelMode = (par.algo == 7 || par.algo == 8);
@@ -187,6 +218,11 @@ static int buildNextIsochrone(const Pp *pOr, const Pp *pDest, const Pp *isoList,
 
     Pp newPt;
     int lenNewL = 0;
+    // Same first-wins tie-breaking as the former two-pass selection.
+    static bool used[2 * MAX_N_SECTORS];
+    Pp closest;
+    bool hasClosest = false;
+    const int nSlots = 2 * nSectors;
     double u, v, gust, w, twa, sog;
     double uCurr = 0.0, vCurr = 0.0;
     double currTwd, currTws, vDirectCap;
@@ -199,7 +235,7 @@ static int buildNextIsochrone(const Pp *pOr, const Pp *pDest, const Pp *isoList,
     if (par.cogRange <= 0 || par.cogRange > MAX_COG_RANGE) return -1;
     if (par.cogStep < MIN_COG_STEP) return -1;
     if (isoLen < 0 || isoLen > MAX_SIZE_ISOC_OPT) return -1;
-    if (nSectors < 1 || nSectors > MAX_N_SECTORS) return -1;
+    if (optimize) memset(used, 0, (size_t)nSlots * sizeof used[0]);
 
     for (int k = 0; k < isoLen; k++) {
         const Pp *isoPt = &isoList[k];
@@ -290,21 +326,49 @@ static int buildNextIsochrone(const Pp *pOr, const Pp *pDest, const Pp *isoList,
                   newPt.sector %= nSectors;
                }
 
-               if (lenNewL < MAX_SIZE_ISOC) newList[lenNewL++] = newPt;
-               else {
-                   fprintf(stderr, "MAX_SIZE_ISOC reached: opt=%d, nSectors=%d, ""isoLen=%d, lenNewL=%d, limit=%d\n",
-                       par.algo, par.nSectors, isoLen, lenNewL, MAX_SIZE_ISOC);
-                   return -1;
+               if (lenNewL >= MAX_SIZE_ISOC) {
+                  fprintf(stderr, "MAX_SIZE_ISOC reached: opt=%d, nSectors=%d, isoLen=%d, limit=%d\n",
+                          par.algo, par.nSectors, isoLen, MAX_SIZE_ISOC);
+                  return -1;
                }
+               if (!optimize) {
+                  // The first row of each leg keeps every candidate, in cap order.
+                  if (lenNewL >= MAX_COG_CAPS) return -1;
+                  newList[lenNewL] = newPt;
+               } else {
+                  // Select immediately; no temporary list of all candidates.
+                  if (!hasClosest || newPt.dd < closest.dd) {
+                     closest = newPt;
+                     hasClosest = true;
+                  }
+                  const int slot = 2 * newPt.sector + (newPt.amure == TRIBORD ? 0 : 1);
+                  if (slot < 0 || slot >= nSlots) return -1;
+                  if (!used[slot] || newPt.score > newList[slot].score) {
+                     newList[slot] = newPt;
+                     used[slot] = true;
+                  }
+               }
+               ++lenNewL;
             }
         }
     }
-    return lenNewL;
+    if (!optimize) return lenNewL;
+
+    // Compact in the original order: sector, starboard, port, then closest.
+    int k = 0;
+    bool closestSelected = false;
+    for (int slot = 0; slot < nSlots; ++slot) {
+       if (!used[slot]) continue;
+       if (hasClosest && newList[slot].id == closest.id) closestSelected = true;
+       newList[k++] = newList[slot];
+    }
+    if (hasClosest && !closestSelected) newList[k++] = closest;
+    return k;
 }
 
 /*! find father of point in previous isochrone */
 static int findFather (int64_t ptId, int i, int lIsoc) {
-    const Pp *iso = &isocArray [i * MAX_SIZE_ISOC_OPT];  // Access isoc i
+    const Pp *iso = isocRow(i);  // Access isoc i
     for (int k = 0; k < lIsoc; k++) {
         if (iso[k].id == ptId) return k;
     }
@@ -373,12 +437,12 @@ static void statRoute (SailRoute *route) {
       */
       // printf ("i = %d, od = %.2lf, tot = %.2lf\n", i, route->t [i-1].od, route->totDist);
       if ((i > 1) && (route-> t [i-1].sail != route-> t [i-2].sail)) {
-         route->t [i-1].stamina = fmax (0.0, route->t [i-2].stamina - 100.0 * fPointLoss (STAMINA_SHIP, STAMINA_SAIL, route ->t [i-2].tws));
+         route->t [i-1].stamina = fmax (0.0, route->t [i-2].stamina - 100.0 * fPointLoss (par.shipIndexVR, STAMINA_SAIL, route ->t [i-2].tws));
          manoeuvre = true;
          route->nSailChange += 1;
       }
       if ((i > 1) && (route-> t [i-1].amure != route-> t [i-2].amure)) {
-         route->t [i-1].stamina =  fmax (0.0, route->t [i-2].stamina - 100.0 * fPointLoss (STAMINA_SHIP, STAMINA_TACK, route ->t [i-2].tws));
+         route->t [i-1].stamina =  fmax (0.0, route->t [i-2].stamina - 100.0 * fPointLoss (par.shipIndexVR, STAMINA_TACK, route ->t [i-2].tws));
          manoeuvre = true;
          route->nAmureChange += 1;
       }
@@ -453,7 +517,7 @@ static bool storeRoute (SailRoute *route, const Pp *pOr, const Pp *pDest) {
          fprintf (stdout, "In storeRoute: ERROR findFather at isoc: %d\n", i);
          return false;
       }
-      pt = isocArray [i * MAX_SIZE_ISOC_OPT + iFather];
+      pt = isocRow(i)[iFather];
       if ((pt.toIndexWp < -1) || pt.toIndexWp > route->nWayPoints) {
          fprintf (stdout, "In storeRoute: ERROR isoc: %d pt.toIndexWp: %d\n", i, pt.toIndexWp);
       }
@@ -588,8 +652,8 @@ static int fClosest (const Pp *isoc, int n, const Pp *pDest, Pp *closest) {
 static void replicate(int n) {
     if (n <= 0) return;
     const int len = isocSize[n - 1];
-    Pp *src = &isocArray[(n - 1) * MAX_SIZE_ISOC_OPT];
-    Pp *dst = &isocArray[n * MAX_SIZE_ISOC_OPT];
+    Pp *src = isocRow(n - 1);
+    Pp *dst = isocRow(n);
     memcpy(dst, src, len * sizeof(Pp));  // copy isochrone n - 1 to isochrone n
     for (int i = 0; i < len; i++) {
         dst[i].id = pId++;
@@ -610,9 +674,7 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
    bool motor = false;
    int amure, sail = 0;
    double timeToReach = 0;
-   int lTempList;
    double timeLastStep;
-   Pp *tempList = NULL;             // one dimension array of points
    // bool bidon;
 
    if (!validRoutingAlgo(par.algo)) return ROUTING_ERROR;
@@ -625,38 +687,26 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
       fprintf (stderr, "In routing: time step must exceed maximum penalty\n");
       return -1;
    }
-   if ((tempList = malloc (MAX_SIZE_ISOC * sizeof(Pp))) == NULL) {
-      fprintf (stderr, "in routing: error in memory templIst allocation\n");
-      return -1;
-   }
-   // Allocate once for the complete route, including intermediate waypoints.
-   // pOr can point into isocArray on subsequent legs: do not reallocate it.
-   if (isocArray == NULL) {
+   // Allocate small metadata once for the complete route, including waypoints.
+   if (isocSize == NULL) {
       if (zone.nTimeStamp == 0 || !isfinite(dt)) {
          fprintf (stderr, "In routing: invalid forecast or time step\n");
-         free (tempList);
          return ROUTING_ERROR;
       }
       const double nMax = (1.0 + zone.timeStamp[zone.nTimeStamp - 1]) / dt;
       if (!(nMax >= 1.0 && nMax < MAX_N_ISOC + 1.0)) {
          fprintf (stderr, "In routing: invalid maximum number of isochrones\n");
-         free (tempList);
          return ROUTING_ERROR;
       }
       maxNIsoc = (int) nMax;
 
-      isocArray = malloc ((size_t) maxNIsoc * MAX_SIZE_ISOC_OPT * sizeof(Pp));
       isocSize = malloc ((size_t) maxNIsoc * sizeof(int));
       route.t = malloc ((size_t) (maxNIsoc + 2) * sizeof(SailPoint));
-      if (isocArray == NULL || isocSize == NULL || route.t == NULL) {
+      if (isocSize == NULL || route.t == NULL) {
          fprintf (stderr, "In routing: allocation failed\n");
-         free (isocArray);
-         free (isocSize);
+         releaseIsochrones();
          free (route.t);
-         isocArray = NULL;
-         isocSize = NULL;
          route.t = NULL;
-         free (tempList);
          return ROUTING_ERROR;
       }
    }
@@ -666,28 +716,26 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
    //pOrToPDestCog = orthoCap (pOr->lat, pOr->lon, pDest->lat, pDest->lon);
    pOrToPDestCog = directCap (pOr->lat, pOr->lon, pDest->lat, pDest->lon); // better
    pDest->toIndexWp = toIndexWp;
-   tempList [0] = *pOr;             // list with just one element;
-                                    //
+   // Subsequent legs start in the history, which reserveIsochrone can move.
+   // Preserve the original point updates above, then work with a stable copy.
+   Pp origin = *pOr;
+   pOr = &origin;
    if (simpleGoalP (pOr, pDest, t, dt, &timeToReach, &motor, &amure, &sail)) {
       pDest->father = pOr->id;
       pDest->motor = motor;
       pDest->amure = amure;
       pDest->sail = sail;
       *lastStepDuration = timeToReach;
-      free (tempList);
       fprintf (stdout, "destination reached directly. No isochrone\n");
       return nIsoc + 1;
    }
-   if (nIsoc >= maxNIsoc) {
+   if (!reserveIsochrone(MAX_COG_CAPS)) {
       fprintf (stderr, "In routing: no room for next isochrone\n");
-      free (tempList);
       return ROUTING_ERROR;
    }
-   isocSize[nIsoc] = buildNextIsochrone (pOr, pDest, tempList, 1, t, dt, 
-                          &isocArray [nIsoc * MAX_SIZE_ISOC_OPT]);
+   isocSize[nIsoc] = buildNextIsochrone (pOr, pDest, pOr, 1, t, dt, isocRow(nIsoc), false);
 
    if (isocSize[nIsoc] == -1) {
-      free (tempList);
       fprintf (stderr, "In routing: isoc Size error, nIsoc: %d\n", nIsoc);
       return -1;
    }
@@ -695,61 +743,56 @@ static int routing (Pp *pOr, Pp *pDest, int toIndexWp, double t, double dt, doub
    // keep track of closest point in isochrone
    if (isocSize[nIsoc] == 0) { // no wind at the beginning
       isocSize[nIsoc] = 1;
-      Pp *pt = &isocArray[nIsoc * MAX_SIZE_ISOC_OPT];
+      Pp *pt = isocRow(nIsoc);
       *pt = *pOr;
       pt->id = pId++;
       pt->father = pOr->id;
       pt->toIndexWp = pDest->toIndexWp;
    }
-   fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC_OPT], isocSize[nIsoc], pDest, &lastClosest);
+   fClosest (isocRow(nIsoc), isocSize[nIsoc], pDest, &lastClosest);
    
-   nIsoc += 1;
+   commitIsochrone();
    //printf ("Routing t = %.2lf, zone: %.2ld\n", t, zone.timeStamp [zone.nTimeStamp-1]);
    while (t < (zone.timeStamp [zone.nTimeStamp - 1]/* + par.tStep*/) && (nIsoc < maxNIsoc)) { // ATT
       if (g_atomic_int_get (&route.ret) == ROUTING_STOPPED) { // -2
-         free (tempList);
          return ROUTING_STOPPED; // stopped by user in another thread !!!
       }
       t += dt;
       // printf ("nIsoc = %d\n", nIsoc);
-      if (simpleGoal (pDest, &isocArray [(nIsoc - 1) * MAX_SIZE_ISOC_OPT], isocSize[nIsoc - 1], t, dt, &timeLastStep)) {
+      if (simpleGoal (pDest, isocRow(nIsoc - 1), isocSize[nIsoc - 1], t, dt, &timeLastStep)) {
          *lastStepDuration = timeLastStep;
          fprintf (stdout, "In routing, Destination reached to WP %d for %s\n", toIndexWp, par.boatName);
          fprintf (stdout, "pDest.id: %" PRId64 ", pDest.father: %" PRId64 ", pDest.toIndexWp: %d\n", pDest->id, pDest->father, pDest->toIndexWp);
-         free (tempList);
          return nIsoc + 1;
       }
-      lTempList = buildNextIsochrone (pOr, pDest, &isocArray [(nIsoc -1) * MAX_SIZE_ISOC_OPT], 
-                                      isocSize[nIsoc - 1], t, dt, tempList);
-      if (lTempList == -1) {
-         free (tempList);
-         fprintf (stderr, "In routing: buildNextIsochrone return: -1 value. See MAX_SIZE_ISOC\n");
-         return -1;
+      // Even if there is no wind, replicate() must fit the previous raw row.
+      if (par.nSectors < 1 || par.nSectors > MAX_N_SECTORS ||
+          !reserveIsochrone(MAX(2 * par.nSectors + 1, isocSize[nIsoc - 1]))) {
+         fprintf(stderr, "In routing: no room for next isochrone\n");
+         return ROUTING_ERROR;
       }
-      isocSize[nIsoc] = forwardSectorOptimize (tempList, lTempList, &isocArray[nIsoc * MAX_SIZE_ISOC_OPT]);
+      isocSize[nIsoc] = buildNextIsochrone(pOr, pDest, isocRow(nIsoc - 1),
+                                       isocSize[nIsoc - 1], t, dt, isocRow(nIsoc), true);
+      if (isocSize[nIsoc] < 0) {
+         fprintf(stderr, "In routing: buildNextIsochrone failed\n");
+         return ROUTING_ERROR;
+      }
       if (isocSize[nIsoc] == 0) { // no Wind ... we copy
          fprintf (stderr, "In routing, no wind at isoc: %d\n", nIsoc);
          replicate (nIsoc);
       }
-      fClosest (&isocArray [nIsoc * MAX_SIZE_ISOC_OPT], isocSize[nIsoc], pDest, &lastClosest); 
-      // printf ("Isoc: %d Biglist length: %d optimized size: %d\n", nIsoc, lTempList, isocSize[nIsoc]);
-      nIsoc += 1;
+      fClosest (isocRow(nIsoc), isocSize[nIsoc], pDest, &lastClosest); 
+      commitIsochrone();
    }
    *lastStepDuration = 0.0;
-   free (tempList);
    return NIL;
 }
 
 /*! global variable initialization for routing */
 static void initRouting (void) {
    // Release the previous route before resetting its state.
-   free (isocArray);
-   free (isocSize);
+   releaseIsochrones();
    free (route.t);
-   isocArray = NULL;
-   isocSize = NULL;
-   maxNIsoc = 0;
-   nIsoc = 0;
    pOrToPDestCog = 0;
    lastClosest = par.pOr;
    tDeltaCurrent = zoneTimeDiff (&currentZone, &zone); // global variable
@@ -796,9 +839,9 @@ static void checkArrival (SailRoute *route, Pp *pDest) {
    int next = index + 1;
    if (next >= size) next = 0;
 
-   Pp pCurr = isocArray [lastI * MAX_SIZE_ISOC_OPT + index];
-   Pp pPrev = isocArray [lastI * MAX_SIZE_ISOC_OPT + prev];
-   Pp pNext = isocArray [lastI * MAX_SIZE_ISOC_OPT + next];
+   Pp pCurr = isocRow(lastI)[index];
+   Pp pPrev = isocRow(lastI)[prev];
+   Pp pNext = isocRow(lastI)[next];
 
    const double dSeg0 = orthoDist (pPrev.lat, pPrev.lon, pCurr.lat, pCurr.lon);
    const double dSeg1 = orthoDist (pNext.lat, pNext.lon, pCurr.lat, pCurr.lon);
@@ -853,19 +896,19 @@ void *routingLaunch (void) {
             ret = routing (&par.pOr, &pNext, i, wayPointStartTime, par.tStep, &lastStepDuration);
          }
          else {
-            ret = routing (&isocArray [(nIsoc-1) * MAX_SIZE_ISOC_OPT + 0], &pNext, i, wayPointStartTime, par.tStep, &lastStepDuration);
+            ret = routing (isocRow(nIsoc - 1), &pNext, i, wayPointStartTime, par.tStep, &lastStepDuration);
          }
          fprintf (stdout, "After Waypoint; %d, ret: %d, pNext ID: %" PRId64 ", Father: %" PRId64 "\n", i, ret, pNext.id, pNext.father);
          route.lastStepWpDuration [i] = lastStepDuration;
          if (ret > 0) {
-            if (nIsoc >= maxNIsoc) {
+            if (!reserveIsochrone(1)) {
                fprintf (stderr, "In routingLaunch: no room for waypoint\n");
                ret = ROUTING_ERROR;
                break;
             }
             // Accumulate full steps of this leg and the actual final partial step.
             wayPointStartTime += (nIsoc - nIsocBefore) * par.tStep + lastStepDuration;
-            Pp *wp = &isocArray [nIsoc * MAX_SIZE_ISOC_OPT];
+            Pp *wp = isocRow(nIsoc);
             *wp = (Pp) {
               .lat = pNext.lat,
               .lon = pNext.lon,
@@ -878,12 +921,12 @@ void *routingLaunch (void) {
             };
 
             isocSize[nIsoc] = 1;
-            nIsoc += 1;
+            commitIsochrone();
          }
          else break;
       }
       if (ret > 0) {
-         ret = routing (&isocArray [(nIsoc-1) * MAX_SIZE_ISOC_OPT + 0], &par.pDest, -1, wayPointStartTime, par.tStep, &lastStepDuration);
+         ret = routing (isocRow(nIsoc - 1), &par.pDest, -1, wayPointStartTime, par.tStep, &lastStepDuration);
       } 
    }
    fprintf (stdout, "After Routing, ret: %d, pDest ID: %" PRId64 ", Father: %" PRId64 "\n", ret, par.pDest.id, par.pDest.father);

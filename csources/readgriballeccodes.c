@@ -24,6 +24,28 @@ const char *gribReaderVersion (void) {
    return "ECCODES " ECCODES_VERSION_STR;
 }
 
+/*! Resolve standard current components even when ecCodes returns "unknown".
+    Saildocs RTOFS: GRIB1 WMO table 2, 49/50; GRIB2 discipline 10,
+    category 1, parameters 2/3 (and eastward/northward 5/6). */
+static void rcubeShortName(codes_handle *h, char *name, size_t capacity) {
+   size_t len = capacity;
+   CODES_CHECK(codes_get_string(h, "shortName", name, &len), 0);
+   long edition, discipline, category, number, table;
+   if (codes_get_long(h, "edition", &edition) != CODES_SUCCESS) return;
+   if (edition == 1 &&
+       codes_get_long(h, "table2Version", &table) == CODES_SUCCESS && table == 2 &&
+       codes_get_long(h, "indicatorOfParameter", &number) == CODES_SUCCESS) {
+      if (number == 49) strlcpy(name, "ucurr", capacity);
+      else if (number == 50) strlcpy(name, "vcurr", capacity);
+   } else if (edition == 2 &&
+       codes_get_long(h, "discipline", &discipline) == CODES_SUCCESS && discipline == 10 &&
+       codes_get_long(h, "parameterCategory", &category) == CODES_SUCCESS && category == 1 &&
+       codes_get_long(h, "parameterNumber", &number) == CODES_SUCCESS) {
+      if (number == 2 || number == 5) strlcpy(name, "ucurr", capacity);
+      else if (number == 3 || number == 6) strlcpy(name, "vcurr", capacity);
+   }
+}
+
 /*! Index on a regular grid axis, checked before conversion to long.
     A singleton axis can have a zero increment. */
 static inline long gridIndex (double coord, double origin, double step, long n) {
@@ -62,7 +84,6 @@ bool readGribLists (const char *fileName, Zone *zone) {
    int err = 0;
    long timeStep, dataDate, dataTime;
    char shortName [MAX_SIZE_SHORT_NAME];
-   size_t lenName;
    bool found;
    // Message handle. Required in all the ecCodes calls acting on a message.
    codes_handle* h = NULL;
@@ -76,9 +97,8 @@ bool readGribLists (const char *fileName, Zone *zone) {
    // Loop on all the messages in a file
    while ((h = codes_handle_new_from_file(0, f, PRODUCT_GRIB, &err)) != NULL) {
       if (err != CODES_SUCCESS) CODES_CHECK (err, 0);
-      lenName = MAX_SIZE_SHORT_NAME;
 
-      CODES_CHECK(codes_get_string(h, "shortName", shortName, &lenName), 0);
+      rcubeShortName(h, shortName, sizeof shortName);
       CODES_CHECK(codes_get_long(h, "step", &timeStep), 0);
       CODES_CHECK(codes_get_long(h, "dataDate", &dataDate), 0);
       CODES_CHECK(codes_get_long(h, "dataTime", &dataTime), 0);
@@ -152,7 +172,7 @@ bool readGribParameters (const char *fileName, Zone *zone) {
    CODES_CHECK(codes_get_long (h, "centre", &zone->centreId),0);
    CODES_CHECK(codes_get_long (h, "editionNumber", &zone->editionNumber),0);
    CODES_CHECK(codes_get_long (h, "stepUnits", &zone->stepUnits),0);
-   CODES_CHECK(codes_get_long (h, "numberOfValues", &zone->numberOfValues),0);
+   CODES_CHECK(codes_get_long (h, "numberOfPoints", &zone->numberOfValues),0);
    CODES_CHECK(codes_get_long (h, "Ni", &zone->nbLon),0);
    CODES_CHECK(codes_get_long (h, "Nj", &zone->nbLat),0);
 
@@ -213,7 +233,6 @@ static bool readGribAllInto (const char *fileName, Zone *zone, int iFlow, int iD
    long bitmapPresent  = 0, timeStep, oldTimeStep;
    double lat, lon, val, indicatorOfParameter;
    char shortName [MAX_SIZE_SHORT_NAME];
-   size_t lenName;
    //char str [MAX_SIZE_LINE];
    zone->wellDefined = false;
    if (! readGribLists (fileName, zone)) {
@@ -280,8 +299,7 @@ static bool readGribAllInto (const char *fileName, Zone *zone, int iFlow, int iD
           CODES_CHECK(codes_set_double (h, "missingValue", MISSING), 0);
       }
 
-      lenName = MAX_SIZE_SHORT_NAME;
-      CODES_CHECK(codes_get_string (h, "shortName", shortName, &lenName), 0);
+      rcubeShortName(h, shortName, sizeof shortName);
       CODES_CHECK(codes_get_long (h, "step", &timeStep), 0);
 
       long progressTime = timeStep - oldTimeStep;

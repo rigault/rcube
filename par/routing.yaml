@@ -31,10 +31,11 @@ N_SECTORS: 720
 DMS_DISP: 2
 # FORBID_ZONE_FILE: /home/rr/rcube/VR/restrictedRORC.json
 SPECIAL: 1
-#NMEA:
-  #- [/dev/ttyACM0, 13]  # B9600, GPS
-  # - [/dev/ttyUSB0, 15]  # B38400, AIS
-  #- [/tmp/ais-out, 15]
-#TRACK_DIR: track
-#TRACK_INTERVAL: 2
+NMEA:
+  - [/dev/ttyACM0, 13]  # B9600, GPS
+  #- [/dev/ttyUSB0, 15]  # B38400, AIS
+  #- [/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0, 15] # AIS
+  - [/tmp/ais-out, 15]
+TRACK_DIR: track
+TRACK_INTERVAL: 2
 GRIB_SYNC: 1
